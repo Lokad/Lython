@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 - Unreleased
+## 0.11.0 - 2026-11-30
 
 Lokad.Lython targets .NET 10 and .NET 11. Applications upgrading from 0.10
 should review the host and regex-provider changes before replacing the package.
