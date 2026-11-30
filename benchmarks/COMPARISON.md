@@ -250,6 +250,7 @@ startup variability. A controlled hash-seed profile would be a separate campaign
 | Warm invocation, primary | Reuse `LythonCompiledScript`, public synchronous `Run` | Reuse `compile(..., 'exec')`, `exec` into a fresh namespace | Per-invocation setup, shared script, bounded capture, result extraction and cheap success/output verification |
 | Compile and run, secondary | Compile and invoke on a warm worker | Compile and execute on a warm worker | Both compilation and the complete invocation boundary |
 | Compilation, diagnostic | Successful `LythonEngine.Compile` | Successful `compile` | Compilation, validity check and consumption of the compiled object; execute during untimed validation |
+| First embedded call | First compilation and execution in a ready .NET worker | First compilation and execution in a ready CPython worker | Worker-observed compile, run, output checks and cleanup after catalog and fixture staging |
 | Fresh process, secondary | Launch .NET worker, load library, compile and run once | Launch Python worker, compile and execute once | Parent-observed launch through complete result/stderr drain and process exit, for both engines |
 
 Warm lanes use persistent workers and clocks inside those workers. Source/input
@@ -441,7 +442,7 @@ and [process attribute API](https://learn.microsoft.com/en-us/windows/win32/api/
 The Linux launcher uses the documented [`setsid` fork/wait options](https://man7.org/linux/man-pages/man1/setsid.1.html).
 Qualification and reporting apply additional raw-evidence eligibility checks.
 
-## Fresh-process correctness and timer smoke
+## Exactly-once timing
 
 The dedicated .NET `--compare once --catalog <one-case.json>` entry and Python
 `-I -S cpython-worker.py --once --catalog <one-case.json>` compile and execute
@@ -451,6 +452,16 @@ golden output check and success/return/stderr checks as the persistent lanes.
 Each result carries lightweight actual runtime/build identity; full binary
 hashing and heavyweight Python provenance imports stay outside fresh startup.
 The .NET comparison branch does not initialize BenchmarkDotNet.
+
+**First embedded call** uses the worker's clock. It starts after the runtime,
+catalog and host fixtures are ready, before the first script compilation. It
+includes first-use code preparation and JIT, one execution, guest I/O, output
+and file checks, and disposal of the code and result. Fixture staging, provenance
+hashing, framing and process exit are outside this clock. The CPython worker
+removes the JSON modules used for catalog loading from its import cache before
+timing so a guest `import json` performs a module import. Other worker dependencies
+and OS file caches stay resident. A fresh process supplies the initial per-engine
+state for each sample. Its launch is outside the worker clock.
 
 ```text
 <dotnet> <benchmark.dll> --compare smoke-fresh --catalog <catalog.json> --dotnet <absolute-dotnet> --python <absolute-python> --python-worker <cpython-worker.py> --out <receipt.json>
@@ -470,9 +481,11 @@ identities are bound to the prepared files and rechecked outside samples.
 
 Only one successful invocation with matching case/fixture/source/output hashes,
 runtime/build identity, a single complete frame, empty stderr and zero exit
-can retain a parent elapsed value. Failure responses have no parent timing
-sample; malformed counts/frames, stale identities and unexpected exits abort
-and checkpoint. Stdout/stderr and owned-process cleanup use the same bounds as
+can retain timing values. The receipt's `elapsedTicks` uses its parent
+`clockFrequency`. `firstCallElapsedTicks` uses `response.clockFrequency`.
+Failure responses have neither sample. Malformed counts/frames, stale
+identities and unexpected exits abort and checkpoint. Stdout/stderr and
+owned-process cleanup use the same bounds as
 the persistent supervisor. This smoke has a 65-second launch-to-drain ceiling,
 5-minute case and 10-minute campaign ceilings. It records every completed row
 atomically and retains the prepared payload directory beside the receipt.

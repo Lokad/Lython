@@ -197,6 +197,7 @@ public sealed class ComparisonFileWorkerTests
         var once = await FreshProcessRunner.RunAsync(Launch("actual-once", catalog.Path), catalog.Manifest, identity,
             deadline: TimeSpan.FromSeconds(10));
         Assert.Equal("Equivalent", once.Status);
+        Assert.True(once.FirstCallElapsedTicks > 0);
         Assert.Equal(catalog.Workload.ExpectedFilesSha256, once.Response.ActualFilesSha256);
         Assert.False(System.IO.Directory.Exists(once.Identity.GetProperty("fileFixtureDirectory").GetString()));
     }

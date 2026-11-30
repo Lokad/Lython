@@ -22,6 +22,7 @@ public sealed class FreshProcessTests
         Assert.Equal("Equivalent", root.GetProperty("response").GetProperty("status").GetString());
         Assert.Equal(1, root.GetProperty("response").GetProperty("completedInvocations").GetInt32());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("response").GetProperty("elapsedTicks").ValueKind);
+        Assert.True(root.GetProperty("firstCallElapsedTicks").GetInt64() > 0);
         foreach (var library in root.GetProperty("identity").GetProperty("libraries").EnumerateArray())
             Assert.Equal(JsonValueKind.Null, library.GetProperty("sha256").ValueKind);
         Assert.Null(await ComparisonProtocol.ReadAsync(output));
@@ -43,6 +44,7 @@ public sealed class FreshProcessTests
         Assert.Equal(status, response.GetProperty("status").GetString());
         Assert.Equal(0, response.GetProperty("completedInvocations").GetInt32());
         Assert.Equal(JsonValueKind.Null, response.GetProperty("elapsedTicks").ValueKind);
+        Assert.Equal(JsonValueKind.Null, frame.RootElement.GetProperty("firstCallElapsedTicks").ValueKind);
     }
 
     [Fact]

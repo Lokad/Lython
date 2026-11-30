@@ -1,0 +1,346 @@
+{
+  "sourceRevision": "91376e90ceae9fa79351cd9cd2063fcc8876aa47",
+  "workerPatchSHA256": "1420fb006038088747b0a519383c862521383225c6196e25fca84200be19e458",
+  "launches": 48,
+  "pairs": 24,
+  "cpythonVersion": "3.13.16",
+  "performanceQualified": false,
+  "firstEmbeddedCallBoundary": "worker after runtime and fixture setup through first compile, run, result checks and cleanup",
+  "processStartupBoundary": "parent process launch through exit and pipe drain",
+  "rows": [
+    {
+      "case": "diagnostic.file-search-first-line",
+      "pairs": [
+        {
+          "Lython": {
+            "firstEmbeddedCall": 154.540139,
+            "processStartup": 236.646695
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.722482,
+            "processStartup": 32.851105
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 150.982269,
+            "processStartup": 231.935223
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.715884,
+            "processStartup": 32.794086
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 152.088855,
+            "processStartup": 234.670203
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.757557,
+            "processStartup": 33.741445
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 152.136927,
+            "processStartup": 239.05325
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.691927,
+            "processStartup": 32.865439
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 153.760886,
+            "processStartup": 245.220858
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.7062,
+            "processStartup": 32.683148
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 151.215122,
+            "processStartup": 239.759408
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.709975,
+            "processStartup": 32.738757
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 150.922218,
+            "processStartup": 238.581726
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.727662,
+            "processStartup": 32.984559
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 151.012465,
+            "processStartup": 233.166521
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.702353,
+            "processStartup": 33.042923
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 151.622829,
+            "processStartup": 231.362125
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.699235,
+            "processStartup": 32.659434
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 152.622953,
+            "processStartup": 236.707222
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.715809,
+            "processStartup": 33.013254
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 151.134245,
+            "processStartup": 240.985216
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.717092,
+            "processStartup": 32.728995
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 151.190571,
+            "processStartup": 229.736273
+          },
+          "CPython": {
+            "firstEmbeddedCall": 0.710982,
+            "processStartup": 32.579083
+          }
+        }
+      ],
+      "firstEmbeddedCall": {
+        "elapsedMilliseconds": {
+          "Lython": 151.4189755,
+          "CPython": 0.7133955000000001
+        },
+        "iqrMilliseconds": {
+          "Lython": [
+            151.1038,
+            152.25843349999997
+          ],
+          "CPython": [
+            0.7052382500000001,
+            0.7184394999999999
+          ]
+        },
+        "medianRatio": 212.25109423874972,
+        "pairedRatioRange": [
+          200.76225947354456,
+          219.87424540450075
+        ]
+      },
+      "processStartup": {
+        "elapsedMilliseconds": {
+          "Lython": 236.6769585,
+          "CPython": 32.8225955
+        },
+        "iqrMilliseconds": {
+          "Lython": [
+            232.8586965,
+            239.2297895
+          ],
+          "CPython": [
+            32.71753325,
+            32.99173275
+          ]
+        },
+        "medianRatio": 7.210793506564708,
+        "pairedRatioRange": [
+          6.954954152082105,
+          7.502975478371911
+        ]
+      }
+    },
+    {
+      "case": "scripts.config-edit.small",
+      "pairs": [
+        {
+          "Lython": {
+            "firstEmbeddedCall": 171.495731,
+            "processStartup": 249.748565
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.318403,
+            "processStartup": 33.058005
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 167.21085,
+            "processStartup": 245.967653
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.298846,
+            "processStartup": 32.78655
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 173.058793,
+            "processStartup": 255.964845
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.316603,
+            "processStartup": 33.019893
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 168.516506,
+            "processStartup": 251.930856
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.321751,
+            "processStartup": 32.980283
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 168.231224,
+            "processStartup": 249.894123
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.299317,
+            "processStartup": 33.013283
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 172.761017,
+            "processStartup": 256.729513
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.295602,
+            "processStartup": 32.711341
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 167.656835,
+            "processStartup": 255.820071
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.365026,
+            "processStartup": 33.284157
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 167.934295,
+            "processStartup": 248.160248
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.309815,
+            "processStartup": 32.782867
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 169.910844,
+            "processStartup": 249.610634
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.3268,
+            "processStartup": 32.878829
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 167.59713,
+            "processStartup": 248.105517
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.293499,
+            "processStartup": 32.857737
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 166.634434,
+            "processStartup": 244.393871
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.304346,
+            "processStartup": 32.49902
+          }
+        },
+        {
+          "Lython": {
+            "firstEmbeddedCall": 165.909602,
+            "processStartup": 250.044128
+          },
+          "CPython": {
+            "firstEmbeddedCall": 1.292378,
+            "processStartup": 32.589508
+          }
+        }
+      ],
+      "firstEmbeddedCall": {
+        "elapsedMilliseconds": {
+          "Lython": 168.0827595,
+          "CPython": 1.3070805
+        },
+        "iqrMilliseconds": {
+          "Lython": [
+            167.50056,
+            170.30706575
+          ],
+          "CPython": [
+            1.2980349999999998,
+            1.31924
+          ]
+        },
+        "medianRatio": 128.59403801066574,
+        "pairedRatioRange": [
+          122.82318065736476,
+          133.344203698358
+        ]
+      },
+      "processStartup": {
+        "elapsedMilliseconds": {
+          "Lython": 249.821344,
+          "CPython": 32.868283000000005
+        },
+        "iqrMilliseconds": {
+          "Lython": [
+            248.14656524999998,
+            252.90315975000001
+          ],
+          "CPython": [
+            32.7649855,
+            33.0149355
+          ]
+        },
+        "medianRatio": 7.600681301180228,
+        "pairedRatioRange": [
+          7.502090125371533,
+          7.848333487764993
+        ]
+      }
+    }
+  ]
+}

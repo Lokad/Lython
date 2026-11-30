@@ -4,7 +4,10 @@ using System.Text.Json;
 namespace Lokad.Lython.Benchmarks.Comparison;
 
 internal sealed record FreshProcessObservation(string Status, long? ElapsedTicks, long ClockFrequency,
-    WorkerResponse Response, JsonElement Identity);
+    WorkerResponse Response, JsonElement Identity)
+{
+    public long? FirstCallElapsedTicks { get; init; }
+}
 
 internal static class FreshProcessRunner
 {
@@ -91,8 +94,22 @@ internal static class FreshProcessRunner
         else if (response.Status is not ("Mismatch" or "Unsupported" or "BudgetDenied" or "Failure" or "Timeout")
             || response.CompletedInvocations != 0)
             throw new InvalidDataException("Invalid fresh failure result.");
+
+        long? firstCallElapsedTicks = null;
+        if (root.TryGetProperty("firstCallElapsedTicks", out var firstCall))
+        {
+            if (response.Status == "Equivalent")
+            {
+                if (firstCall.ValueKind != JsonValueKind.Number || !firstCall.TryGetInt64(out var ticks) || ticks <= 0
+                    || (double)ticks / response.ClockFrequency > (double)elapsed / Stopwatch.Frequency)
+                    throw new InvalidDataException("Invalid first-call clock sample.");
+                firstCallElapsedTicks = ticks;
+            }
+            else if (firstCall.ValueKind != JsonValueKind.Null)
+                throw new InvalidDataException("A failed invocation must not report a first-call clock sample.");
+        }
         return new FreshProcessObservation(response.Status, response.Status == "Equivalent" ? elapsed : null,
-            Stopwatch.Frequency, response, identity.Clone());
+            Stopwatch.Frequency, response, identity.Clone()) { FirstCallElapsedTicks = firstCallElapsedTicks };
     }
 
     private static async Task<byte[]> DrainAsync(Stream input, int maximumBytes, Action<Exception> failureSignal)
