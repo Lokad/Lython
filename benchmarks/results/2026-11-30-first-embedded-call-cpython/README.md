@@ -1,5 +1,9 @@
 # First embedded call against CPython
 
+This archived experiment timed both workers' embedded calls. The current
+deployment comparison uses this experiment's Lython embedded times and the
+existing CPython command-line baseline. [Benchmark guide](../../../docs/BENCHMARKS.md#first-embedded-call).
+
 Lython runtime `91376e90c` and stock CPython 3.13.16 ran on November 30, 2026 UTC
 on a four-vCPU Azure F4as_v7 with Ubuntu 24.04.4 and .NET 11 RC3. The frozen
 comparison workers include the archived timing patch. The workloads and goldens

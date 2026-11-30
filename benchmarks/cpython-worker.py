@@ -246,7 +246,7 @@ def compile_case(case):
         raise JobFailure('Failure', type(failure).__name__ + ': ' + str(failure)) from failure
 
 
-def invoke(code, case, prepared_files=None):
+def invoke(code, case):
     global _fixture_reset_ns
     # Fresh namespace, bounded text capture/extraction and full cheap output
     # equality belong to every timed invocation. Preserve ordinary cyclic GC.
@@ -254,12 +254,9 @@ def invoke(code, case, prepared_files=None):
     root = stage = None
     try:
         if case['_files'] is not None:
-            if prepared_files is None:
-                reset_started = time.perf_counter_ns()
-                root, stage = reset_files(case)
-                _fixture_reset_ns += time.perf_counter_ns() - reset_started
-            else:
-                root, stage = prepared_files
+            reset_started = time.perf_counter_ns()
+            root, stage = reset_files(case)
+            _fixture_reset_ns += time.perf_counter_ns() - reset_started
             os.chdir(stage)
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             exec(code, {'__name__': '__main__'})
@@ -386,19 +383,9 @@ def serve_once(path, output_stream):
         raise ValueError('A fresh-process payload must contain exactly one case')
     case = next(iter(cases.values()))
     completed, actual, reason = 0, None, None
-    first_call_elapsed = None
-    prepared_files = reset_files(case) if case['_files'] is not None else None
-    # Catalog parsing imports JSON for the worker. Let guest code import its own
-    # JSON package on first use. The worker keeps its module reference for framing.
-    for name in tuple(sys.modules):
-        if name in ('json', '_json') or name.startswith('json.'):
-            del sys.modules[name]
     try:
-        started = time.perf_counter_ns()
         code = compile_case(case)
-        actual = invoke(code, case, prepared_files)
-        del code
-        first_call_elapsed = time.perf_counter_ns() - started
+        actual = invoke(code, case)
         status, completed = 'Equivalent', 1
     except JobFailure as failure:
         status, actual, reason = failure.status, failure.actual, str(failure)
@@ -415,7 +402,7 @@ def serve_once(path, output_stream):
         'clockFrequency': 1_000_000_000, 'maximumFrameBytes': MAX_FRAME_BYTES,
         'maximumBatchIterations': MAX_BATCH_ITERATIONS, 'maximumBatchSeconds': MAX_BATCH_SECONDS,
         'captureByteLimit': MAX_OUTPUT_BYTES}
-    write_frame(output_stream, {'identity': identity, 'firstCallElapsedTicks': first_call_elapsed,
+    write_frame(output_stream, {'identity': identity,
         'response': response(case, 1, status, completed, actual=actual, reason=reason)})
 
 

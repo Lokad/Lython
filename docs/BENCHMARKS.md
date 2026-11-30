@@ -40,17 +40,21 @@ verification and cleanup.
 
 ## First embedded call
 
-| Workload | Input | Lython median | CPython median | Lython / CPython |
+| Workload | Input | Lython, first embedded call | CPython, command line | Lython / CPython |
 | --- | --- | ---: | ---: | ---: |
-| First-line file search | 42,010 B | 151.42 ms | 0.713 ms | 212.3× |
-| Configuration edit | 181 B | 168.08 ms | 1.307 ms | 128.6× |
+| First-line file search | 42,010 B | 151.42 ms | 32.75 ms | 4.62× |
+| Configuration edit | 181 B | 168.08 ms | 32.15 ms | 5.23× |
 
-These are the first calls made after the CLR or CPython worker and its fixture are ready.
-The worker clock includes first-use initialization and JIT, compilation, one execution,
-I/O, result checks and cleanup. Worker launch, fixture staging and reply transport are
-outside the clock. On November 30, 2026 UTC, 12 pairs per workload ran Lython `91376e90c`
-and CPython 3.13.16 on the same quiet VM configuration described above.
-[First-call results](../benchmarks/results/2026-11-30-first-embedded-call-cpython/README.md).
+This compares the two deployment paths. Lython runs inside a resident .NET host. Its clock
+starts after the CLR and fixture are ready and includes first-use initialization and JIT,
+compilation, execution, result checks and cleanup. CPython runs as a command, timed from
+process launch through exit and pipe drain.
+
+Ratios compare medians from separate quiet runs of the same workloads. The Lython medians
+come from 12 calls per workload at `91376e90c` on November 30, 2026 UTC. The CPython 3.13.16
+column uses the existing November 28 command-line measurements shown below.
+[Lython first-call evidence](../benchmarks/results/2026-11-30-first-embedded-call-cpython/README.md) ·
+[CPython command-line evidence](../benchmarks/results/2026-11-28-current-fresh-command-cpython/README.md).
 
 <a id="fresh-process"></a>
 
@@ -58,14 +62,13 @@ and CPython 3.13.16 on the same quiet VM configuration described above.
 
 | Workload | Input | Lython median | CPython median | Lython / CPython |
 | --- | --- | ---: | ---: | ---: |
-| First-line file search | 42,010 B | 236.68 ms | 32.82 ms | 7.21× |
-| Configuration edit | 181 B | 249.82 ms | 32.87 ms | 7.60× |
+| First-line file search | 42,010 B | 237.20 ms | 32.75 ms | 7.24× |
+| Configuration edit | 181 B | 251.91 ms | 32.15 ms | 7.83× |
 
-This parent clock covers launch through process exit and pipe drain on the same invocations.
-It includes runtime and worker startup and records standalone command latency. OS caches are
-warm. Lython runs first in each pair. Reply validation follows the timer.
-[Startup results](../benchmarks/results/2026-11-30-first-embedded-call-cpython/README.md#process-startup) ·
-[Earlier snapshot](../benchmarks/results/2026-11-28-current-fresh-command-cpython/README.md).
+The parent clock covers standalone launch through process exit and pipe drain. These seven
+pairs per workload measure Lython `04159957a` and CPython 3.13.16 on November 28, 2026 UTC.
+OS caches are warm. Lython runs first in each pair. Reply validation follows the timer.
+[Startup results](../benchmarks/results/2026-11-28-current-fresh-command-cpython/README.md).
 
 ## Reproduction and evidence
 
