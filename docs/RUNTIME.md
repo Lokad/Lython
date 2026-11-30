@@ -182,10 +182,13 @@ owners. [Subprocess request](../src/Lokad.Lython/Host/LythonSubprocessRequest.cs
   ordinary failure reporting zero accepted bytes permits an explicit retry. Partial or unknown acceptance
   prevents replay. Consume or copy borrowed buffers before completing the operation. Cleanup
   waits for pending users, then awaits uncancelled disposal.
-- **Optional positional reads.** `ILythonPositionalByteFile` exposes the readable extent
-  fixed at open and absolute reads that preserve the sequential cursor and lookahead.
-  Read-only ZIP access uses it when available. The sequential ZIP route uses admitted
-  whole-archive buffering. Guest file handles use a sequential cursor.
+- **Optional positional reads.** Read-only ZIP access calls
+  `ILythonPositionalByteFile.GetReadableLengthAsync` on the opened handle. Hosts may await
+  metadata to confirm support and establish a fixed readable extent. A file without the
+  interface or one returning `null` uses admitted whole-archive buffering. Discovery and
+  absolute reads preserve the sequential cursor and lookahead, use the active token and
+  finish before the handle is retired. Synchronous runs require synchronous completion.
+  Ordinary guest file reads use the sequential cursor.
 - **Text and archives.** Lython handles codecs, newline translation and bounded write
   batches. Writes can publish before flush. Abandoned or failed operations may leave an
   accepted prefix. Modified ZIP append admits output before rewriting the same opened

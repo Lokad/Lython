@@ -26,15 +26,26 @@ internal sealed class OpenedByteFile(ExecutionState services)
     internal long? LengthHint(LythonSourceSpan? span)
         => HostOperation.Invoke(() => _file!.LengthHint, "file_metadata", span, services.MemoryGovernor);
 
-    internal long? PositionalLength(LythonSourceSpan? span)
-        => _file is ILythonPositionalByteFile positional
-            ? HostOperation.Invoke(() =>
-            {
-                var length = positional.ReadableLength;
-                return length >= 0 ? length : throw new LythonHostException(LythonHostFailureKind.Transport,
-                    "host positional file length cannot be negative");
-            }, "file_metadata", span, services.MemoryGovernor)
-            : null;
+    internal async ValueTask<long?> GetPositionalLengthAsync(LythonSourceSpan? span, bool asynchronous)
+    {
+        if (_file is not ILythonPositionalByteFile positional) return null;
+        const string operation = "file_metadata";
+        services.CheckExecution(span);
+        if (!asynchronous) HostOperation.RequireSynchronousCapability(positional, operation, span);
+        try
+        {
+            var pending = positional.GetReadableLengthAsync(services.CancellationToken);
+            var length = asynchronous ? await pending.ConfigureAwait(false)
+                : HostOperation.CompleteSynchronously(pending, operation, span, services.MemoryGovernor);
+            services.CheckExecution(span);
+            return length is not < 0 ? length : throw new LythonHostException(LythonHostFailureKind.Transport,
+                "host positional file length cannot be negative");
+        }
+        catch (Exception exception) when (HostOperation.RequiresTranslation(exception))
+        {
+            return HostOperation.ThrowTranslated<long?>(exception, operation, span, services.MemoryGovernor);
+        }
+    }
 
     internal ValueTask<int> ReadAtAsync(long offset, Memory<byte> buffer, LythonSourceSpan? span, bool asynchronous)
         => ReadCore(buffer, offset, span, asynchronous);

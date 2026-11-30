@@ -19,6 +19,7 @@ public sealed class PositionalZipTests
             await using (var file = await host.OpenFileAsync(new("data", "/"), new(LythonFileAccess.Read), budget, default))
             {
                 var positional = Assert.IsAssignableFrom<ILythonPositionalByteFile>(file);
+                Assert.Equal(6, await positional.GetReadableLengthAsync(default));
                 var buffer = new byte[2];
                 Assert.Equal(1, await file.ReadAsync(buffer.AsMemory(0, 1), default));
                 Assert.Equal((byte)'a', buffer[0]);
@@ -31,11 +32,12 @@ public sealed class PositionalZipTests
                 Assert.Equal(2, await file.ReadAsync(buffer, default));
                 Assert.Equal("bc"u8.ToArray(), buffer);
                 using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await positional.GetReadableLengthAsync(cancellation.Token));
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await positional.ReadAtAsync(0, buffer, cancellation.Token));
                 Assert.Equal(3, file.Position);
                 await using (var append = await host.OpenFileAsync(new("saved", "/"), new(LythonFileAccess.Write, append: true), budget, default))
                     await append.WriteAsync("more"u8.ToArray(), default);
-                Assert.Equal(6, positional.ReadableLength);
+                Assert.Equal(6, await positional.GetReadableLengthAsync(default));
                 Assert.Equal(0, await positional.ReadAtAsync(6, buffer, default));
                 Assert.Equal(3, file.Position);
             }
@@ -129,6 +131,207 @@ public sealed class PositionalZipTests
     }
 
     [Theory]
+    [InlineData(false, true), InlineData(true, true)]
+    [InlineData(false, false), InlineData(true, false)]
+    public async Task DeferredDiscoveryChoosesTheReadStrategy(bool recognition, bool positional)
+    {
+        var entered = Signal(); var release = Signal();
+        var archive = BuildArchive();
+        var host = new ZipHost(archive) { CompletesSynchronously = false };
+        using var cancellation = new CancellationTokenSource();
+        host.PendingLength = async (length, token) =>
+        {
+            Assert.Equal(cancellation.Token, token);
+            entered.TrySetResult();
+            await release.Task;
+            return positional ? length : null;
+        };
+        // Only the positional route can inspect this archive with less than its size.
+        var budget = new LythonMemoryBudget(positional ? 256 * 1024 : 4 * 1024 * 1024);
+        var expression = recognition ? "zipfile.is_zipfile('t.zip')" : "zipfile.ZipFile('t.zip').read('small')";
+        using var script = new LythonEngine().Compile("import zipfile\nreturn " + expression, budget);
+        var baseline = budget.ReservedBytes;
+        var run = script.RunAsync(host, new LythonRunOptions { CancellationToken = cancellation.Token });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(run.IsCompleted);
+            Assert.Equal(0, host.Reads);
+            Assert.Equal(0, host.SequentialReads);
+            Assert.Equal(0, host.Closed);
+            host.Current = [1, 2, 3];
+            release.SetResult();
+            using (var result = await run.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                if (recognition) Assert.Equal(true, result.ReturnValue);
+                else Assert.Equal("hello"u8.ToArray(), Assert.IsType<byte[]>(result.ReturnValue));
+            }
+            Assert.Equal(1, host.Discoveries);
+            Assert.Equal(1, host.Opened);
+            Assert.Equal(1, host.Closed);
+            if (positional)
+            {
+                Assert.InRange(host.BytesRead, 1, 80000);
+                Assert.Equal(0, host.SequentialReads);
+                Assert.Equal(0, host.Files.Single().Position);
+            }
+            else
+            {
+                Assert.Equal(0, host.Reads);
+                Assert.True(host.SequentialReads > 0);
+                Assert.Equal(archive.LongLength, host.BytesRead);
+            }
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+        finally
+        {
+            release.TrySetResult();
+            using var drained = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false), InlineData(true, false)]
+    [InlineData(false, true), InlineData(true, true)]
+    public async Task DiscoveryFailureIsPreservedThroughJoinedCleanup(bool recognition, bool refuse)
+    {
+        var entered = Signal(); var release = Signal(); var closing = Signal(); var retire = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var budget = new LythonMemoryBudget(256 * 1024);
+        var host = new ZipHost(BuildArchive()) { CompletesSynchronously = false };
+        host.PendingLength = async (length, token) =>
+        {
+            Assert.Equal(cancellation.Token, token);
+            entered.TrySetResult();
+            await release.Task;
+            if (refuse) throw new LythonHostException(LythonHostFailureKind.MemoryAdmission, "positional metadata refused", requestedBytes: 1000000);
+            return length; // Simulate a host that finishes the metadata borrow after cancellation.
+        };
+        host.Retire = async () =>
+        {
+            closing.TrySetResult();
+            await retire.Task;
+            throw new LythonHostException(LythonHostFailureKind.Transport, "closing failed");
+        };
+        var expression = recognition ? "zipfile.is_zipfile('t.zip')" : "zipfile.ZipFile('t.zip')";
+        using var script = new LythonEngine().Compile("import zipfile\ntry:\n " + expression + "\n print('continued')\nexcept MemoryError:print('suppressed')\nfinally:return 7", budget);
+        var baseline = budget.ReservedBytes;
+        var run = script.RunAsync(host, new LythonRunOptions { CancellationToken = cancellation.Token });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(budget.ReservedBytes > baseline);
+            if (!refuse) cancellation.Cancel();
+            Assert.False(run.IsCompleted);
+            Assert.Equal(0, host.Closed);
+            Assert.False(closing.Task.IsCompleted);
+            release.SetResult();
+            await closing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(run.IsCompleted);
+            Assert.True(budget.ReservedBytes > baseline);
+            retire.SetResult();
+            using (var result = await run.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                Assert.False(result.Success);
+                Assert.Equal(refuse ? LythonFailureReason.SharedMemoryAllowance : LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+                Assert.Empty(result.StandardOutput);
+                if (refuse)
+                {
+                    Assert.Contains("positional metadata refused", result.Failure?.Message);
+                    Assert.Equal(1000000, result.FailureAttribution?.Requested);
+                }
+            }
+            Assert.Equal(1, host.Discoveries);
+            Assert.Equal(0, host.Reads);
+            Assert.Equal(0, host.SequentialReads);
+            Assert.Equal(1, host.Closed);
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+        finally
+        {
+            release.TrySetResult(); retire.TrySetResult();
+            using var drained = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
+    public async Task SynchronousDiscoveryJoinsAFalsePromiseBeforeClosing()
+    {
+        var observed = Signal();
+        var completion = new TaskCompletionSource<long?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var host = new ZipHost(BuildArchive())
+        {
+            PendingLength = (_, _) => new ObservedValueTask<long?>(completion.Task, observed).Value
+        };
+        var budget = new LythonMemoryBudget(256 * 1024);
+        using var script = new LythonEngine().Compile("import zipfile\nreturn zipfile.is_zipfile('t.zip')", budget);
+        var baseline = budget.ReservedBytes;
+        var run = Task.Run(() => script.Run(host));
+        try
+        {
+            await observed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(run.IsCompleted);
+            Assert.Equal(0, host.Closed);
+            Assert.True(budget.ReservedBytes > baseline);
+            completion.SetResult(null);
+            using (var result = await run.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                Assert.False(result.Success);
+                Assert.Equal(LythonFailureReason.HostOperationFailed, result.FailureAttribution?.Reason);
+                Assert.Contains("file_metadata violated its synchronous host capability contract", result.Failure?.Message);
+            }
+            Assert.Equal(1, host.Discoveries);
+            Assert.Equal(0, host.Reads);
+            Assert.Equal(0, host.SequentialReads);
+            Assert.Equal(1, host.Closed);
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+        finally
+        {
+            completion.TrySetResult(null);
+            using var drained = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task InvalidExtentIsAFileFailureWithoutSequentialReads(bool recognition)
+    {
+        var host = new ZipHost(BuildArchive()) { PendingLength = (_, _) => ValueTask.FromResult<long?>(-1) };
+        var expression = recognition ? "zipfile.is_zipfile('t.zip')" : "zipfile.ZipFile('t.zip')";
+        using var script = new LythonEngine().Compile("import zipfile\nreturn " + expression);
+        using var result = await script.RunAsync(host);
+        if (recognition)
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(false, result.ReturnValue);
+        }
+        else
+        {
+            Assert.False(result.Success);
+            Assert.Equal("OSError", result.Failure?.ExceptionType);
+            Assert.Equal("host positional file length cannot be negative", result.Failure?.Message);
+        }
+        Assert.Equal(1, host.Closed);
+        Assert.Equal(0, host.Reads);
+        Assert.Equal(0, host.SequentialReads);
+    }
+
+    [Fact]
+    public async Task OrdinaryFileReadsDoNotDiscoverPositionalAccess()
+    {
+        var host = new ZipHost([1, 2, 3]);
+        using var script = new LythonEngine().Compile("with open('t.zip', 'rb') as file:\n return file.read(1)");
+        using var result = await script.RunAsync(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(new byte[] { 1 }, Assert.IsType<byte[]>(result.ReturnValue));
+        Assert.Equal(0, host.Discoveries);
+        Assert.Equal(1, host.SequentialReads);
+        Assert.Equal(1, host.Closed);
+    }
+
+    [Theory]
     [InlineData(false), InlineData(true)]
     public async Task Zip64DirectoryOffsetsStayWideWithoutAcquiringTheSparsePrefix(bool asynchronous)
     {
@@ -159,7 +362,7 @@ public sealed class PositionalZipTests
             Assert.Equal("['padding', 'small']\n", result.StandardOutput);
             Assert.Equal("hello"u8.ToArray(), Assert.IsType<byte[]>(result.ReturnValue));
             Assert.InRange(host.BytesRead, 1, 80000);
-            Assert.True(host.Files.Single().ReadableLength > uint.MaxValue);
+            Assert.Equal(1, host.Discoveries);
             Assert.Equal(0, host.SequentialReads);
         }
         Assert.Equal(0, budget.ReservedBytes);
@@ -369,10 +572,11 @@ public sealed class PositionalZipTests
         public string Cwd => "/";
         public DateTimeOffset LocalNow => DateTimeOffset.UnixEpoch;
         public DateTimeOffset UtcNow => DateTimeOffset.UnixEpoch;
-        public int Opened, Closed, Reads, SequentialReads;
+        public int Opened, Closed, Discoveries, Reads, SequentialReads;
         public long BytesRead;
         public List<File> Files { get; } = [];
         public Action? FirstRead;
+        public Func<long, CancellationToken, ValueTask<long?>>? PendingLength;
         public Func<File, long, Memory<byte>, CancellationToken, ValueTask<int>>? PendingRead;
         public Func<ValueTask>? Retire;
         public ValueTask<ILythonByteFile> OpenFileAsync(LythonPathRequest path, LythonFileOpenOptions options, ILythonMemoryBudget budget, CancellationToken token)
@@ -397,8 +601,15 @@ public sealed class PositionalZipTests
             private bool _closed;
             public bool CompletesSynchronously => host.CompletesSynchronously;
             public long Position { get; private set; }
-            public long? LengthHint => data.LongLength;
-            public long ReadableLength => checked(data.LongLength + host.Bias);
+            public long? LengthHint => host.PendingLength is null ? data.LongLength : null;
+            private long ReadableLength => checked(data.LongLength + host.Bias);
+            public ValueTask<long?> GetReadableLengthAsync(CancellationToken token)
+            {
+                ObjectDisposedException.ThrowIf(_closed, this); token.ThrowIfCancellationRequested();
+                host.Discoveries++;
+                return host.PendingLength is { } pending ? pending(ReadableLength, token)
+                    : ValueTask.FromResult<long?>(ReadableLength);
+            }
             public async ValueTask<int> ReadAtAsync(long offset, Memory<byte> destination, CancellationToken token)
             {
                 ObjectDisposedException.ThrowIf(_closed, this); token.ThrowIfCancellationRequested();
@@ -432,8 +643,8 @@ public sealed class PositionalZipTests
             public async ValueTask DisposeAsync()
             {
                 if (_closed) return;
-                if (host.Retire is { } retire) await retire();
-                _closed = true; host.Closed++;
+                try { if (host.Retire is { } retire) await retire(); }
+                finally { _closed = true; host.Closed++; }
             }
         }
     }

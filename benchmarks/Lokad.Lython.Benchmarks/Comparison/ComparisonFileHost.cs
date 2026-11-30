@@ -205,12 +205,19 @@ internal sealed class ComparisonFileHost : ILythonHost, ILythonSynchronousHostCa
         // Acquire the managed handle before sequential reads can create lookahead.
         // RandomAccess uses this opened identity and never changes its cursor.
         private readonly Microsoft.Win32.SafeHandles.SafeFileHandle _handle;
-        public long ReadableLength { get; }
+        private readonly long _readableLength;
 
         internal PositionalByteFile(FileStream stream, ILythonMemoryScope owner) : base(stream, owner, false)
         {
             _handle = stream.SafeFileHandle;
-            ReadableLength = stream.Length;
+            _readableLength = stream.Length;
+        }
+
+        public ValueTask<long?> GetReadableLengthAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
+            return ValueTask.FromResult<long?>(_readableLength);
         }
 
         public ValueTask<int> ReadAtAsync(long offset, Memory<byte> buffer, CancellationToken token)
@@ -218,7 +225,7 @@ internal sealed class ComparisonFileHost : ILythonHost, ILythonSynchronousHostCa
             token.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
-            var count = (int)Math.Min(buffer.Length, Math.Max(0, ReadableLength - offset));
+            var count = (int)Math.Min(buffer.Length, Math.Max(0, _readableLength - offset));
             var read = count == 0 ? 0 : RandomAccess.Read(_handle, buffer.Span[..count], offset);
             token.ThrowIfCancellationRequested();
             return ValueTask.FromResult(read);

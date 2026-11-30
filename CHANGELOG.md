@@ -11,7 +11,8 @@ should review the host and regex-provider changes before replacing the package.
   and contained working directory. Replace the whole-file and ranged path
   methods with `OpenFileAsync` and an owned `ILythonByteFile`. Opened files
   retain their identity, reads fill caller buffers, and writes report the
-  accepted prefix.
+  accepted prefix. ZIP hosts can resolve positional access and length asynchronously
+  with `ILythonPositionalByteFile.GetReadableLengthAsync`.
 - Subprocess runners return a disposable `LythonSubprocessResult` and transfer
   the funded owner of its captured output. The buffers remain valid until the
   result is disposed.

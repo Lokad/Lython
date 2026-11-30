@@ -69,18 +69,22 @@ public interface ILythonByteFile : IAsyncDisposable
 
 /// <summary>Optional positional reading on an already opened byte-file identity.</summary>
 /// <remarks>
-/// Capability inspection and ReadableLength must not acquire or buffer file contents.
-/// The readable extent is fixed at open; the host defines visibility of in-place
-/// changes within it. This is not an immutable-content snapshot. Path replacement
-/// must not redirect reads. ReadAtAsync must preserve the sequential cursor and
-/// buffered lookahead, including on failure or cancellation. It borrows the supplied
-/// buffer until actual completion. Short reads are allowed; zero means EOF.
+/// The extent belongs to the opened identity. The host defines visibility of in-place
+/// changes within it. Path replacement must not redirect discovery or reads. Both
+/// operations preserve the sequential cursor and buffered lookahead, including on
+/// failure or cancellation. Reads borrow their buffers until actual completion.
+/// Short reads are allowed; zero means EOF.
 /// This capability does not imply guest seek support or positional writing.
 /// </remarks>
 public interface ILythonPositionalByteFile : ILythonByteFile
 {
-    /// <summary>Gets the nonnegative opened readable extent in bytes.</summary>
-    long ReadableLength { get; }
+    /// <summary>Confirms positional access and returns its nonnegative readable extent in bytes,
+    /// or returns null if this opened file supports only sequential access.</summary>
+    /// <remarks>Discovery may await metadata without acquiring or buffering file contents.
+    /// A non-null result establishes a fixed readable extent for this open and permits
+    /// subsequent positional reads. Observe the supplied cancellation token and finish
+    /// any outstanding users before completing.</remarks>
+    ValueTask<long?> GetReadableLengthAsync(CancellationToken cancellationToken);
     /// <summary>Reads at a nonnegative absolute byte offset without moving the cursor.</summary>
     ValueTask<int> ReadAtAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken);
 }

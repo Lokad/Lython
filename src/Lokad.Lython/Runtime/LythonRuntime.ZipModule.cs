@@ -82,7 +82,7 @@ internal sealed partial class LythonRuntime
                 try
                 {
                     await file.OpenAsync(path, new LythonFileOpenOptions(LythonFileAccess.Read), span, asynchronous).ConfigureAwait(false);
-                    var length = file.PositionalLength(span);
+                    var length = await file.GetPositionalLengthAsync(span, asynchronous).ConfigureAwait(false);
                     ZipReadSource source;
                     if (length is { } extent) source = new ZipReadSource(file, extent);
                     else
@@ -92,13 +92,15 @@ internal sealed partial class LythonRuntime
                     }
                     var directory = await ZipDirectoryReader.ReadAsync(source, false, context, span, asynchronous).ConfigureAwait(false);
                     context.MemoryGovernor.Release(directory.MetadataCharge);
+                    await file.CloseAsync(span, asynchronous).ConfigureAwait(false);
                     return true;
                 }
-                finally
+                catch
                 {
-                    try { await file.CloseAsync(span, asynchronous).ConfigureAwait(false); }
-                    finally { payload?.Dispose(); }
+                    await file.CloseAfterFailureAsync(span, asynchronous).ConfigureAwait(false);
+                    throw;
                 }
+                finally { payload?.Dispose(); }
             }
             catch (InvalidDataException) { return false; }
             catch (HostOperationException error) when (IsFileSystemFailure(error)) { return false; }
@@ -391,7 +393,8 @@ internal sealed partial class LythonRuntime
                     target = new OpenedByteFile(context.State);
                     await target.OpenAsync(path, new LythonFileOpenOptions(LythonFileAccess.Read), span, asynchronous).ConfigureAwait(false);
                 }
-                var positionalLength = request.Mode == "r" ? target.PositionalLength(span) : null;
+                var positionalLength = request.Mode == "r"
+                    ? await target.GetPositionalLengthAsync(span, asynchronous).ConfigureAwait(false) : null;
                 if (positionalLength is { } length) source = new ZipReadSource(target, length);
                 else
                 {
