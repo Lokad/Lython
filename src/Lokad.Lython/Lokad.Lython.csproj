@@ -12,7 +12,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
     <PackageIcon>icon.png</PackageIcon>
-    <PackageReleaseNotes>Adds .NET 11 alongside .NET 10, explicit executable call activations, prepared lexical scope facts, lazy str.format_map lookup and user-class subscription. Corrects class annotation namespaces, comprehension scope and empty gzip/ZIP output. Preserves cooperative memory ownership, host cancellation and core regex-provider decoupling. See CHANGELOG.md and the current guides under docs/; testing guidance is under tests/README.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>Targets .NET 10 and .NET 11. Improves Python compatibility and streaming I/O, and reduces compilation and execution overhead. Custom hosts and regex providers have breaking API changes. See CHANGELOG.md for upgrade details.</PackageReleaseNotes>
     <PackageTags>python;runtime;interpreter;scripting;embedding;sandbox</PackageTags>
     <PackageProjectUrl>https://github.com/Lokad/Lython</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Lokad/Lython.git</RepositoryUrl>
