@@ -201,6 +201,8 @@ vals.append(base.joinpath("nested", "guide.txt").as_posix())
 vals.append(base.with_name("intro.md").as_posix())
 vals.append(base.with_suffix(".txt").as_posix())
 vals.append(base.with_stem("chapter").as_posix())
+assert base.with_stem(".").name == "..md"
+assert Path("/repo/docs/é.some.gz").with_stem("界").as_posix() == "/repo/docs/界.gz"
 vals.append(base.relative_to("/repo").as_posix())
 vals.append(str(base.is_relative_to("/repo")))
 vals.append(str(base.is_relative_to("/other")))

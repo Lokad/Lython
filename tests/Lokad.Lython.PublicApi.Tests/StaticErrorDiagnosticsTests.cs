@@ -2101,7 +2101,6 @@ functools.cached_property(1)
 functools.singledispatch(1)
 functools.singledispatchmethod(1)
 functools.lru_cache(maxsize="many")
-functools.lru_cache(typed="yes")
 functools.recursive_repr(fillvalue=1)
 """);
 

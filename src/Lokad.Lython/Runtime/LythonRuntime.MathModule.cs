@@ -5,6 +5,28 @@ namespace Lokad.Lython.Runtime;
 
 internal sealed partial class LythonRuntime
 {
+    // These buffers contain only object slots or doubles. The caller retains
+    // the reservation through the final consumer and pays for replacement overlap.
+    private static List<T> CreateNumericBuffer<T>(int capacity,
+        MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span)
+    {
+        scratch.Grow(32L + (capacity > 0 ? 32L + 8L * capacity : 0), span);
+        return new List<T>(capacity);
+    }
+
+    private static void GrowNumericBuffer<T>(List<T> values,
+        MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span, string owner)
+    {
+        if (values.Count != values.Capacity) return;
+        var previous = values.Capacity;
+        var capacity = (int)Math.Min(Array.MaxLength, previous == 0 ? 4L : 2L * previous);
+        if (capacity <= previous)
+            throw new LythonRuntimeException("OverflowError", $"{owner} input exceeds the supported buffer size", span);
+        scratch.Grow(32L + 8L * capacity, span);
+        values.Capacity = capacity;
+        if (previous > 0) scratch.Shrink(32L + 8L * previous);
+    }
+
     private sealed partial class MathModule
     {
         private static readonly double[] LanczosCoefficients =
@@ -64,7 +86,11 @@ internal sealed partial class LythonRuntime
                     context.CheckExecution(span);
                 }
 
-                result = BigInteger.GreatestCommonDivisor(result, BigInteger.Abs(ExpectInteger(argument, span, context)));
+                var value = ExpectInteger(argument, span, context);
+                if (!result.IsOne)
+                {
+                    result = BigInteger.GreatestCommonDivisor(result, value);
+                }
             }
 
             return OwnHeapInteger(result, context.MemoryGovernor, span);
@@ -181,16 +207,14 @@ internal sealed partial class LythonRuntime
             using var pCursor = PyIteration.Cursor.Create(arguments[0], span, context);
             using var qCursor = PyIteration.Cursor.Create(arguments[1], span, context);
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var differences = new List<double>();
-            long charged = 0;
+            var differences = CreateNumericBuffer<double>(0, scratch, span);
+            var max = 0.0;
             while (true)
             {
                 var pNext = pCursor.TryMoveNext();
                 var qNext = qCursor.TryMoveNext();
                 var pHas = pNext.HasValue;
                 var qHas = qNext.HasValue;
-                var pItem = pHas ? pNext.Value : PyNone.Instance;
-                var qItem = qHas ? qNext.Value : PyNone.Instance;
                 if (!pHas || !qHas)
                 {
                     if (pHas != qHas)
@@ -201,35 +225,11 @@ internal sealed partial class LythonRuntime
                     break;
                 }
 
-                if (differences.Count == differences.Capacity)
-                {
-                    // Fund the predicted backing before it can allocate, tracking
-                    // funded (not observed) capacity so the post-add charge below
-                    // covers only a real discrepancy (R12 double-charge pattern).
-                    var predicted = differences.Capacity == 0 ? 4L : (long)differences.Capacity * 2L;
-                    if (predicted > charged)
-                    {
-                        scratch.Grow(checked(8L * (predicted - charged)), span);
-                        charged = predicted;
-                    }
-                }
-
-                differences.Add(ExpectReal(pItem!, "math.dist", span) - ExpectReal(qItem!, "math.dist", span));
-                if (differences.Capacity > charged)
-                {
-                    scratch.Grow(8L * (differences.Capacity - charged), span);
-                    charged = differences.Capacity;
-                }
-
+                max = AddDistanceDifference(pNext.Value, qNext.Value, differences, max, scratch, span);
                 context.CheckExecution(span);
             }
 
-            if (differences.Count == 0)
-            {
-                return 0.0;
-            }
-
-            return ScaledHypot(differences);
+            return ScaledDistance(differences, max, context, span);
         }
 
         private static async ValueTask<object> DistAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -247,8 +247,8 @@ internal sealed partial class LythonRuntime
             await using var pCursor = await PyIteration.Cursor.CreateAsync(arguments[0], span, context).ConfigureAwait(false);
             await using var qCursor = await PyIteration.Cursor.CreateAsync(arguments[1], span, context).ConfigureAwait(false);
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var differences = new List<double>();
-            long charged = 0;
+            var differences = CreateNumericBuffer<double>(0, scratch, span);
+            var max = 0.0;
             while (true)
             {
                 var pNext = await pCursor.TryMoveNextAsync().ConfigureAwait(false);
@@ -263,32 +263,11 @@ internal sealed partial class LythonRuntime
                     break;
                 }
 
-                if (differences.Count == differences.Capacity)
-                {
-                    var predicted = differences.Capacity == 0 ? 4L : (long)differences.Capacity * 2L;
-                    if (predicted > charged)
-                    {
-                        scratch.Grow(checked(8L * (predicted - charged)), span);
-                        charged = predicted;
-                    }
-                }
-
-                differences.Add(ExpectReal(pNext.Value, "math.dist", span) - ExpectReal(qNext.Value, "math.dist", span));
-                if (differences.Capacity > charged)
-                {
-                    scratch.Grow(8L * (differences.Capacity - charged), span);
-                    charged = differences.Capacity;
-                }
-
+                max = AddDistanceDifference(pNext.Value, qNext.Value, differences, max, scratch, span);
                 context.CheckExecution(span);
             }
 
-            if (differences.Count == 0)
-            {
-                return 0.0;
-            }
-
-            return ScaledHypot(differences);
+            return ScaledDistance(differences, max, context, span);
         }
 
         // Cheap lengths for concrete collections, used only to order the
@@ -317,7 +296,8 @@ internal sealed partial class LythonRuntime
                     length = defaultdict.Count;
                     return true;
                 case PyRange range:
-                    length = range.Length > long.MaxValue ? long.MaxValue : (long)range.Length;
+                    var rangeLength = range.Length;
+                    length = rangeLength > long.MaxValue ? long.MaxValue : (long)rangeLength;
                     return true;
                 default:
                     if (PyTupleLike.TryGetItems(value, out var tuple))
@@ -691,32 +671,30 @@ internal sealed partial class LythonRuntime
             return integer;
         }
 
-        private static double ScaledHypot(IReadOnlyList<double> values)
+        private static double AddDistanceDifference(object p, object q, List<double> differences, double max,
+            MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span)
         {
-            // Single pass over the caller-owned differences with absolute values
-            // taken inline: no coordinate or absolute-value copies are made, while
-            // the max-abs scaling keeps infinities, NaNs, and extreme scales exact.
-            var max = 0.0;
-            foreach (var value in values)
-            {
-                var absolute = Math.Abs(value);
-                if (double.IsPositiveInfinity(absolute))
-                {
-                    return double.PositiveInfinity;
-                }
+            GrowNumericBuffer(differences, scratch, span, "math.dist");
+            var difference = Math.Abs(ExpectReal(p, "math.dist", span) - ExpectReal(q, "math.dist", span));
+            differences.Add(difference);
+            return double.IsPositiveInfinity(max) || double.IsPositiveInfinity(difference)
+                ? double.PositiveInfinity
+                : Math.Max(max, difference);
+        }
 
-                max = Math.Max(max, absolute);
-            }
-
-            if (max == 0.0 || double.IsNaN(max))
+        private static double ScaledDistance(List<double> differences, double max, ExecutionContext context,
+            LythonSourceSpan span)
+        {
+            if (max == 0.0 || !double.IsFinite(max))
             {
                 return max;
             }
 
             var scaled = 0.0;
-            foreach (var value in values)
+            for (var i = 0; i < differences.Count; i++)
             {
-                var ratio = Math.Abs(value) / max;
+                if ((i & 63) == 0) context.CheckExecution(span);
+                var ratio = differences[i] / max;
                 scaled += ratio * ratio;
             }
 

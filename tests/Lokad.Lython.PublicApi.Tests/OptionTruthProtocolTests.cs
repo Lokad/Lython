@@ -7,6 +7,29 @@ public sealed class OptionTruthProtocolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task TruthOptionsAcceptKnownNonBooleanValues(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import difflib, functools, statistics
+
+            print(statistics.linear_regression([1, 2], [3, 5], proportional=0).intercept)
+            print(statistics.linear_regression([1, 2], [3, 5], proportional=1).intercept)
+
+            cached = functools.lru_cache(typed="yes")(lambda x: x)
+            print(cached.cache_parameters()["typed"], cached(7))
+
+            html = difflib.HtmlDiff()
+            print("diff" in html.make_table(["a"], ["b"], context=1))
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("1.0\n0.0\nyes 7\nTrue\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task FlagsRetainPythonTruthEffectsAndEvaluationPoints(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

@@ -167,7 +167,7 @@ internal sealed partial class LythonRuntime
                 }
                 else
                 {
-                    if (scratch is not null) GrowNumericBuffer(partials, scratch, span!);
+                    if (scratch is not null) GrowNumericBuffer(partials, scratch, span!, "statistics");
                     partials.Add(x);
                 }
             }
@@ -1387,28 +1387,6 @@ internal sealed partial class LythonRuntime
             return (int)integer;
         }
 
-        // These buffers contain only eight-byte object slots or doubles. Their
-        // caller retains the reservation until every consumer has finished.
-        private static List<T> CreateNumericBuffer<T>(int capacity,
-            MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span)
-        {
-            scratch.Grow(32L + (capacity > 0 ? 32L + 8L * capacity : 0), span);
-            return new List<T>(capacity);
-        }
-
-        private static void GrowNumericBuffer<T>(List<T> values,
-            MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span)
-        {
-            if (values.Count != values.Capacity) return;
-            var previous = values.Capacity;
-            var capacity = (int)Math.Min(Array.MaxLength, previous == 0 ? 4L : 2L * previous);
-            if (capacity <= previous)
-                throw new LythonRuntimeException("OverflowError", "statistics input exceeds the supported buffer size", span);
-            scratch.Grow(32L + 8L * capacity, span);
-            values.Capacity = capacity;
-            if (previous > 0) scratch.Shrink(32L + 8L * previous);
-        }
-
         private static List<object> GetNumericObjects(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
             => GetNumericObjectsCoreAsync(arguments, owner, span, context, scratch, false).GetAwaiter().GetResult();
 
@@ -1435,7 +1413,7 @@ internal sealed partial class LythonRuntime
                 {
                     var item = asynchronous ? await cursor.TryMoveNextAsync().ConfigureAwait(false) : cursor.TryMoveNext();
                     if (!item.HasValue) break;
-                    GrowNumericBuffer(values, scratch, span);
+                    GrowNumericBuffer(values, scratch, span, "statistics");
                     values.Add(item.Value);
                     context.CheckExecution(span);
                 }
@@ -1489,7 +1467,7 @@ internal sealed partial class LythonRuntime
             foreach (var value in PyIteration.Cursor.Create(data, span, context))
             {
                 var real = ExpectRealForStatistics(value, owner, span);
-                GrowNumericBuffer(values, scratch, span);
+                GrowNumericBuffer(values, scratch, span, "statistics");
                 values.Add(real);
                 context.CheckExecution(span);
             }
@@ -1509,7 +1487,7 @@ internal sealed partial class LythonRuntime
             await foreach (var value in PyIteration.Cursor.ForAsyncEnumeration(data, span, context).ConfigureAwait(false))
             {
                 var real = ExpectRealForStatistics(value, owner, span);
-                GrowNumericBuffer(values, scratch, span);
+                GrowNumericBuffer(values, scratch, span, "statistics");
                 values.Add(real);
                 context.CheckExecution(span);
             }

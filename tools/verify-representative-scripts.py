@@ -10,6 +10,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+
+def file_inventory(directory):
+    return {path.relative_to(directory).as_posix() for path in directory.rglob('*') if path.is_file()}
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output-dir', type=Path, required=True)
 args = parser.parse_args()
@@ -49,13 +54,18 @@ for n in (0, 16, 1024):
         script = scripts / (name + '.py')
         result = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(script)], cwd=directory,
                                 capture_output=True, timeout=10, check=False)
+        files = file_inventory(directory)
+        missing = sorted(outputs.keys() - files)
+        unexpected = sorted(files - inputs.keys() - outputs.keys())
+        actual = {path: (directory / path).read_bytes() for path in outputs if path in files}
         (directory / 'stdout.bin').write_bytes(result.stdout)
         (directory / 'stderr.bin').write_bytes(result.stderr)
-        actual = {path: (directory / path).read_bytes() for path in outputs}
         # Standard output is text at the embedding boundary; normalize its
         # platform line endings. Published file bytes remain exact.
-        passed = result.returncode == 0 and not result.stderr and result.stdout.replace(b'\r\n', b'\n') == stdout.encode() and actual == outputs
+        passed = (result.returncode == 0 and not result.stderr and not unexpected
+                  and result.stdout.replace(b'\r\n', b'\n') == stdout.encode() and actual == outputs)
         checks.append({'script': name, 'repetitions': n, 'passed': passed,
+                       'missingOutputFiles': missing, 'unexpectedFiles': unexpected,
                        'sourceSha256': hashlib.sha256(script.read_bytes()).hexdigest(),
                        'inputSha256': {p: hashlib.sha256(b).hexdigest() for p, b in inputs.items()},
                        'outputSha256': {p: hashlib.sha256(b).hexdigest() for p, b in actual.items()}})
@@ -84,8 +94,7 @@ for name, inputs, expected in (
                             cwd=directory, capture_output=True, timeout=10, check=False)
     failure_path = directory / 'failure.json'
     failure = json.loads(failure_path.read_text(encoding='utf8')) if failure_path.exists() else {}
-    published = sorted(str(path.relative_to(directory)) for path in directory.rglob('*')
-                       if path.is_file() and str(path.relative_to(directory)) not in inputs and path.name != 'failure.json')
+    published = sorted(file_inventory(directory) - inputs.keys() - {'failure.json'})
     (directory / 'stdout.bin').write_bytes(result.stdout)
     (directory / 'stderr.bin').write_bytes(result.stderr)
     passed = result.returncode == 1 and failure.get('type') == expected and not result.stdout and not result.stderr and not published

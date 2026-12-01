@@ -77,6 +77,54 @@ return str(math.expm1(1e-16) != 0.0) + "|" + str(math.log1p(1e-16) != 0.0) + "|"
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DistancePreservesScalingAndSpecialValuesAcrossBufferGrowth(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile(
+            """
+import math
+print(math.dist([-3, 0, 0, 0, 0], [0, 0, 0, 0, 4]))
+print(math.dist([], []))
+print(math.dist([math.inf, math.nan], [0, 0]))
+print(math.dist([math.nan, -math.inf], [0, 0]))
+print(math.isnan(math.dist([math.nan], [0])))
+print(math.dist([1e-300, -1e-300], [0, 0]) > 1e-300)
+try:
+    math.dist([math.inf, "bad"], [0, 0])
+except TypeError:
+    print("checked later coordinate")
+""");
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("5.0\n0.0\ninf\ninf\nTrue\nTrue\nchecked later coordinate\n", result.StandardOutput);
+    }
+
+    [Fact]
+    public void GreatestCommonDivisorStillCoercesArgumentsAfterReachingOne()
+    {
+        using var result = new LythonEngine().Run(
+            """
+import math
+class Indexed:
+    def __index__(self):
+        print("coerced")
+        return -10
+
+print(math.gcd(-30, -18))
+print(math.gcd(-1, Indexed()))
+try:
+    math.gcd(1, "bad")
+except TypeError:
+    print("checked later operand")
+""",
+            new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("6\ncoerced\n1\nchecked later operand\n", result.StandardOutput);
+    }
+
+    [Theory]
     [InlineData("math.sqrt(9)", "3.0")]
     [InlineData("math.exp(1)", "2.718281828459045")]
     [InlineData("math.exp(math.inf)", "inf")]

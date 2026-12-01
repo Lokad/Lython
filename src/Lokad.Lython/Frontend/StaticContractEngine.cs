@@ -363,8 +363,6 @@ internal static class StaticContractEngine
                     AnalyzeKnownArgumentValue(expression, maxSizeValue, "functools.lru_cache(maxsize=...) expects an integer or None.", diagnostics,
                         static value => value.Kind == AbstractValueKind.None || StaticAbstractFacts.IsIntegerLike(value));
                 }
-
-                AnalyzeBooleanArgument(arguments, 1, "typed", "functools.lru_cache(..., typed=...) expects a bool.", diagnostics, bindings);
                 break;
             case "functools.recursive_repr":
                 StaticContractChecks.AnalyzeKnownStringArgument(arguments, 0, "fillvalue", "LA3085", "functools.recursive_repr(fillvalue=...) expects a string fill value.", diagnostics, bindings);

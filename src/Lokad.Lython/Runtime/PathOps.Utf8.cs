@@ -14,16 +14,16 @@ internal static partial class PathOps
 
     internal static long WorkingBytes(PyString first, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
-        long length = first.ByteLength;
+        var bytes = first.Utf8Span;
         var segments = 2L;
-        Count(first);
-        return checked(256L + 12L * length + 96L * segments);
-        void Count(PyString path)
+        for (var offset = 0; offset < bytes.Length;)
         {
-            var bytes = path.Utf8Span;
-            for (var i = 0; i < bytes.Length; i++)
-            { if ((i & 4095) == 0) context.CheckExecution(span); if (bytes[i] == (byte)'/') segments++; }
+            context.CheckExecution(span);
+            var count = Math.Min(4096, bytes.Length - offset);
+            segments += bytes.Slice(offset, count).Count((byte)'/');
+            offset += count;
         }
+        return checked(256L + 12L * bytes.Length + 96L * segments);
     }
 
     internal static PyString NormalizeLexical(PyString value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
@@ -105,7 +105,11 @@ internal static partial class PathOps
         try
         {
             if (RootLength(value.Utf8Span) == 0)
-                AppendNormalized(builder, PyString.FromString(context.Host.Cwd, context.MemoryGovernor, span), context, span, resolve);
+            {
+                var cwd = PyString.FromString(context.Host.Cwd, context.MemoryGovernor, span);
+                try { AppendNormalized(builder, cwd, context, span, resolve); }
+                finally { context.MemoryGovernor.RefundUnpublishedValue(cwd); }
+            }
             AppendNormalized(builder, value, context, span, resolve); return Finish(builder);
         }
         finally { builder.Release(); }
@@ -126,39 +130,51 @@ internal static partial class PathOps
         return bytes.Span.SequenceEqual("."u8) ? ReadOnlyMemory<byte>.Empty : bytes[(bytes.Span.LastIndexOf((byte)'/') + 1)..];
     }
 
-    internal static ReadOnlyMemory<byte> SuffixBytes(PyString value)
+    private static ReadOnlyMemory<byte> SuffixBytes(ReadOnlyMemory<byte> name)
     {
-        var bytes = NameBytes(value); var dot = bytes.Span.LastIndexOf((byte)'.');
-        return dot <= 0 || dot == bytes.Length - 1 ? ReadOnlyMemory<byte>.Empty : bytes[dot..];
+        var dot = name.Span.LastIndexOf((byte)'.');
+        return dot <= 0 || dot == name.Length - 1 ? ReadOnlyMemory<byte>.Empty : name[dot..];
     }
 
     internal static PyString Name(PyString value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
         => PyString.CopyFromUtf8(NameBytes(value).Span, context.MemoryGovernor, span);
     internal static PyString Suffix(PyString value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
-        => PyString.CopyFromUtf8(SuffixBytes(value).Span, context.MemoryGovernor, span);
+        => PyString.CopyFromUtf8(SuffixBytes(NameBytes(value)).Span, context.MemoryGovernor, span);
     internal static PyString Stem(PyString value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
-        var name = NameBytes(value); var suffix = SuffixBytes(value);
+        var name = NameBytes(value); var suffix = SuffixBytes(name);
         return PyString.CopyFromUtf8(name.Span[..(name.Length - suffix.Length)], context.MemoryGovernor, span);
     }
 
     internal static PyString WithName(PyString value, PyString name, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+        => ReplaceName(value, name.Utf8Span, default, context, span);
+
+    private static PyString ReplaceName(PyString value, ReadOnlySpan<byte> name, ReadOnlySpan<byte> suffix,
+        LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
-        var bytes = name.Utf8Span;
-        if (NameBytes(value).IsEmpty || bytes.IsEmpty || bytes.SequenceEqual("."u8) || bytes.Contains((byte)'/'))
+        var original = value.Utf8Span;
+        var prefix = original.LastIndexOf((byte)'/') + 1;
+        if (prefix == original.Length || original.SequenceEqual("."u8) || name.IsEmpty ||
+            (suffix.IsEmpty && name.SequenceEqual("."u8)) || name.Contains((byte)'/'))
             throw RuntimeErrors.Value("Invalid name.", span);
-        var original = value.Utf8Span; var prefix = original.LastIndexOf((byte)'/') + 1;
         var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
-        try { Append(builder, original[..prefix], context, span); Append(builder, bytes, context, span); return builder.ToPyStringAndRelease(); }
+        try
+        {
+            Append(builder, original[..prefix], context, span);
+            Append(builder, name, context, span);
+            Append(builder, suffix, context, span);
+            return builder.ToPyStringAndRelease();
+        }
         finally { builder.Release(); }
     }
 
     internal static PyString WithSuffix(PyString value, PyString suffix, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
         var bytes = suffix.Utf8Span;
-        if (NameBytes(value).IsEmpty || !bytes.IsEmpty && (bytes[0] != (byte)'.' || bytes.Length == 1 || bytes.Contains((byte)'/')))
+        var name = NameBytes(value);
+        if (name.IsEmpty || !bytes.IsEmpty && (bytes[0] != (byte)'.' || bytes.Length == 1 || bytes.Contains((byte)'/')))
             throw RuntimeErrors.Value("Invalid suffix.", span);
-        var original = value.Utf8Span; var end = original.Length - SuffixBytes(value).Length;
+        var original = value.Utf8Span; var end = original.Length - SuffixBytes(name).Length;
         var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
         try { Append(builder, original[..end], context, span); Append(builder, bytes, context, span); return builder.ToPyStringAndRelease(); }
         finally { builder.Release(); }
@@ -166,15 +182,9 @@ internal static partial class PathOps
 
     internal static PyString WithStem(PyString value, PyString stem, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
-        if (stem.Utf8Span.IsEmpty && !SuffixBytes(value).IsEmpty) throw RuntimeErrors.Value("Invalid stem: empty stem", span);
-        var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
-        try
-        {
-            Append(builder, stem.Utf8Span, context, span);
-            Append(builder, SuffixBytes(value).Span, context, span);
-            return WithName(value, builder.ToPyStringAndRelease(), context, span);
-        }
-        finally { builder.Release(); }
+        var suffix = SuffixBytes(NameBytes(value));
+        if (stem.Utf8Span.IsEmpty && !suffix.IsEmpty) throw RuntimeErrors.Value("Invalid stem: empty stem", span);
+        return ReplaceName(value, stem.Utf8Span, suffix.Span, context, span);
     }
 
     internal static bool TryRelative(PyString value, PyString parent, out int start)

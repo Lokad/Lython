@@ -63,7 +63,7 @@ internal static class ComparisonCatalogCommand
             schemaVersion = 1,
             catalogVersion = WorkloadCatalog.Version,
             fixtureEncoding = profile == "representative"
-                ? "canonical base64 file maps; fresh disk staging and exact output checks inside each execution"
+                ? "canonical base64 file maps; reset/staging outside persistent execution clocks; guest I/O and exact output checks inside"
                 : "immutable literals rendered into shared source; mutable state created per invocation",
             entropySeed = "0x5EED1234",
             performanceQualified = false,

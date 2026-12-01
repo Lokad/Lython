@@ -369,7 +369,6 @@ internal static partial class StaticDataModuleContractFamily
         AnalyzeDifflibLineIterable(arguments, 1, "tolines", $"HtmlDiff.{memberName}(fromlines, tolines) expects iterables of strings.", diagnostics, bindings);
         AnalyzeStringOrNoneArgument(arguments, 2, "fromdesc", $"HtmlDiff.{memberName}(..., fromdesc=...) expects a string or None.", diagnostics, bindings);
         AnalyzeStringOrNoneArgument(arguments, 3, "todesc", $"HtmlDiff.{memberName}(..., todesc=...) expects a string or None.", diagnostics, bindings);
-        AnalyzeBooleanArgument(arguments, 4, "context", $"HtmlDiff.{memberName}(..., context=...) expects a bool.", diagnostics, bindings);
         AnalyzeIntegerArgument(arguments, 5, "numlines", $"HtmlDiff.{memberName}(..., numlines=...) expects an integer.", diagnostics, bindings);
         if (memberName == "make_file")
         {

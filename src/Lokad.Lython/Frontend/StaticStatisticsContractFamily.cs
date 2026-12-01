@@ -57,11 +57,6 @@ internal static class StaticStatisticsContractFamily
         {
             emitted |= AnalyzeIterableArgument(arguments, 0, "x", $"{targetName}(x, y) expects iterable inputs.", diagnostics, bindings);
             emitted |= AnalyzeIterableArgument(arguments, 1, "y", $"{targetName}(x, y) expects iterable inputs.", diagnostics, bindings);
-            if (string.Equals(targetName, LythonKnownCallableSignatures.Statistics.LinearRegression.Name, StringComparison.Ordinal))
-            {
-                emitted |= AnalyzeBooleanArgument(arguments, 2, "proportional", "statistics.linear_regression(..., proportional=...) expects a bool.", diagnostics, bindings);
-            }
-
             return emitted;
         }
 
