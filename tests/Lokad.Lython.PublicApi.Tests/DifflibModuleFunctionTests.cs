@@ -188,6 +188,25 @@ __lython_file.close()
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiffBytesPreservesHighBytesAndLineEndings(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import difflib
+            delta = difflib.diff_bytes(difflib.unified_diff, [b'\xff\r\n'], [b'\xe9\r\n'],
+                                       fromfile=b'\x80', tofile=b'\xfe', lineterm=b'\r\n')
+            return [line.hex() for line in delta]
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(new List<object?> { "2d2d2d20800d0a", "2b2b2b20fe0d0a", "4040202d31202b312040400d0a", "2dff0d0a", "2be90d0a" },
+            Assert.IsType<List<object?>>(result.ReturnValue));
+    }
+
+    [Theory]
     [InlineData("import difflib\ndifflib.unified_diff([1], [])\n", "expects a and b to be iterables of strings")]
     [InlineData("import difflib\ndifflib.ndiff([], [], linejunk=1)\n", "expects a callable or None")]
     [InlineData("import difflib\ndifflib.restore([], 3)\n", "expects which to be 1 or 2")]

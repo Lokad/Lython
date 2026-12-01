@@ -207,28 +207,32 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", "difflib.diff_bytes(dfunc, a, b, ...) expects a callable diff function and byte line iterables.", span);
             }
 
-            var a = RequireBytesSequence(arguments[1], "difflib.diff_bytes(..., a=...)", span, context);
-            var b = RequireBytesSequence(arguments[2], "difflib.diff_bytes(..., b=...)", span, context);
-            var fromfile = !bound.Assigned[3] ? Array.Empty<byte>() : ParseOptionalBytes(arguments, 3, [], "difflib.diff_bytes(..., fromfile=...)", span);
-            var tofile = !bound.Assigned[4] ? Array.Empty<byte>() : ParseOptionalBytes(arguments, 4, [], "difflib.diff_bytes(..., tofile=...)", span);
-            var fromfiledate = !bound.Assigned[5] ? Array.Empty<byte>() : ParseOptionalBytes(arguments, 5, [], "difflib.diff_bytes(..., fromfiledate=...)", span);
-            var tofiledate = !bound.Assigned[6] ? Array.Empty<byte>() : ParseOptionalBytes(arguments, 6, [], "difflib.diff_bytes(..., tofiledate=...)", span);
-            var n = bound.Assigned[7] ? RequireInteger(arguments[7], "difflib.diff_bytes(..., n=...) expects n to be an integer.", span) : new BigInteger(3);
-            var lineterm = !bound.Assigned[8] ? new byte[] { (byte)'\n' } : ParseOptionalBytes(arguments, 8, [(byte)'\n'], "difflib.diff_bytes(..., lineterm=...)", span);
-
-            var result = callable.Invoke(
+            CallArgumentValue[] callArguments;
+            using (var a = RequireBytesSequence(arguments[1], "difflib.diff_bytes(..., a=...)", span, context))
+            using (var b = RequireBytesSequence(arguments[2], "difflib.diff_bytes(..., b=...)", span, context))
+            {
+                var fromfile = ParseOptionalBytes(bound, 3, [], "difflib.diff_bytes(..., fromfile=...)", span);
+                var tofile = ParseOptionalBytes(bound, 4, [], "difflib.diff_bytes(..., tofile=...)", span);
+                var fromfiledate = ParseOptionalBytes(bound, 5, [], "difflib.diff_bytes(..., fromfiledate=...)", span);
+                var tofiledate = ParseOptionalBytes(bound, 6, [], "difflib.diff_bytes(..., tofiledate=...)", span);
+                var n = bound.Assigned[7] ? RequireInteger(arguments[7], "difflib.diff_bytes(..., n=...) expects n to be an integer.", span) : new BigInteger(3);
+                var lineterm = ParseOptionalBytes(bound, 8, "\n"u8, "difflib.diff_bytes(..., lineterm=...)", span);
+                callArguments =
                 [
-                    CallArgumentValue.Positional(new PyList(a.Select(line => (object)BytesToDiffText(line)), context.MemoryGovernor, span)),
-                    CallArgumentValue.Positional(new PyList(b.Select(line => (object)BytesToDiffText(line)), context.MemoryGovernor, span)),
-                    CallArgumentValue.Positional(BytesToDiffText(fromfile)),
-                    CallArgumentValue.Positional(BytesToDiffText(tofile)),
-                    CallArgumentValue.Positional(BytesToDiffText(fromfiledate)),
-                    CallArgumentValue.Positional(BytesToDiffText(tofiledate)),
+                    CallArgumentValue.Positional(new PyList(a.Items.Select(line => ConvertBytes(((PyBytes)line).Bytes)), context.MemoryGovernor, span)),
+                    CallArgumentValue.Positional(new PyList(b.Items.Select(line => ConvertBytes(((PyBytes)line).Bytes)), context.MemoryGovernor, span)),
+                    CallArgumentValue.Positional(ConvertBytes(fromfile)),
+                    CallArgumentValue.Positional(ConvertBytes(tofile)),
+                    CallArgumentValue.Positional(ConvertBytes(fromfiledate)),
+                    CallArgumentValue.Positional(ConvertBytes(tofiledate)),
                     CallArgumentValue.Positional(n),
-                    CallArgumentValue.Positional(BytesToDiffText(lineterm)),
-                ],
-                span,
-                context);
+                    CallArgumentValue.Positional(ConvertBytes(lineterm)),
+                ];
+            }
+            PyString ConvertBytes(ReadOnlySpan<byte> payload)
+                => DecodeLatin1Text(payload, context.State, span, TextNewlineMode.PreserveLineFeed);
+
+            var result = callable.Invoke(callArguments, span, context);
 
             var bytes = new List<object>();
             foreach (var line in PyIteration.Cursor.Create(result, span, context))
@@ -351,19 +355,20 @@ internal sealed partial class LythonRuntime
             return text.AsString();
         }
 
-        private static byte[] ParseOptionalBytes(object[] arguments, int index, byte[] defaultValue, string owner, LythonSourceSpan span)
+        private static ReadOnlySpan<byte> ParseOptionalBytes(BoundBuiltinArguments bound, int index, ReadOnlySpan<byte> defaultValue,
+            string owner, LythonSourceSpan span)
         {
-            if (arguments.Length <= index)
+            if (!bound.Assigned[index])
             {
                 return defaultValue;
             }
 
-            if (arguments[index] is not PyBytes bytes)
+            if (bound.Values[index] is not PyBytes bytes)
             {
                 throw new LythonRuntimeException("TypeError", $"{owner} expects bytes.", span);
             }
 
-            return bytes.ToArray();
+            return bytes.Bytes;
         }
 
         internal static IReadOnlyList<PyString> RequireStringSequence(object value, string owner, LythonSourceSpan span, ExecutionContext context)
@@ -392,35 +397,18 @@ internal sealed partial class LythonRuntime
             }
         }
 
-        private static IReadOnlyList<byte[]> RequireBytesSequence(object value, string owner, LythonSourceSpan span, ExecutionContext context)
+        private static PyIteration.DrainLease RequireBytesSequence(object value, string owner, LythonSourceSpan span, ExecutionContext context)
         {
-            // Payloads remain funded alongside both reference arrays.
-            try
+            IEnumerable<object> ValidateLines()
             {
-                using var reservation = context.MemoryGovernor.ReserveTemporary(32, span);
-                var items = new List<byte[]>();
-                long payloadBytes = 0;
                 foreach (var item in PyIteration.Cursor.Create(value, span, context))
                 {
-                    if (item is not PyBytes bytes)
-                    {
+                    if (item is not PyBytes)
                         throw new LythonRuntimeException("TypeError", $"{owner} expects an iterable of bytes.", span);
-                    }
-
-                    var payloadCharge = checked(32L + bytes.Length);
-                    reservation.Grow(payloadCharge, span);
-                    var payload = bytes.ToArray();
-                    payloadBytes = checked(payloadBytes + payloadCharge);
-                    AddSequenceItem(items, payload, reservation, span);
-                    context.CheckExecution(span);
+                    yield return item;
                 }
-
-                var backingCharge = checked(32L + (16L * items.Count));
-                reservation.Grow(backingCharge, span);
-                var result = items.ToArray();
-                reservation.Commit(checked(backingCharge + payloadBytes));
-                return result;
             }
+            try { return PyIteration.DrainLeased(ValidateLines(), span, context); }
             catch (PyNotIterableException)
             {
                 throw new LythonRuntimeException("TypeError", $"{owner} expects an iterable of bytes.", span);
@@ -669,17 +657,6 @@ internal sealed partial class LythonRuntime
             }
 
             return length <= 1 ? beginning.ToString() : beginning + "," + (beginning + length - 1);
-        }
-
-        private static PyString BytesToDiffText(byte[] bytes)
-        {
-            var builder = new StringBuilder(bytes.Length);
-            foreach (var value in bytes)
-            {
-                builder.Append((char)value);
-            }
-
-            return PyString.FromString(builder.ToString());
         }
 
         private static byte[] DiffTextToBytes(string text)

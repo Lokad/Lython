@@ -7,6 +7,36 @@ namespace Lokad.Lython.Tests;
 public sealed class PublicProjectionSubsystemTests
 {
     [Fact]
+    public void ByteProjectionCopiesBothStorageKindsIntoIndependentResultStorage()
+    {
+        var source = Enumerable.Range(0, 32771).Select(i => (byte)(i % 251)).ToArray();
+        var empty = Array.Empty<byte>();
+        var execution = new LythonMemoryBudget();
+        using var executionOwner = execution.CreateScope();
+        var governor = new MemoryGovernor(executionOwner);
+        var input = new PyList([source, new PyBytes(source, governor), empty, new PyBytes(empty)]);
+        var executionBytes = execution.ReservedBytes;
+        var resultBudget = new LythonMemoryBudget();
+        using (var resultOwner = resultBudget.CreateScope())
+        {
+            var projected = Assert.IsType<List<object?>>(PublicProjection.NormalizeValue(input, new ProjectionBudget(resultOwner)));
+            var clrCopy = Assert.IsType<byte[]>(projected[0]);
+            var runtimeCopy = Assert.IsType<byte[]>(projected[1]);
+            Assert.Equal(source, clrCopy);
+            Assert.Equal(source, runtimeCopy);
+            Assert.NotSame(source, clrCopy);
+            Assert.NotSame(clrCopy, runtimeCopy);
+            clrCopy[16384] ^= 0xff;
+            Assert.Equal(source[16384], runtimeCopy[16384]);
+            Assert.NotSame(empty, projected[2]);
+            Assert.NotSame(projected[2], projected[3]);
+            Assert.Equal(executionBytes, execution.ReservedBytes);
+            Assert.True(resultBudget.ReservedBytes >= 2L * source.Length);
+        }
+        Assert.Equal(0, resultBudget.ReservedBytes);
+    }
+
+    [Fact]
     public void ScalarAndNoneProjectionDoNotAllocateTraversalStorage()
     {
         var budget = new ProjectionBudget(owner: null);

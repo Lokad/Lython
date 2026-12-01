@@ -29,9 +29,9 @@ internal static class StaticNameBindingDiagnostics
     {
         foreach (var parameter in functionDefinition.Parameters)
         {
-            if (parameter.Annotation is not null)
+            if (parameter.Annotation is { PostponedAnnotation: null } annotation)
             {
-                AnalyzeExpressionForNestedFunctions(parameter.Annotation, context);
+                AnalyzeExpressionForNestedFunctions(annotation, context);
             }
 
             if (parameter.DefaultValue is not null)
@@ -360,17 +360,8 @@ internal static class StaticNameBindingDiagnostics
     }
 
     private static AssignmentFacts CreateLambdaFacts(LambdaExpressionSyntax lambda, StaticAnalysisContext context)
-    {
-        if (lambda.PreparedScopeFacts?.PreparedLocalSlots is { } slots)
-            return new AssignmentFacts(slots, null, lambda.Parameters, context);
-
-        // A postponed annotation can still be checked even if lexical
-        // preparation skipped its expressions.
-        var localSlots = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var name in ScopeDirectiveFactsCollector.CollectLambdaLocalNames(lambda))
-            localSlots.Add(name, localSlots.Count);
-        return new AssignmentFacts(localSlots, null, lambda.Parameters, context);
-    }
+        => new(ScopeDirectiveFactsCollector.ForLambda(lambda).PreparedLocalSlots.RequireNotNull(),
+            null, lambda.Parameters, context);
 
     private static void AnalyzeLoopStores(LoopTargetSyntax target, StaticAnalysisContext context,
         AssignmentFacts assigned)

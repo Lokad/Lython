@@ -424,10 +424,11 @@ exits, and descendants holding pipes after the worker root exits.
 ## Supervised correctness and timer smoke
 
 Build Release and export the catalog first. Supply both interpreter executables
-explicitly; the supervisor does not install or search for a reference interpreter:
+explicitly and choose a new receipt path for each smoke run. The supervisor
+updates that run's receipt as it progresses and preserves existing receipts.
 
 ```text
-<dotnet> <benchmark.dll> --compare verify --catalog <catalog.json> --dotnet <absolute-dotnet> --python <absolute-python> --python-worker <cpython-worker.py> --out <receipt.json>
+<dotnet> <benchmark.dll> --compare verify --catalog <catalog.json> --dotnet <absolute-dotnet> --python <absolute-python> --python-worker <cpython-worker.py> --out <new-receipt.json>
 ```
 
 This command checks every case twice before and after two-invocation diagnostic
@@ -482,7 +483,7 @@ supplies the initial state for each sample. In the deployment comparison, CPytho
 uses its existing command-line launch-to-drain boundary.
 
 ```text
-<dotnet> <benchmark.dll> --compare smoke-fresh --catalog <catalog.json> --dotnet <absolute-dotnet> --python <absolute-python> --python-worker <cpython-worker.py> --out <receipt.json>
+<dotnet> <benchmark.dll> --compare smoke-fresh --catalog <catalog.json> --dotnet <absolute-dotnet> --python <absolute-python> --python-worker <cpython-worker.py> --out <new-receipt.json>
 ```
 
 This diagnostic command prepares and retains byte-identical one-case payloads

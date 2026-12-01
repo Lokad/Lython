@@ -8,6 +8,7 @@ public sealed class ProjectionCancellationTests
     [Theory]
     [InlineData("return [0]*64", 1)]
     [InlineData("return ['value']*64", 1400)]
+    [InlineData("return bytes(16385)", 32 + 16385)]
     [InlineData("return 0", 0)]
     public async Task CancellationDuringProjectionFailsAndReturnsAllowanceAfterDisposal(string source, long cancelAtBytes)
     {

@@ -30,14 +30,6 @@ internal static class ComparisonFreshCommand
         };
         var payloadDirectory = output + ".inputs-" + Guid.NewGuid().ToString("N");
         var payloads = new List<(string Path, ComparisonManifest Manifest)>();
-        // Freeze identical one-case bytes before starting any parent timer.
-        foreach (var workload in manifest.Cases.Values)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var path = Path.Combine(payloadDirectory, payloads.Count.ToString("D4") + ".json");
-            WriteAtomic(path, new { schemaVersion = 1, catalogVersion = WorkloadCatalog.Version, cases = new[] { workload } });
-            payloads.Add((path, ComparisonManifest.Load(path)));
-        }
         var started = DateTimeOffset.UtcNow;
         JsonElement? lythonIdentity = null, pythonIdentity = null;
         var validation = new List<object>();
@@ -45,7 +37,7 @@ internal static class ComparisonFreshCommand
         var state = "Running";
         string? error = null;
         var failures = 0;
-        void Checkpoint() => WriteAtomic(output, new
+        void Checkpoint(bool overwrite = true) => WriteAtomic(output, new
         {
             schemaVersion = 1, protocolVersion = ComparisonProtocol.Version, performanceQualified = false,
             purpose = "fresh-process correctness/timer smoke; one job, OS caches retained, no qualified ratios",
@@ -53,12 +45,20 @@ internal static class ComparisonFreshCommand
             parentClock = new { frequency = Stopwatch.Frequency, highResolution = Stopwatch.IsHighResolution,
                 runtimeVersion = Environment.Version.ToString(), architecture = RuntimeInformation.ProcessArchitecture.ToString() },
             state, started, updated = DateTimeOffset.UtcNow, catalogSha256 = manifest.Sha256,
-            caseCount = payloads.Count, launched, lythonIdentity, pythonIdentity, payloadDirectory, validation, rows, error,
+            caseCount = manifest.Cases.Count, launched, lythonIdentity, pythonIdentity, payloadDirectory, validation, rows, error,
             deadlinesSeconds = new { freshProcess = 65, @case = 300, campaign = 600 },
-        });
-        Checkpoint();
+        }, overwrite);
+        Checkpoint(overwrite: false);
         try
         {
+            // Freeze identical one-case bytes before starting any parent timer.
+            foreach (var workload in manifest.Cases.Values)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var path = Path.Combine(payloadDirectory, payloads.Count.ToString("D4") + ".json");
+                WriteAtomic(path, new { schemaVersion = 1, catalogVersion = WorkloadCatalog.Version, cases = new[] { workload } });
+                payloads.Add((path, ComparisonManifest.Load(path)));
+            }
             // Full provenance and two-run semantic admission are outside fresh
             // samples. Shut both persistent workers down before launching once.
             await using (var lython = await ComparisonWorkerClient.StartAsync(new WorkerLaunch(dotnet,

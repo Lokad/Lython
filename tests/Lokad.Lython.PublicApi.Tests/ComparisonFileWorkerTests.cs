@@ -18,6 +18,26 @@ public sealed class ComparisonFileWorkerTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SmokeCommandsPreserveAnExistingReceipt(bool fresh)
+    {
+        using var catalog = new Catalog(Job("pass", "", new(), new()));
+        var executable = Path.Combine(catalog.Directory, "not-an-executable");
+        var output = Path.Combine(catalog.Directory, "existing.json");
+        var previous = "{\r\n  \"previous\": \"λ\"\r\n}\r\n"u8.ToArray();
+        File.WriteAllText(executable, "no child should start");
+        File.WriteAllBytes(output, previous);
+
+        Assert.Equal(1, ComparisonVerifyCommand.Run(["--catalog", catalog.Path, "--dotnet", executable,
+            "--python", executable, "--python-worker", executable, "--out", output], fresh));
+
+        Assert.Equal(previous, File.ReadAllBytes(output));
+        Assert.Empty(Directory.GetDirectories(catalog.Directory));
+        Assert.Empty(Directory.GetFiles(catalog.Directory, "*.partial"));
+    }
+
+    [Theory]
     [InlineData("{\"inputFiles\":{\"config.json\":\"\"},\"outputFiles\":{\"CONFIG.json\":\"\"}}")]
     [InlineData("{\"inputFiles\":{\"config.json\":\"\",\"config.json\":\"\"},\"outputFiles\":{}}")]
     [InlineData("{\"inputFiles\":{\"config.json\":\"\"},\"outputFiles\":{\"config.json\":\"\",\"config.json\":\"\"}}")]

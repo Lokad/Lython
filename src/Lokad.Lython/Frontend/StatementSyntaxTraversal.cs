@@ -140,7 +140,7 @@ internal static class StatementSyntaxTraversal
             case AnnotatedAssignmentStatementSyntax annotated:
                 yield return annotated.Annotation;
                 if (annotated.Expression is not null) yield return annotated.Expression;
-                foreach (var read in EnumerateTargetExpressions(annotated.Target)) yield return read;
+                foreach (var read in AssignmentTargetFacts.Reads(annotated.Target)) yield return read;
                 break;
 
             case SliceAssignmentStatementSyntax slice:
@@ -152,7 +152,7 @@ internal static class StatementSyntaxTraversal
                 break;
 
             case AugmentedAssignmentStatementSyntax augmented:
-                foreach (var expression in EnumerateTargetExpressions(augmented.Target)) yield return expression;
+                foreach (var expression in AssignmentTargetFacts.Reads(augmented.Target)) yield return expression;
                 yield return augmented.Expression;
                 break;
 
@@ -200,28 +200,6 @@ internal static class StatementSyntaxTraversal
                 foreach (var clause in tryStatement.ExceptClauses)
                     if (clause.ExceptionTypeExpression is not null) yield return clause.ExceptionTypeExpression;
                 break;
-        }
-
-        static IEnumerable<ExpressionSyntax> EnumerateTargetExpressions(AssignmentTargetSyntax target)
-        {
-            switch (target)
-            {
-                case SubscriptAssignmentTargetSyntax subscript:
-                    yield return subscript.Target;
-                    yield return subscript.Index;
-                    break;
-
-                case SliceAssignmentTargetSyntax slice:
-                    yield return slice.Target;
-                    if (slice.Start is not null) yield return slice.Start;
-                    if (slice.End is not null) yield return slice.End;
-                    if (slice.Step is not null) yield return slice.Step;
-                    break;
-
-                case MemberAssignmentTargetSyntax member:
-                    yield return member.Target;
-                    break;
-            }
         }
     }
 

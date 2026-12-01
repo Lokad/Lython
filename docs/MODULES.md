@@ -14,7 +14,7 @@ imports. File, process and clock operations also require the corresponding host 
 | `re` | Python string patterns, matches, iteration, splitting and replacement through an explicitly supplied [provider](RUNTIME.md#regex-providers). |
 | `fnmatch`, `glob` | Native filename wildcard matching and mediated path enumeration. Both work without a regex provider. |
 | `shlex` | Splitting, quoting and lazy lexing of strings and authorized text streams. Supply source streams explicitly. Automatic source inclusion is unsupported. |
-| `difflib` | Sequence matching, line/context/unified and byte diffs, `Differ` and line-level `HtmlDiff`. `HtmlDiff` requires `wrapcolumn=None` and `charjunk=None`. |
+| `difflib` | Sequence matching, line/context/unified and byte diffs, `Differ` and line-level `HtmlDiff`. `diff_bytes` passes non-ASCII bytes to custom diff functions as Latin-1 text. `HtmlDiff` requires `wrapcolumn=None` and `charjunk=None`. |
 | `textwrap`, `html` | Text dedent/indent and HTML escaping/unescaping. Text wrapping and HTML parsing are unsupported. |
 | `urllib`, `urllib.parse` | URL parsing, quoting, reassembly and query helpers. No network client. |
 | `xml`, `xml.etree`, `xml.etree.ElementTree` | `fromstring`, incremental `iterparse` with start/end events, element and attribute reads, relative child/descendant selection and tree iteration. Supports explicit namespace maps. |

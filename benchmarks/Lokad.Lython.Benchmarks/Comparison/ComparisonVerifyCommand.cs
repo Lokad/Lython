@@ -30,7 +30,7 @@ internal static class ComparisonVerifyCommand
     private static int Usage(bool fresh)
     {
         Console.Error.WriteLine("Usage: --compare " + (fresh ? "smoke-fresh" : "verify") + " --catalog <catalog.json> --dotnet <absolute executable> " +
-            "--python <absolute executable> --python-worker <cpython-worker.py> --out <receipt.json>");
+            "--python <absolute executable> --python-worker <cpython-worker.py> --out <new receipt.json>");
         return 2;
     }
 
@@ -60,15 +60,15 @@ internal static class ComparisonVerifyCommand
         var state = "Running";
         string? error = null;
         var mismatches = 0;
-        void Checkpoint() => WriteAtomic(output, new
+        void Checkpoint(bool overwrite = true) => WriteAtomic(output, new
         {
             schemaVersion = 1, protocolVersion = ComparisonProtocol.Version, performanceQualified = false,
             purpose = "supervised correctness and timer smoke; no sampling qualification or ratios",
             state, started, updated = DateTimeOffset.UtcNow, catalogSha256 = manifest.Sha256,
             caseCount = manifest.Cases.Count, launched, lythonIdentity, pythonIdentity, responses, error,
             deadlinesSeconds = new { startup = 30, request = 65, shutdown = 5, @case = 300, campaign = 600 },
-        });
-        Checkpoint();
+        }, overwrite);
+        Checkpoint(overwrite: false);
         try
         {
             await using var lython = await ComparisonWorkerClient.StartAsync(new WorkerLaunch(dotnet,
@@ -165,14 +165,14 @@ internal static class ComparisonVerifyCommand
         return new BinaryIdentity(Path.GetFullPath(path), Convert.ToHexStringLower(SHA256.HashData(file)));
     }
 
-    internal static void WriteAtomic(string path, object value)
+    internal static void WriteAtomic(string path, object value, bool overwrite = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".partial";
         try
         {
             File.WriteAllText(temporary, SerializeAtomic(value), ComparisonProtocol.Utf8);
-            File.Move(temporary, path, overwrite: true);
+            File.Move(temporary, path, overwrite);
         }
         finally { File.Delete(temporary); }
     }

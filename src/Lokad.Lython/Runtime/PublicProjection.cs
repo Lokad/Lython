@@ -38,9 +38,9 @@ internal static class PublicProjection
             PyComplex complex => new Complex(complex.Real, complex.Imaginary),
             decimal => value,
             string text => ProjectClrString(text, budget),
-            byte[] bytes => ProjectByteArray(bytes, budget),
+            byte[] bytes => ProjectBytes(bytes, budget),
             PyString text => ProjectString(text, budget),
-            PyBytes bytes => ProjectBytes(bytes, budget),
+            PyBytes bytes => ProjectBytes(bytes.Bytes, budget),
             PyPath path => ProjectString(path.Value, budget),
             PyDecimal decimalValue => ProjectDecimal(decimalValue),
             PyTimedelta delta => ProjectTimedelta(delta),
@@ -114,19 +114,18 @@ internal static class PublicProjection
         return text;
     }
 
-    public static byte[] ProjectBytes(PyBytes bytes, ProjectionBudget? budget)
+    private static byte[] ProjectBytes(ReadOnlySpan<byte> bytes, ProjectionBudget? budget)
     {
         budget?.Reserve(32L + bytes.Length);
-        // The projection owner already admits this independent copy. Asking
-        // the guest value to own it as well double-charges the same backing
-        // and can leak an execution refusal out of return projection.
-        return budget is null ? bytes.ToArray() : bytes.Bytes.ToArray();
-    }
-
-    public static byte[] ProjectByteArray(byte[] bytes, ProjectionBudget? budget)
-    {
-        budget?.Reserve(32L + bytes.Length);
-        return bytes.ToArray();
+        var copy = new byte[bytes.Length];
+        for (var offset = 0; offset < copy.Length;)
+        {
+            budget?.CheckCancellation();
+            var count = Math.Min(16384, copy.Length - offset);
+            bytes.Slice(offset, count).CopyTo(copy.AsSpan(offset, count));
+            offset += count;
+        }
+        return copy;
     }
 
     public static decimal ProjectDecimal(PyDecimal decimalValue) => decimalValue.Value;

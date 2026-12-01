@@ -11,92 +11,53 @@ namespace Lokad.Lython.Runtime;
 internal sealed partial class LythonRuntime
 {
     private static object Any(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (arguments.Length != 1)
-        {
-            throw new LythonRuntimeException("TypeError", "any() takes exactly one argument (" + arguments.Length + " given)", span);
-        }
-
-        if (arguments[0] is PyBytes bytes) return RuntimeValue(ReduceBytesTruth(bytes, false, span, context));
-
-        foreach (var item in PyIteration.Cursor.Create(arguments[0], span, context))
-        {
-            if (IsTruthy(item, context, span))
-            {
-                return RuntimeValue(true);
-            }
-        }
-
-        return RuntimeValue(false);
-    }
+        => ReduceTruth(arguments, span, context, all: false);
 
     private static ValueTask<object> AnyAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-        => arguments.Length == 1 && arguments[0] is PyBytes or PyRange
-            ? new(Any(arguments, span, context))
-            : AnyGeneralAsync(arguments, span, context);
-
-    private static async ValueTask<object> AnyGeneralAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (arguments.Length != 1)
-        {
-            throw new LythonRuntimeException("TypeError", "any() takes exactly one argument (" + arguments.Length + " given)", span);
-        }
-
-        var cursor = await PyIteration.Cursor.CreateAsync(arguments[0], span, context).ConfigureAwait(false);
-        await using (((IAsyncDisposable)cursor).ConfigureAwait(false))
-        {
-            while (true)
-            {
-                var item = await cursor.TryMoveNextAsync().ConfigureAwait(false);
-                if (!item.HasValue) return RuntimeValue(false);
-                if (await IsTruthyAsync(item.Value, context, span).ConfigureAwait(false)) return RuntimeValue(true);
-            }
-        }
-    }
+        => ReduceTruthAsync(arguments, span, context, all: false);
 
     private static object All(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (arguments.Length != 1)
-        {
-            throw new LythonRuntimeException("TypeError", "all() takes exactly one argument (" + arguments.Length + " given)", span);
-        }
-
-        if (arguments[0] is PyBytes bytes) return RuntimeValue(ReduceBytesTruth(bytes, true, span, context));
-
-        foreach (var item in PyIteration.Cursor.Create(arguments[0], span, context))
-        {
-            if (!IsTruthy(item, context, span))
-            {
-                return RuntimeValue(false);
-            }
-        }
-
-        return RuntimeValue(true);
-    }
+        => ReduceTruth(arguments, span, context, all: true);
 
     private static ValueTask<object> AllAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-        => arguments.Length == 1 && arguments[0] is PyBytes or PyRange
-            ? new(All(arguments, span, context))
-            : AllGeneralAsync(arguments, span, context);
+        => ReduceTruthAsync(arguments, span, context, all: true);
 
-    private static async ValueTask<object> AllGeneralAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+    private static object ReduceTruth(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool all)
     {
-        if (arguments.Length != 1)
+        var source = TruthReductionSource(arguments, span, all);
+        if (source is PyBytes bytes) return RuntimeValue(ReduceBytesTruth(bytes, all, span, context));
+        foreach (var item in PyIteration.Cursor.Create(source, span, context))
         {
-            throw new LythonRuntimeException("TypeError", "all() takes exactly one argument (" + arguments.Length + " given)", span);
+            if (IsTruthy(item, context, span) != all) return RuntimeValue(!all);
         }
 
-        var cursor = await PyIteration.Cursor.CreateAsync(arguments[0], span, context).ConfigureAwait(false);
+        return RuntimeValue(all);
+    }
+
+    private static ValueTask<object> ReduceTruthAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool all)
+        => arguments.Length == 1 && arguments[0] is PyBytes or PyRange
+            ? new(ReduceTruth(arguments, span, context, all))
+            : ReduceTruthWithCursorAsync(arguments, span, context, all);
+
+    private static async ValueTask<object> ReduceTruthWithCursorAsync(object[] arguments, LythonSourceSpan span,
+        ExecutionContext context, bool all)
+    {
+        var source = TruthReductionSource(arguments, span, all);
+        var cursor = await PyIteration.Cursor.CreateAsync(source, span, context).ConfigureAwait(false);
         await using (((IAsyncDisposable)cursor).ConfigureAwait(false))
         {
             while (true)
             {
                 var item = await cursor.TryMoveNextAsync().ConfigureAwait(false);
-                if (!item.HasValue) return RuntimeValue(true);
-                if (!await IsTruthyAsync(item.Value, context, span).ConfigureAwait(false)) return RuntimeValue(false);
+                if (!item.HasValue) return RuntimeValue(all);
+                if (await IsTruthyAsync(item.Value, context, span).ConfigureAwait(false) != all) return RuntimeValue(!all);
             }
         }
     }
+
+    private static object TruthReductionSource(object[] arguments, LythonSourceSpan span, bool all)
+        => arguments.Length == 1 ? arguments[0]
+            : throw RuntimeErrors.Type($"{(all ? "all" : "any")}() takes exactly one argument ({arguments.Length} given)", span);
 
     private static bool ReduceBytesTruth(PyBytes bytes, bool all, LythonSourceSpan span, ExecutionContext context)
     {

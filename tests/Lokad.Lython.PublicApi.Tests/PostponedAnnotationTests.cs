@@ -4,6 +4,34 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed partial class PostponedAnnotationTests : LifetimeScenario
 {
+    [Fact]
+    public async Task PostponedParameterLambdaRetainsItsBodyAsText()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            from __future__ import annotations
+            def shown(value: lambda: (local, (local := 1))): pass
+            print(shown.__annotations__["value"])
+            """);
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(d => d.Message)));
+        using var sync = compiled.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("lambda: (local, (local := 1))\n", sync.StandardOutput);
+        using var asyncResult = await compiled.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData("def shown(value: lambda: (local, (local := 1))): pass")]
+    [InlineData("from __future__ import annotations\ndef shown(value=lambda: (local, (local := 1))): pass")]
+    public void ExecutableHeaderLambdasStillCheckLocalReads(string source)
+    {
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA3146" &&
+            d.Message.Contains("Local variable 'local'", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

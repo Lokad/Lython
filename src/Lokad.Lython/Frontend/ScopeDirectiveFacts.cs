@@ -93,16 +93,6 @@ internal static class ScopeDirectiveFactsCollector
         => definition.PreparedScopeFacts = CollectFunctionBindings(definition.ParameterLayout,
             definition.Body, scheduleLexicalWork, cancellationToken);
 
-    public static IReadOnlyCollection<string> CollectLambdaLocalNames(LambdaExpressionSyntax lambda)
-    {
-        if (lambda.PreparedScopeFacts is { } prepared) return prepared.LocalNames;
-        var localNames = new HashSet<string>(
-            lambda.Parameters.Select(static parameter => parameter.Name),
-            StringComparer.Ordinal);
-        CollectExpressionBindings(lambda.Body, localNames);
-        return localNames;
-    }
-
     private static ScopeDirectiveFacts CollectLambdaBindings(FunctionParameterLayout parameters, ExpressionSyntax body,
         CancellationToken cancellationToken)
     {
