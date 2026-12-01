@@ -62,39 +62,10 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
-    <None Update="Fixtures/SyntaxCorpus/cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/RegexErrors/cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/DataclassCorpus/cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/FileImportLifecycle/cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/DateTimeBoundary/cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/JsonBoundary/*.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/JsonBytes/*.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/GzipFactory/cases.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/GzipFactory/compression.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Fixtures/**/*" Link="Fixtures/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/scripts/*.py" Link="RepresentativeScripts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <ItemGroup><None Update="Fixtures/IteratorAdapters/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/FunctionWrappers/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/Discovery/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/NativeCallbacks/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/BinaryContracts/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/ArgparseContracts/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/NumericHashes/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/NumericProtocols/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/NumericArithmetic/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/NumericIngress/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/SpreadsheetContracts/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/NativeProtocols/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/CopyContracts/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Include="Fixtures\StatisticsContracts\*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/DifflibContracts/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/FormatMapping/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/RegexAdapter/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/BuiltinTypeChecks/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/ClassSubscription/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/DictionaryWrites/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><None Update="Fixtures/IntegerParsing/*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <!-- The worker shares the exact runtime and adapter files loaded by the tests. -->
   <Target Name="StageWorkerFixture" AfterTargets="CopyFilesToOutputDirectory">
     <Error Condition="'@(WorkerFixtureOutput->Count())' != '1'" Text="Expected one framework-matched worker fixture." />

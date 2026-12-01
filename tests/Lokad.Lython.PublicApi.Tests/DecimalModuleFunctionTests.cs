@@ -4,6 +4,26 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class DecimalModuleFunctionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SignAndQuantumAcceptIntegersWithoutConvertingTheirMagnitude(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from decimal import Decimal
+            huge = 10 ** 100
+            value = Decimal('1.0')
+            print(value.copy_sign(-huge), Decimal('-0.00').copy_sign(huge), value.copy_sign(Decimal('-0.00')))
+            print(value.same_quantum(huge), Decimal('1').same_quantum(huge), Decimal('1').same_quantum(True))
+            for name in ('copy_sign', 'same_quantum'):
+                try: getattr(value, name)(2.0)
+                except TypeError: print(name, 'rejected float')
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("-1.0 0.00 -1.0\nFalse True True\ncopy_sign rejected float\nsame_quantum rejected float\n", result.StandardOutput);
+    }
+
     [Fact]
     public void DecimalModule_Functions_HaveDirectCoverage()
     {

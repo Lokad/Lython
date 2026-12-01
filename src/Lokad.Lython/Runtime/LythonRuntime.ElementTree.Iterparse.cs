@@ -32,7 +32,7 @@ internal sealed partial class LythonRuntime
                 {
                     context.CheckExecution(span);
                     var next = asynchronous ? await cursor.TryMoveNextAsync().ConfigureAwait(false)
-                        : (cursor.TryMoveNext() is { HasValue: true, Value: var item }) ? PyIterationResult.Yield(item) : PyIterationResult.End;
+                        : cursor.TryMoveNext();
                     if (!next.HasValue) break;
                     var name = next.Value as PyString;
                     if (name is not null && name.Equals(StartEvent, context, span)) start = true;

@@ -134,11 +134,7 @@ internal static partial class StaticStructuralDiagnostics
                 StaticAbstractFacts.TryGetDateTimeBinaryResultKind(op, left, right, out _),
             BinaryOperatorSyntax.Power => StaticAbstractFacts.IsNumericLike(left) && StaticAbstractFacts.IsNumericLike(right),
             BinaryOperatorSyntax.BitwiseOr => StaticAbstractFacts.IsIntegerLike(left) && StaticAbstractFacts.IsIntegerLike(right) || StaticAbstractFacts.IsSetLike(left) && StaticAbstractFacts.IsSetLike(right) ||
-                left.Kind == AbstractValueKind.Dict && right.Kind == AbstractValueKind.Dict ||
-                left.Kind == AbstractValueKind.CollectionsCounter && right.Kind == AbstractValueKind.CollectionsCounter ||
-                IsDictMergeOperand(left) && IsDictMergeOperand(right) ||
-                (left.Kind == AbstractValueKind.CollectionsChainMap || right.Kind == AbstractValueKind.CollectionsChainMap) &&
-                IsChainMapMergeOperand(left) && IsChainMapMergeOperand(right),
+                IsMappingMergeOperand(left) && IsMappingMergeOperand(right),
             BinaryOperatorSyntax.BitwiseAnd => StaticAbstractFacts.IsIntegerLike(left) && StaticAbstractFacts.IsIntegerLike(right) || StaticAbstractFacts.IsSetLike(left) && StaticAbstractFacts.IsSetLike(right) ||
                 left.Kind == AbstractValueKind.CollectionsCounter && right.Kind == AbstractValueKind.CollectionsCounter,
             BinaryOperatorSyntax.BitwiseXor => StaticAbstractFacts.IsIntegerLike(left) && StaticAbstractFacts.IsIntegerLike(right) || StaticAbstractFacts.IsSetLike(left) && StaticAbstractFacts.IsSetLike(right),
@@ -148,10 +144,7 @@ internal static partial class StaticStructuralDiagnostics
         };
     }
 
-    private static bool IsDictMergeOperand(AbstractValue value)
-        => value.Kind is AbstractValueKind.Dict or AbstractValueKind.CollectionsDefaultDict or AbstractValueKind.CollectionsCounter;
-
-    private static bool IsChainMapMergeOperand(AbstractValue value)
+    private static bool IsMappingMergeOperand(AbstractValue value)
         => value.Kind is AbstractValueKind.Dict or AbstractValueKind.CollectionsDefaultDict or AbstractValueKind.CollectionsCounter or AbstractValueKind.CollectionsChainMap;
 
     private static bool CanApplyStringModulo(AbstractValue left, AbstractValue right)
@@ -333,6 +326,7 @@ internal static partial class StaticStructuralDiagnostics
             AbstractValueKind.Dict or
             AbstractValueKind.CollectionsCounter or
             AbstractValueKind.CollectionsDefaultDict or
+            AbstractValueKind.CollectionsDeque or
             AbstractValueKind.CollectionsChainMap or
             AbstractValueKind.Set or
             AbstractValueKind.SetType;

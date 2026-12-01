@@ -43,7 +43,7 @@ internal sealed partial class LythonRuntime
 
         private static void ReleaseJsonFrames(ref JsonDecodeState state)
         {
-            JsonFrames(ref state).Clear();
+            state.InlineFrames = default;
             state.HeapFrames = null;
             state.Depth = 0;
             state.Working?.Dispose();
@@ -67,10 +67,17 @@ internal sealed partial class LythonRuntime
                 else state.Working.Grow(bytes, state.Span);
                 context.CheckExecution(state.Span);
                 var replacement = new JsonDecodeFrame[next];
-                JsonFrames(ref state)[..state.Depth].CopyTo(replacement);
-                JsonFrames(ref state).Clear();
+                var previous = JsonFrames(ref state);
+                for (var offset = 0; offset < state.Depth;)
+                {
+                    context.CheckExecution(state.Span);
+                    var count = Math.Min(256, state.Depth - offset);
+                    previous.Slice(offset, count).CopyTo(replacement.AsSpan(offset, count));
+                    offset += count;
+                }
                 state.HeapFrames = replacement;
-                if (old is not null) state.Working!.Shrink(checked(32L + 48L * old.Length));
+                if (old is null) state.InlineFrames = default;
+                else state.Working!.Shrink(checked(32L + 48L * old.Length));
             }
 
             var expected = isObject ? context.State.JsonRecordLayoutAtDepth(state.Depth) : default;

@@ -107,7 +107,7 @@ return json.dumps({"b": 1, "a": 2}, sort_keys=True)
     {
         const string source = """
             import json
-            depth = 257
+            depth = 513
             value = json.loads('[' * depth + '42' + ']' * depth)
             for unused in range(depth):
                 value = value[0]

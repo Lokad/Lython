@@ -1750,6 +1750,26 @@ b"a" - b"b"
     }
 
     [Fact]
+    public async Task OperatorMembershipAcceptsKnownDeque()
+    {
+        var script = new LythonEngine(Utf8RegexProvider.Instance).Compile("""
+            from collections import deque
+
+            values = deque([1, 2])
+            print(2 in values, 3 not in values)
+            """);
+        Assert.True(script.IsValid);
+
+        var sync = script.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("True True\n", sync.StandardOutput);
+
+        var asyncResult = await script.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+    }
+
+    [Fact]
     public void OperatorOperandContracts_RemainConservativeForValidAndUnknownShapes()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

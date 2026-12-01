@@ -65,13 +65,9 @@ internal static partial class PyDecimalOps
 
     public static PyDecimal CopySign(PyDecimal value, object[] arguments, LythonSourceSpan span)
     {
-        if (arguments.Length != 1 || !TryAsDecimal(arguments[0], out var sign))
-        {
-            throw new LythonRuntimeException("TypeError", "Decimal.copy_sign(other) expects one Decimal-compatible argument.", span);
-        }
-
+        var (negative, _) = RequireSignAndExponent(arguments, "copy_sign", span);
         var magnitude = decimal.Abs(value.Value);
-        return new PyDecimal(IsSigned(sign) ? decimal.Negate(magnitude) : magnitude, value.Exponent);
+        return new PyDecimal(negative ? decimal.Negate(magnitude) : magnitude, value.Exponent);
     }
 
     public static PyDecimalTuple AsTuple(PyDecimal value)
@@ -111,30 +107,30 @@ internal static partial class PyDecimalOps
 
     // Matches the CPython statistics Decimal(Fraction) constructor form used
     // for exact mean/variance quotients: trailing zeros are not significant.
-    // String-based and exact for finite decimals; bounded by the fixed scale.
     internal static decimal StripTrailingZeros(decimal value)
     {
-        if (value == 0m)
+        if (value == 0m) return 0m;
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
+        var originalScale = (bits[3] >> 16) & 31;
+        if (originalScale == 0) return value;
+        var scale = originalScale;
+        var coefficient = DecimalCoefficient(bits);
+        while (scale > 0)
         {
-            return 0m;
+            var (quotient, remainder) = UInt128.DivRem(coefficient, 10u);
+            if (remainder != 0) break;
+            coefficient = quotient;
+            scale--;
         }
 
-        var text = value.ToString(CultureInfo.InvariantCulture);
-        var dot = text.IndexOf('.');
-        if (dot < 0)
-        {
-            return value;
-        }
-
-        var end = text.Length - 1;
-        while (end > dot && text[end] == '0')
-        {
-            end--;
-        }
-
-        var normalized = end == dot ? text.Substring(0, dot) : text.Substring(0, end + 1);
-        return decimal.Parse(normalized, CultureInfo.InvariantCulture);
+        if (scale == originalScale) return value;
+        return new decimal(unchecked((int)coefficient), unchecked((int)(coefficient >> 32)),
+            unchecked((int)(coefficient >> 64)), bits[3] < 0, (byte)scale);
     }
+
+    private static UInt128 DecimalCoefficient(ReadOnlySpan<int> bits)
+        => ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
 
     public static BigInteger Adjusted(PyDecimal value)
     {
@@ -144,7 +140,7 @@ internal static partial class PyDecimalOps
         // coefficient and scale, regardless of the declared quantum.
         Span<int> bits = stackalloc int[4];
         decimal.GetBits(value.Value, bits);
-        var coefficient = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
+        var coefficient = DecimalCoefficient(bits);
         var adjusted = -((bits[3] >> 16) & 31);
         while (coefficient >= 10u)
         {
@@ -325,13 +321,16 @@ internal static partial class PyDecimalOps
     }
 
     public static bool SameQuantum(PyDecimal value, object[] arguments, LythonSourceSpan span)
-    {
-        if (arguments.Length != 1 || arguments[0] is not PyDecimal other)
-        {
-            throw new LythonRuntimeException("TypeError", "Decimal.same_quantum(other) expects one Decimal argument.", span);
-        }
+        => value.Exponent == RequireSignAndExponent(arguments, "same_quantum", span).Exponent;
 
-        return value.Exponent == other.Exponent;
+    private static (bool IsNegative, int Exponent) RequireSignAndExponent(object[] arguments, string method, LythonSourceSpan span)
+    {
+        if (arguments.Length == 1)
+        {
+            if (arguments[0] is PyDecimal other) return (other.IsSigned, other.Exponent);
+            if (Numbers.PyNumberOps.TryAsInteger(arguments[0], out var integer)) return (integer.Sign < 0, 0);
+        }
+        throw RuntimeErrors.Type($"Decimal.{method}(other) expects one Decimal-compatible argument.", span);
     }
 
     public static PyDecimal RemainderNear(PyDecimal value, object[] arguments, LythonSourceSpan span,

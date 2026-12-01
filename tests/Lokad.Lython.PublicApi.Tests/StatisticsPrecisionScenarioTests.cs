@@ -370,9 +370,10 @@ public sealed class StatisticsPrecisionScenarioTests
                     str(statistics.mean([Decimal("2.50")])),
                     str(statistics.mean([Decimal("0.0")])),
                     str(statistics.mean([Decimal("-1.5"), Decimal("-2.5")])),
-                    str(statistics.mean([Decimal("0.5"), Decimal("0.75"), Decimal("0.625"), Decimal("0.375")]))]
+                    str(statistics.mean([Decimal("0.5"), Decimal("0.75"), Decimal("0.625"), Decimal("0.375")])),
+                    str(statistics.mean([Decimal("-7922816251426433759354395033.0")]))]
             """);
-        var expected = new List<object?> { "2", "2.5", "0", "-2", "0.5625" };
+        var expected = new List<object?> { "2", "2.5", "0", "-2", "0.5625", "-7922816251426433759354395033" };
         var sync = script.Run(new MockLythonHost());
         Assert.True(sync.Success, sync.Failure?.Message);
         Assert.Equal(expected, sync.ReturnValue);

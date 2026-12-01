@@ -183,11 +183,11 @@ internal sealed partial class LythonRuntime
             {
                 skip = 0;
                 if (bytes.Length < 4 && !_eof) return false;
-                if (bytes.StartsWith(new byte[] { 0xff, 0xfe, 0, 0 }) || bytes.StartsWith(new byte[] { 0, 0, 0xfe, 0xff }) ||
-                    bytes.StartsWith(new byte[] { 0, 0, 0, 0x3c }) || bytes.StartsWith(new byte[] { 0x3c, 0, 0, 0 }))
+                if (bytes.StartsWith<byte>([0xff, 0xfe, 0, 0]) || bytes.StartsWith<byte>([0, 0, 0xfe, 0xff]) ||
+                    bytes.StartsWith<byte>([0, 0, 0, 0x3c]) || bytes.StartsWith<byte>([0x3c, 0, 0, 0]))
                     throw new LythonRuntimeException("NotImplementedError", "XML UTF-32 input is not supported.", _span);
-                if (bytes.StartsWith(new byte[] { 0xff, 0xfe })) { _encoding = TextEncodingMode.Utf16LittleEndian; skip = 2; }
-                else if (bytes.StartsWith(new byte[] { 0xfe, 0xff })) { _encoding = TextEncodingMode.Utf16BigEndian; skip = 2; }
+                if (bytes.StartsWith<byte>([0xff, 0xfe])) { _encoding = TextEncodingMode.Utf16LittleEndian; skip = 2; }
+                else if (bytes.StartsWith<byte>([0xfe, 0xff])) { _encoding = TextEncodingMode.Utf16BigEndian; skip = 2; }
                 else if (bytes.Length >= 4 && bytes[0] == '<' && bytes[1] == 0) _encoding = TextEncodingMode.Utf16LittleEndian;
                 else if (bytes.Length >= 4 && bytes[0] == 0 && bytes[1] == '<') _encoding = TextEncodingMode.Utf16BigEndian;
                 else
