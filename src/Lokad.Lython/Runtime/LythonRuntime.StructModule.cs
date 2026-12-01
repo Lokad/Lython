@@ -54,16 +54,18 @@ internal sealed partial class LythonRuntime
             // sees any embedded NUL. Bytes enter the parser without encoding.
             var formatBytes = bytes.Span;
             var isText = format is PyString;
-            var hasNull = false;
-            for (var i = 0; i < formatBytes.Length; i++)
+            for (var offset = 0; offset < formatBytes.Length; offset++)
             {
-                if ((i & 255) == 0) context.CheckExecution(span);
-                var code = formatBytes[i];
-                if (isText && code >= 128)
+                if ((offset & 255) == 0) context.CheckExecution(span);
+                var code = formatBytes[offset];
+                if (code == 0)
+                {
+                    if (isText) ValidateAsciiFormatTail(formatBytes[(offset + 1)..], context, span);
+                    throw Error("embedded null character", span);
+                }
+                if (code >= 128 && isText)
                     throw new LythonRuntimeException("UnicodeEncodeError", "struct format must be ASCII", span);
-                hasNull |= code == 0;
             }
-            if (hasNull) throw Error("embedded null character", span);
             var prefix = formatBytes.IsEmpty ? (byte)'<' : formatBytes[0];
             var start = !formatBytes.IsEmpty && prefix is (byte)'<' or (byte)'>' or (byte)'=' or (byte)'!' or (byte)'@' ? 1 : 0;
             if (prefix == (byte)'@') throw NativeLayout(span);
@@ -84,6 +86,18 @@ internal sealed partial class LythonRuntime
             if (!formatBytes.IsEmpty && start == 0)
                 throw NativeLayout(span);
             return new(format, bytes, start, prefix is (byte)'<' or (byte)'=', size, items);
+        }
+
+        private static void ValidateAsciiFormatTail(ReadOnlySpan<byte> format, ExecutionContext context, LythonSourceSpan span)
+        {
+            while (!format.IsEmpty)
+            {
+                context.CheckExecution(span);
+                var width = Math.Min(256, format.Length);
+                if (!System.Text.Ascii.IsValid(format[..width]))
+                    throw new LythonRuntimeException("UnicodeEncodeError", "struct format must be ASCII", span);
+                format = format[width..];
+            }
         }
 
         private static LythonRuntimeException NativeLayout(LythonSourceSpan span)

@@ -35,7 +35,19 @@ internal sealed partial class LythonRuntime
                         services.CheckExecution(span);
                         nextCheck = (long)cursor + 1024;
                     }
-                    if (source[cursor] == (byte)'&' && TryReadReference(source, cursor, span, services, out var reference))
+                    // The ASCII ampersand cannot occur inside a UTF-8 scalar.
+                    // Other bytes can be copied without decoding them.
+                    var block = source.Slice(cursor, Math.Min(source.Length - cursor, (int)(nextCheck - cursor)));
+                    var ordinary = block.IndexOf((byte)'&');
+                    if (ordinary < 0)
+                    {
+                        if (changed) builder.Append(block);
+                        cursor += block.Length;
+                        continue;
+                    }
+                    if (changed) builder.Append(block[..ordinary]);
+                    cursor += ordinary;
+                    if (TryReadReference(source, cursor, span, services, out var reference))
                     {
                         if (!changed) { builder.Append(source[..cursor]); changed = true; }
                         if (reference.Text is not null) builder.Append(reference.Text);
@@ -49,9 +61,8 @@ internal sealed partial class LythonRuntime
                     }
                     else
                     {
-                        Rune.DecodeFromUtf8(source[cursor..], out _, out var width);
-                        if (changed) builder.Append(source.Slice(cursor, width));
-                        cursor += width;
+                        if (changed) builder.Append((byte)'&');
+                        cursor++;
                     }
                 }
                 return changed ? builder.ToPyStringAndRelease() : text;
