@@ -27,6 +27,54 @@ public sealed class ListCapacityOwnershipTests
         Assert.Equal(0, governor.CurrentReservedBytes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ListExtensionKeepsItsSnapshotAndDetectsTargetMutationAtAdmission(bool mutateTarget)
+    {
+        var budget = new LythonMemoryBudget(32 * 1024);
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var governor = new MemoryGovernor(hook);
+        var span = new LythonSourceSpan(0, 0, 0, 0);
+        object item = new BigInteger(7);
+        var replacement = new object();
+        var prefix = new object();
+        var input = Enumerable.Repeat(item, 65).ToArray();
+        var source = new PyList(input, governor, span);
+        var target = new PyList(2, governor, span);
+        target.Add(prefix);
+        var baseline = budget.ReservedBytes;
+        var admissions = 0;
+        hook.AfterGrowth = _ =>
+        {
+            if (++admissions != 2) return;
+            hook.AfterGrowth = null;
+            if (mutateTarget) target.Add(replacement);
+            else source[0] = replacement;
+        };
+
+        if (mutateTarget)
+        {
+            var failure = Assert.Throws<LythonRuntimeException>(() => target.AddRange(source));
+            Assert.Equal("list changed during memory admission.", failure.Message);
+            Assert.Collection(target, first => Assert.Same(prefix, first), second => Assert.Same(replacement, second));
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+        else
+        {
+            target.AddRange(source);
+            Assert.Equal(66, target.Count);
+            Assert.Same(prefix, target[0]);
+            Assert.Same(replacement, source[0]);
+            Assert.Same(item, target[1]);
+            Assert.Same(item, target[^1]);
+            Assert.Equal(source.CommittedStorageBytes + target.CommittedStorageBytes, budget.ReservedBytes);
+        }
+        Assert.Equal(2, admissions);
+        Assert.Equal(0, governor.CurrentReservedBytes);
+    }
+
     [Fact]
     public void CapacityFundsMixedValuesWithoutClassifyingOrLosingAliases()
     {

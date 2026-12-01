@@ -4557,6 +4557,11 @@ public sealed class SharedFixedLabelBehaviorTests
             results = []
             results.append(b"AbC xYz! 123".lower() == b"abc xyz! 123")
             results.append(b"AbC xYz! 123".upper() == b"ABC XYZ! 123")
+            octets = bytes(range(256)) * 5 + b"Az\xff"
+            lowered = bytes(range(65)) + bytes(range(97, 123)) + bytes(range(91, 256))
+            uppered = bytes(range(97)) + bytes(range(65, 91)) + bytes(range(123, 256))
+            results.append(octets.lower() == lowered * 5 + b"az\xff")
+            results.append(octets.upper() == uppered * 5 + b"AZ\xff")
             results.append(b"AbC xYz! 123".swapcase() == b"aBc XyZ! 123")
             results.append(b"AbC xYz! 123".capitalize() == b"Abc xyz! 123")
             results.append(b"AbC xYz! 123".title() == b"Abc Xyz! 123")
@@ -4589,7 +4594,7 @@ public sealed class SharedFixedLabelBehaviorTests
         var expected = new List<object?>
         {
             true, true, true, true, true, true, true, true, true, true,
-            true, true, "method_descriptor", "lower", true, true, true, true, true,
+            true, true, true, true, "method_descriptor", "lower", true, true, true, true, true,
             "bytes.lower() expects no arguments.",
             "bytes.upper() expects no arguments.",
         };

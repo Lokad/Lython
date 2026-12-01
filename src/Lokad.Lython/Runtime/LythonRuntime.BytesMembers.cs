@@ -990,6 +990,55 @@ internal sealed partial class LythonRuntime
         using var storage = governor.ReserveTemporary(PyBytes.EstimateApproximateBytes(source.Length), span);
         context.CheckExecution(span);
         byte[] output = source.IsEmpty ? [] : new byte[source.Length];
+        if (mode is BytesCaseMode.Lower or BytesCaseMode.Upper)
+        {
+            MapAsciiByteCase(source, output, mode == BytesCaseMode.Lower ? (byte)'A' : (byte)'a', span, context);
+        }
+        else
+        {
+            MapContextualByteCase(source, output, mode, span, context);
+        }
+        context.CheckExecution(span);
+        return new PyBytes(output, governor, span, storage);
+    }
+
+    private static void MapAsciiByteCase(ReadOnlySpan<byte> source, Span<byte> output, byte first,
+        LythonSourceSpan span, ExecutionContext context)
+    {
+        const byte letterRange = 'Z' - 'A';
+        const byte caseBit = 0x20;
+        var firstVector = new Vector<byte>(first);
+        var rangeVector = new Vector<byte>(letterRange);
+        var caseVector = new Vector<byte>(caseBit);
+        for (var offset = 0; offset < source.Length;)
+        {
+            context.CheckExecution(span);
+            var length = Math.Min(1024, source.Length - offset);
+            var input = source.Slice(offset, length);
+            var destination = output.Slice(offset, length);
+            var i = 0;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; i <= length - Vector<byte>.Count; i += Vector<byte>.Count)
+                {
+                    var octets = new Vector<byte>(input[i..]);
+                    // Unsigned subtraction wraps bytes below the first letter above the range.
+                    var letters = Vector.LessThanOrEqual(octets - firstVector, rangeVector);
+                    (octets ^ (letters & caseVector)).CopyTo(destination[i..]);
+                }
+            }
+            for (; i < length; i++)
+            {
+                var octet = input[i];
+                destination[i] = unchecked((uint)(octet - first)) <= letterRange ? (byte)(octet ^ caseBit) : octet;
+            }
+            offset += length;
+        }
+    }
+
+    private static void MapContextualByteCase(ReadOnlySpan<byte> source, Span<byte> output, BytesCaseMode mode,
+        LythonSourceSpan span, ExecutionContext context)
+    {
         var previousIsCased = false;
         for (var i = 0; i < source.Length; i++)
         {
@@ -1001,16 +1050,12 @@ internal sealed partial class LythonRuntime
             var upper = isLower ? (byte)(octet - 32) : octet;
             output[i] = mode switch
             {
-                BytesCaseMode.Lower => lower,
-                BytesCaseMode.Upper => upper,
                 BytesCaseMode.SwapCase => isUpper ? lower : upper,
                 BytesCaseMode.Capitalize => i == 0 ? upper : lower,
                 _ => previousIsCased ? lower : upper,
             };
             previousIsCased = isUpper || isLower;
         }
-        context.CheckExecution(span);
-        return new PyBytes(output, governor, span, storage);
     }
 
     private enum BytesStripMode

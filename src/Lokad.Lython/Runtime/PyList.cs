@@ -207,7 +207,21 @@ internal sealed partial class PyList : IMutablePySequenceValue, IMutablePyIndexa
             var governor = context?.MemoryGovernor ?? _memoryGovernor ?? sourceList._memoryGovernor;
             using var snapshot = governor?.ReserveTemporary(EstimateArrayBytes(sourceCount),
                 span ?? _allocationSpan ?? sourceList._allocationSpan);
-            AddRange(sourceList.CopyArray(sourceCount), context, span);
+            var items = sourceList.CopyArray(sourceCount);
+            context?.CheckExecution(span);
+            EnsureCapacity(checked(_count + items.Length));
+
+            // The snapshot is stable across target admission. After admission
+            // each completed copy can publish its prefix without another grow.
+            for (var offset = 0; offset < items.Length;)
+            {
+                context?.CheckExecution(span);
+                var length = Math.Min(64, items.Length - offset);
+                Array.Copy(items, offset, _items, _count, length);
+                _count += length;
+                offset += length;
+            }
+            context?.CheckExecution(span);
             return;
         }
 
