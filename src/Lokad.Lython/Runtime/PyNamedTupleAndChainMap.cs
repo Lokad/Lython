@@ -822,23 +822,22 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
     public bool IsTruthy() => Maps.Any(map => map.Count != 0);
     internal MemoryGovernor? OwnerMemoryGovernor => _memoryGovernor;
     internal IEnumerable<IChainMapSource> Maps => EnumerateMaps();
-    internal IChainMapSource FirstMap
-    {
-        get
-        {
-            if (_mapValues is PyList list)
-            {
-                _context?.CheckExecution(_span);
-                if (list.Count != 0) return ExpectMap(list[0], _span);
-            }
-            else
-            {
-                using var maps = Maps.GetEnumerator();
-                if (maps.MoveNext()) return maps.Current;
-            }
+    internal IChainMapSource FirstMap => GetFirstMap(_span, _context);
 
-            throw new LythonRuntimeException("IndexError", "list index out of range", _span);
+    internal IChainMapSource GetFirstMap(LythonSourceSpan span, LythonRuntime.ExecutionContext? context)
+    {
+        context?.CheckExecution(span);
+        if (_mapValues is PyList list)
+        {
+            if (list.Count != 0) return ExpectMap(list[0], span);
         }
+        else
+        {
+            using var maps = Maps.GetEnumerator();
+            if (maps.MoveNext()) return maps.Current;
+        }
+
+        throw new LythonRuntimeException("IndexError", "list index out of range", span);
     }
 
     private IEnumerable<IChainMapSource> EnumerateMaps()

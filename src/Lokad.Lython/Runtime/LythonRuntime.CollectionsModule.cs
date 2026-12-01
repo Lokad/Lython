@@ -693,8 +693,18 @@ internal sealed partial class LythonRuntime
         var source = GetSinglePositionalSource(arguments, span, "ChainMap.update expected at most 1 positional argument.");
         if (source is IChainMapSource mapping)
         {
+            using var ambient = PyStructuralGuard.PushAmbient(context, span);
+            IChainMapSource? previous = null;
             foreach (var pair in mapping.Items)
-                SetChainMapUpdateItem(target, pair.Key, pair.Value, context, span);
+            {
+                // Native keys are already validated. Reacquire the destination
+                // after each store, which can run guest hashing or equality.
+                var first = target.GetFirstMap(span, context);
+                if (!ReferenceEquals(first, previous) && first is PyDict plain)
+                    plain.AttachMemoryGovernor(context.MemoryGovernor, span);
+                previous = first;
+                first.SetItem(pair.Key, pair.Value);
+            }
         }
         else if (source is PyChainMap chain)
         {
@@ -739,10 +749,9 @@ internal sealed partial class LythonRuntime
     private static void SetChainMapUpdateItem(PyChainMap target, object key, object value,
         ExecutionContext context, LythonSourceSpan span)
     {
-        context.CheckExecution(span);
         using var ambient = PyStructuralGuard.PushAmbient(context, span);
         // Pulling the source or unpacking its pair may have replaced maps[0].
-        var first = target.FirstMap;
+        var first = target.GetFirstMap(span, context);
         if (first is PyDict plain) plain.AttachMemoryGovernor(context.MemoryGovernor, span);
         first.SetItem(ValidateDictionaryKey(key, span), value);
     }
