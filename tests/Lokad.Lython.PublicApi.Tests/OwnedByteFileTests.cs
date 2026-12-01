@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.PublicApi.Tests;
@@ -754,7 +755,7 @@ public sealed class OwnedByteFileTests
     public async Task ZipAppendRequiresOwnedRewriteOnlyWhenModified(bool asynchronous, bool modified)
     {
         var host = new FileHost { WrapFile = file => new SequentialByteFile(file) };
-        var original = SeedZip();
+        var original = SeedPrefixedZip();
         host.Inner.SeedBytes("/target", original);
         var budget = new LythonMemoryBudget(262144);
         using var script = new LythonEngine().Compile("import zipfile\nz=zipfile.ZipFile('target','a')\n" +
@@ -773,6 +774,44 @@ public sealed class OwnedByteFileTests
             Assert.Equal(1, host.Inner.ClosedFileCount);
         }
         Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false, false), InlineData(true, false)]
+    [InlineData(false, true), InlineData(true, true)]
+    public async Task ZipAppendPreservesLeadingBytesAndOffsets(bool asynchronous, bool empty)
+    {
+        var host = new FileHost();
+        host.Inner.SeedBytes("/target", SeedPrefixedZip(empty));
+        var budget = new LythonMemoryBudget(262144);
+        using var script = new LythonEngine().Compile("""
+            import zipfile
+            with zipfile.ZipFile('target','a') as archive:
+                with archive.open('new','w',force_zip64=True) as entry:
+                    entry.write(b'new')
+            with zipfile.ZipFile('target') as archive:
+                print(archive.namelist(), archive.read('new'))
+            """);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(empty ? "['new'] b'new'\n" : "['old', 'new'] b'new'\n", result.StandardOutput);
+        }
+        Assert.Equal(1, host.RewriteCalls);
+        Assert.Equal(1, host.WriteCalls);
+        Assert.Equal(0, budget.ReservedBytes);
+
+        var rewritten = host.Inner.ReadBytes("/target");
+        Assert.True(rewritten.AsSpan().StartsWith(ZipPrefix));
+        using var archive = new ZipArchive(new MemoryStream(rewritten), ZipArchiveMode.Read);
+        if (!empty)
+        {
+            using var old = new StreamReader(archive.GetEntry("old")!.Open());
+            Assert.Equal("old", old.ReadToEnd());
+        }
+        using var added = new StreamReader(archive.GetEntry("new")!.Open());
+        Assert.Equal("new", added.ReadToEnd());
     }
 
     [Theory]
@@ -838,10 +877,12 @@ public sealed class OwnedByteFileTests
     public async Task ZipOutputAdmissionPrecedesRewriteAndCannotBeSuppressed(bool asynchronous)
     {
         var host = new FileHost();
-        var original = SeedZip();
+        var original = SeedPrefixedZip(padding: 64 * 1024);
         host.Inner.SeedBytes("/target", original);
         var budget = new AdmissionGateBudget();
-        host.Inner.OnStandardOutputWrite = () => budget.Gate(0);
+        // The small member layout fits after this gate. A destination that
+        // also preserves the admitted prefix needs more headroom.
+        host.Inner.OnStandardOutputWrite = () => budget.Gate(8 * 1024);
         using var script = new LythonEngine().Compile("""
             import zipfile
             z=zipfile.ZipFile('target','a')
@@ -869,7 +910,7 @@ public sealed class OwnedByteFileTests
     public async Task RefusedZipRewriteKeepsItsFirstOriginAndOriginalData(bool asynchronous)
     {
         var host = new FileHost();
-        var original = SeedZip();
+        var original = SeedPrefixedZip();
         host.Inner.SeedBytes("/target", original);
         host.Rewrite = (_, _) => throw new LythonHostException(LythonHostFailureKind.MemoryAdmission,
             "first archive rewrite refusal", requestedBytes: 4096);
@@ -947,6 +988,24 @@ public sealed class OwnedByteFileTests
         using var result = new LythonEngine().Run("import zipfile\nwith zipfile.ZipFile('/seed','w') as z:z.writestr('old',b'old')", host);
         Assert.True(result.Success, result.Failure?.Message);
         return host.ReadBytes("/seed");
+    }
+
+    private static ReadOnlySpan<byte> ZipPrefix => "stub\0PK\x03\x04"u8;
+
+    private static byte[] SeedPrefixedZip(bool empty = false, int padding = 0)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(ZipPrefix);
+        if (padding != 0) stream.Write(new byte[padding]);
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            if (!empty)
+            {
+                using var entry = archive.CreateEntry("old", CompressionLevel.NoCompression).Open();
+                entry.Write("old"u8);
+            }
+        }
+        return stream.ToArray();
     }
 
     // Intentionally omits the optional rewrite member to exercise the actual

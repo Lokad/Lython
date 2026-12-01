@@ -197,8 +197,8 @@ owners. [Subprocess request](../src/Lokad.Lython/Host/LythonSubprocessRequest.cs
 - **Text and archives.** Lython handles codecs, newline translation and bounded write
   batches. Writable text `tell()` publishes pending text before querying the opened
   cursor. Writes can publish before flush. Abandoned or failed operations may leave an
-  accepted prefix. Modified ZIP append admits output before rewriting the same opened
-  identity through `RewindAndTruncateAsync`.
+  accepted prefix. Modified ZIP append preserves leading bytes and admits output
+  before rewriting the same opened identity through `RewindAndTruncateAsync`.
 
 [File capability interfaces](../src/Lokad.Lython/Host/ILythonByteFile.cs) ·
 [File and stream modules](MODULES.md#files-and-streams).

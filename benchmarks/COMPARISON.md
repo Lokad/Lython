@@ -77,13 +77,19 @@ when testing another hypothesis. Collection has a 28-second deadline. On the VM,
 enforce the complete **45-second hard limit**, including owned-worker cleanup,
 with a dedicated systemd service using `RuntimeMaxSec=45`, `TimeoutStopSec=0`
 and `KillMode=control-group`.
-[run-micro-linux.sh](run-micro-linux.sh) supplies the shared VM lease and the
-core-loop manifest for loop/control cases, or the full catalog for other selected
-cases. For `scripts.*` file jobs, generate the `representative` catalog and invoke
-`micro` directly under the same owned service and lease. Only the selected job is
-timed. The wrapper takes absolute dotnet/Python paths, the old worker DLL,
-a new evidence directory, the lease path and an optional case ID. The supervisor
-alone disables its tiered compilation; every worker removes that override.
+[run-micro-linux.sh](run-micro-linux.sh) supplies the shared VM lease. Prepare
+and verify the catalog before collection. Use the `representative` catalog for
+`scripts.*` file jobs. Supply absolute paths for both frozen worker DLLs, the
+verified catalog and the CPython worker script.
+
+```text
+run-micro-linux.sh <dotnet> <python> <baseline-worker.dll> <candidate-worker.dll>
+  <catalog.json> <cpython-worker.py> <new-output-directory> <shared-lock-file>
+  [case-id] [lane]
+```
+
+Only the selected job is timed. The supervisor disables its tiered compilation
+and each worker removes that override.
 
 Workers alternate through at least two seconds each of active timed warmup.
 Calibration targets batches of at least 100 ms and requires three consecutive

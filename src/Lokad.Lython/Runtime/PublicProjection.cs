@@ -22,8 +22,7 @@ internal static class PublicProjection
         budget?.CheckCancellation();
         return value switch
         {
-            null => null,
-            PyNone => ProjectNone(),
+            null or PyNone => null,
             bool => value,
             sbyte => value,
             byte => value,
@@ -93,8 +92,6 @@ internal static class PublicProjection
     private static void ExitContainer(object container, HashSet<object> active)
         => active.Remove(container);
 
-    public static object? ProjectNone() => null;
-
     private static object ProjectInteger(object value, BigInteger integer, ProjectionBudget? budget)
     {
         // Large magnitudes may alias execution storage. Establish retained
@@ -103,9 +100,6 @@ internal static class PublicProjection
         if (integer.GetByteCount() > 9) budget?.Reserve(64L + integer.GetByteCount());
         return value;
     }
-
-    public static string ProjectString(PyString text)
-        => ProjectString(text, null);
 
     public static string ProjectString(PyString text, ProjectionBudget? budget)
     {
@@ -119,9 +113,6 @@ internal static class PublicProjection
         budget?.Reserve(32L + (2L * text.Length));
         return text;
     }
-
-    public static byte[] ProjectBytes(PyBytes bytes)
-        => ProjectBytes(bytes, null);
 
     public static byte[] ProjectBytes(PyBytes bytes, ProjectionBudget? budget)
     {
@@ -137,9 +128,6 @@ internal static class PublicProjection
         budget?.Reserve(32L + bytes.Length);
         return bytes.ToArray();
     }
-
-    public static string ProjectPath(PyPath path)
-        => ProjectPath(path, null);
 
     public static string ProjectPath(PyPath path, ProjectionBudget? budget)
     {
@@ -222,12 +210,6 @@ internal static class PublicProjection
     private static object ProjectDictionaryKey(object key, ProjectionBudget? budget, HashSet<object> active)
         => NormalizeValue(key, budget, active) ?? throw new ProjectionException("None dictionary keys cannot be projected to a CLR dictionary");
 
-    public static List<object?> ProjectList(PyList list)
-        => ProjectList(list, null);
-
-    public static List<object?> ProjectList(PyList list, ProjectionBudget? budget)
-        => ProjectList(list, budget, null);
-
     private static List<object?> ProjectList(PyList list, ProjectionBudget? budget, HashSet<object>? active)
     {
         active = EnterContainer(list, active);
@@ -247,12 +229,6 @@ internal static class PublicProjection
             ExitContainer(list, active);
         }
     }
-
-    public static HashSet<object?> ProjectSet(PySet set)
-        => ProjectSet(set, null);
-
-    public static HashSet<object?> ProjectSet(PySet set, ProjectionBudget? budget)
-        => ProjectSet(set, budget, null);
 
     private static HashSet<object?> ProjectSet(PySet set, ProjectionBudget? budget, HashSet<object>? active)
     {

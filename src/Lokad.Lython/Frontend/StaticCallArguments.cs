@@ -47,17 +47,17 @@ internal readonly struct ConcreteCallArguments
         return Keywords.TryGetValue(keyword, out expression);
     }
 
-    public AbstractValue ResolvePositionalValue(int position, AbstractState bindings)
+    public AbstractValue ResolvePositionalValue(int position, AbstractState bindings, ExpressionSyntax? expression = null)
     {
         if (_positionalValues is not null && _positionalValues[position] is { } value)
         {
             return value;
         }
 
-        return StaticAbstractValueResolver.ResolveOrUnknown(GetPositional(position), bindings);
+        return StaticAbstractValueResolver.ResolveOrUnknown(expression ?? GetPositional(position), bindings);
     }
 
-    public AbstractValue ResolveKeywordValue(string keyword, AbstractState bindings)
+    public AbstractValue ResolveKeywordValue(string keyword, AbstractState bindings, ExpressionSyntax? expression = null)
     {
         if (_keywordValues is not null &&
             _keywordValues.TryGetValue(keyword, out var value))
@@ -65,25 +65,25 @@ internal readonly struct ConcreteCallArguments
             return value;
         }
 
-        return StaticAbstractValueResolver.ResolveOrUnknown(Keywords[keyword], bindings);
+        return StaticAbstractValueResolver.ResolveOrUnknown(expression ?? Keywords[keyword], bindings);
     }
 
     public bool TryResolveValue(int position, string keyword, AbstractState bindings, out AbstractValue value)
+        => TryResolveValue(position, keyword, bindings, out _, out value);
+
+    public bool TryResolveValue(int position, string keyword, AbstractState bindings,
+        [MaybeNullWhen(false)] out ExpressionSyntax expression, out AbstractValue value)
     {
-        if (position < PositionalCount)
+        if (!TryGetValue(position, keyword, out expression))
         {
-            value = ResolvePositionalValue(position, bindings);
-            return true;
+            value = default;
+            return false;
         }
 
-        if (Keywords.ContainsKey(keyword))
-        {
-            value = ResolveKeywordValue(keyword, bindings);
-            return true;
-        }
-
-        value = default;
-        return false;
+        value = position < PositionalCount
+            ? ResolvePositionalValue(position, bindings, expression)
+            : ResolveKeywordValue(keyword, bindings, expression);
+        return true;
     }
 }
 

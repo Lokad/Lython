@@ -17,6 +17,9 @@ internal static class ZipRecordWriter
     private const int Zip64Version = 45;
     private const long Zip64Limit = (1L << 31) - 1;
     private const int Zip64CountLimit = (1 << 16) - 1;
+    private const int EndRecordLength = 22;
+    private const int Zip64EndLength = 56;
+    private const int Zip64LocatorLength = 20;
 
     public static (ushort DosTime, ushort DosDate) EncodeDosDateTime(
         int year, int month, int day, int hour, int minute, int second, LythonSourceSpan? span)
@@ -118,18 +121,20 @@ internal static class ZipRecordWriter
         bool allowZip64,
         LythonRuntime.ExecutionContext context,
         LythonSourceSpan? span)
-        => SerializeCore([], staged, comment, allowZip64, context, span);
+        => SerializeCore(default, [], staged, comment, allowZip64, context, span);
 
     public static SerializedArchive SerializeMerge(
+        ReadOnlyMemory<byte> prefix,
         IReadOnlyList<PreservedEntry> preserved,
         IReadOnlyList<StagedEntry> staged,
         byte[] comment,
         bool allowZip64,
         LythonRuntime.ExecutionContext context,
         LythonSourceSpan? span)
-        => SerializeCore(preserved, staged, comment, allowZip64, context, span);
+        => SerializeCore(prefix, preserved, staged, comment, allowZip64, context, span);
 
     private static SerializedArchive SerializeCore(
+        ReadOnlyMemory<byte> prefix,
         IReadOnlyList<PreservedEntry> preserved,
         IReadOnlyList<StagedEntry> staged,
         byte[] comment,
@@ -215,7 +220,7 @@ internal static class ZipRecordWriter
             while (true)
             {
                 var promoted = false;
-                ulong offset = 0;
+                var offset = (ulong)prefix.Length;
                 for (var i = 0; i < total; i++)
                 {
                     if ((i & 63) == 0)
@@ -274,9 +279,29 @@ internal static class ZipRecordWriter
                     throw new LythonRuntimeException(LythonRuntime.ModuleException("zipfile", "LargeZipFile"), "Central directory size would require ZIP64 extensions", span);
                 }
 
-                var output = new GovernedByteBuilder(context.MemoryGovernor, span);
+                var capacity = 0;
+                if (!prefix.IsEmpty)
+                {
+                    // The archive owner funds the borrowed prefix, and the
+                    // destination is admitted before copying. Use final size
+                    // to avoid growing a large prefix buffer a second time.
+                    var size = checked(directoryStart + (ulong)directoryBytes.Length
+                        + EndRecordLength + (ulong)comment.Length + (useZip64 ? Zip64EndLength + (ulong)Zip64LocatorLength : 0));
+                    if (size > (ulong)Array.MaxLength)
+                        throw RuntimeErrors.Runtime("byte buffer allocation is too large.", span);
+                    capacity = (int)size;
+                }
+                var output = new GovernedByteBuilder(context.MemoryGovernor, span, capacity, context.State.CancellationToken);
                 try
                 {
+                    for (var copied = 0; copied < prefix.Length;)
+                    {
+                        context.CheckExecution(span);
+                        var count = Math.Min(16384, prefix.Length - copied);
+                        output.Append(prefix.Span.Slice(copied, count));
+                        copied += count;
+                    }
+
                     for (var i = 0; i < total; i++)
                     {
                         if ((i & 63) == 0)
@@ -521,7 +546,7 @@ internal static class ZipRecordWriter
 
     private static void WriteZip64End(GovernedByteBuilder output, ulong entryCount, ulong directorySize, ulong directoryOffset)
     {
-        var record = new byte[56];
+        var record = new byte[Zip64EndLength];
         BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(0, 4), 0x06064B50);
         BinaryPrimitives.WriteUInt64LittleEndian(record.AsSpan(4, 8), 44);
         BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(12, 2), 45);
@@ -533,7 +558,7 @@ internal static class ZipRecordWriter
         BinaryPrimitives.WriteUInt64LittleEndian(record.AsSpan(40, 8), directorySize);
         BinaryPrimitives.WriteUInt64LittleEndian(record.AsSpan(48, 8), directoryOffset);
         output.Append(record);
-        var locator = new byte[20];
+        var locator = new byte[Zip64LocatorLength];
         var eocd64Offset = directoryOffset + directorySize;
         BinaryPrimitives.WriteUInt32LittleEndian(locator.AsSpan(0, 4), 0x07064B50);
         BinaryPrimitives.WriteUInt32LittleEndian(locator.AsSpan(4, 4), 0);
@@ -544,7 +569,7 @@ internal static class ZipRecordWriter
 
     private static void WriteEndRecord(GovernedByteBuilder output, int entryCount, int directorySize, ulong directoryOffset, byte[] comment, bool zip64)
     {
-        var record = new byte[22];
+        var record = new byte[EndRecordLength];
         BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(0, 4), 0x06054B50);
         BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(4, 2), 0);
         BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(6, 2), 0);

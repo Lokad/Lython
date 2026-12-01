@@ -440,14 +440,20 @@ return 1
         }
 
         var host = new MockLythonHost();
-        using var archive = ZipRecordWriter.SerializeMerge(preserved, staged, [], true, NewContext(host), TestSpan);
+        var prefix = "stub"u8.ToArray();
+        using var archive = ZipRecordWriter.SerializeMerge(prefix, preserved, staged, [], true, NewContext(host), TestSpan);
+        Assert.True(archive.Bytes.AsSpan().StartsWith(prefix));
         var zip64 = FindRecord(archive.Bytes, 0x06064B50);
         Assert.True(zip64 >= 0, "merged archive emits a ZIP64 end record");
         Assert.Equal(44u, BinaryPrimitives.ReadUInt64LittleEndian(archive.Bytes.AsSpan(zip64 + 4, 8)));
         Assert.Equal(merged, BinaryPrimitives.ReadUInt64LittleEndian(archive.Bytes.AsSpan(zip64 + 24, 8)));
         Assert.Equal(merged, BinaryPrimitives.ReadUInt64LittleEndian(archive.Bytes.AsSpan(zip64 + 32, 8)));
+        var directoryOffset = (int)BinaryPrimitives.ReadUInt64LittleEndian(archive.Bytes.AsSpan(zip64 + 48, 8));
+        Assert.Equal(0x02014B50u, BinaryPrimitives.ReadUInt32LittleEndian(archive.Bytes.AsSpan(directoryOffset, 4)));
+        Assert.Equal((uint)prefix.Length, BinaryPrimitives.ReadUInt32LittleEndian(archive.Bytes.AsSpan(directoryOffset + 42, 4)));
+        Assert.Equal((ulong)zip64, BinaryPrimitives.ReadUInt64LittleEndian(archive.Bytes.AsSpan(zip64 + 56 + 8, 8)));
 
-        var denied = Assert.Throws<LythonRuntimeException>(() => ZipRecordWriter.SerializeMerge(preserved, staged, [], false, NewContext(new MockLythonHost()), TestSpan));
+        var denied = Assert.Throws<LythonRuntimeException>(() => ZipRecordWriter.SerializeMerge(prefix, preserved, staged, [], false, NewContext(new MockLythonHost()), TestSpan));
         Assert.Equal("LargeZipFile", denied.ExceptionType);
     }
 

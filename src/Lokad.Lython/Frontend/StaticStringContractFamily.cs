@@ -60,8 +60,7 @@ internal static class StaticStringContractFamily
     private static void AnalyzeStringStartsEndsWithCall(string memberName, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
         var parameterName = memberName == "startswith" ? "prefix" : "suffix";
-        if (!arguments.TryGetValue(0, parameterName, out var prefixExpression) ||
-            !arguments.TryResolveValue(0, parameterName, bindings, out var prefixValue))
+        if (!arguments.TryResolveValue(0, parameterName, bindings, out var prefixExpression, out var prefixValue))
         {
             return;
         }
@@ -197,8 +196,7 @@ internal static class StaticStringContractFamily
 
     private static void AnalyzeStringJoinCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(0, "iterable", out var iterableExpression) ||
-            !arguments.TryResolveValue(0, "iterable", bindings, out var iterable))
+        if (!arguments.TryResolveValue(0, "iterable", bindings, out var iterableExpression, out var iterable))
         {
             return;
         }

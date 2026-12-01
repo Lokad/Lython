@@ -51,15 +51,15 @@ internal static partial class ZipDirectoryReader
                 });
             }
             if (offset != end.DirectorySize) throw Malformed("central directory has trailing bytes");
-            SetDataEndLimits(entries, end.DirectoryOffset, context, span);
-            return new ZipArchiveDirectory(entries, end.Comment, metadataCharge);
+            var prefixLength = SetDataEndLimits(entries, end.DirectoryOffset, context, span);
+            return new ZipArchiveDirectory(entries, end.Comment, prefixLength, metadataCharge);
         }
         catch { context.MemoryGovernor.Release(metadataCharge); throw; }
     }
 
     private readonly record struct EndRecord(ulong DirectoryOffset, ulong DirectorySize, ulong EntryCount, byte[] Comment);
 
-    private static void SetDataEndLimits(List<ZipDirectoryEntry> entries, ulong directoryOffset,
+    private static ulong SetDataEndLimits(List<ZipDirectoryEntry> entries, ulong directoryOffset,
         LythonRuntime.ExecutionContext context, LythonSourceSpan? span)
     {
         // Central-directory order need not be physical file order. CPython uses
@@ -95,6 +95,9 @@ internal static partial class ZipDirectoryReader
             entries[index] = entry with { DataEndLimit = limit };
             limit = entry.HeaderOffset;
         }
+        // The earliest local header bounds the leading bytes. With no
+        // entries, the directory starts immediately after those bytes.
+        return limit;
     }
 
     private static int FindEndRecordOffset(ReadOnlySpan<byte> bytes, LythonRuntime.ExecutionContext context, LythonSourceSpan? span)

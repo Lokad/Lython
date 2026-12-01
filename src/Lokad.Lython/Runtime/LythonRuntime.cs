@@ -221,7 +221,7 @@ internal sealed partial class LythonRuntime
             budget = CreateProjectionBudget(options, options?.CancellationToken ?? default);
             standardOutput = CaptureStandardStream(context.State.StandardOutput, budget);
             standardError = CaptureStandardStream(context.State.StandardError, budget);
-            var projected = NormalizePublicValue(returnValue, budget);
+            var projected = PublicProjection.NormalizeValue(returnValue, budget);
             budget.CheckCancellation();
             return AttachAccounting(LythonExecutionResult.Succeeded(
                 returnValue: projected,

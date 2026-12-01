@@ -44,16 +44,19 @@ internal readonly record struct ZipDirectoryEntry(
 /// <summary>Bounded parse result for one archive directory.</summary>
 internal sealed class ZipArchiveDirectory
 {
-    public ZipArchiveDirectory(IReadOnlyList<ZipDirectoryEntry> entries, byte[] comment, long metadataCharge)
+    public ZipArchiveDirectory(IReadOnlyList<ZipDirectoryEntry> entries, byte[] comment, ulong prefixLength, long metadataCharge)
     {
         Entries = entries;
         Comment = comment;
+        PrefixLength = prefixLength;
         MetadataCharge = metadataCharge;
     }
 
     public IReadOnlyList<ZipDirectoryEntry> Entries { get; }
 
     public byte[] Comment { get; }
+
+    public ulong PrefixLength { get; }
 
     /// <summary>
     /// Governor bytes committed for the parsed metadata above. Handles that

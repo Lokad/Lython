@@ -343,18 +343,7 @@ internal static class StaticKnownCallArgumentChecks
         AbstractState bindings,
         [MaybeNullWhen(false)] out ExpressionSyntax expression,
         out AbstractValue value)
-    {
-        if (!arguments.TryGetValue(position, keyword, out expression))
-        {
-            value = default;
-            return false;
-        }
-
-        value = arguments.TryResolveValue(position, keyword, bindings, out var resolved)
-            ? resolved
-            : StaticAbstractValueResolver.ResolveOrUnknown(expression, bindings);
-        return true;
-    }
+        => arguments.TryResolveValue(position, keyword, bindings, out expression, out value);
 
     internal static bool IsUnknown(AbstractValue value)
         => value.Kind is AbstractValueKind.Unknown or AbstractValueKind.Never;

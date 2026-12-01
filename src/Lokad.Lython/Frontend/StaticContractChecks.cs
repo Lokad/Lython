@@ -11,12 +11,7 @@ internal static class StaticContractChecks
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
-        if (!arguments.TryGetValue(position, keyword, out var expression))
-        {
-            return;
-        }
-
-        if (arguments.TryResolveValue(position, keyword, bindings, out var value) &&
+        if (arguments.TryResolveValue(position, keyword, bindings, out var expression, out var value) &&
             value.IsLiteralLike && value.Kind != AbstractValueKind.String)
         {
             AddDiagnostic(diagnostics, code, message, expression.Span);
@@ -32,12 +27,7 @@ internal static class StaticContractChecks
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
-        if (!arguments.TryGetValue(position, keyword, out var expression))
-        {
-            return;
-        }
-
-        if (arguments.TryResolveValue(position, keyword, bindings, out var value) &&
+        if (arguments.TryResolveValue(position, keyword, bindings, out var expression, out var value) &&
             value.IsLiteralLike && value.Kind is not AbstractValueKind.String and not AbstractValueKind.None)
         {
             AddDiagnostic(diagnostics, code, message, expression.Span);
@@ -57,7 +47,7 @@ internal static class StaticContractChecks
             return;
         }
 
-        var value = arguments.ResolveKeywordValue(keyword, bindings);
+        var value = arguments.ResolveKeywordValue(keyword, bindings, expression);
         if (value.IsLiteralLike && value.Kind != AbstractValueKind.String)
         {
             AddDiagnostic(diagnostics, code, message, expression.Span);
@@ -77,7 +67,7 @@ internal static class StaticContractChecks
             return;
         }
 
-        var value = arguments.ResolveKeywordValue(keyword, bindings);
+        var value = arguments.ResolveKeywordValue(keyword, bindings, expression);
         if (value.IsLiteralLike && value.Kind is not AbstractValueKind.String and not AbstractValueKind.None)
         {
             AddDiagnostic(diagnostics, code, message, expression.Span);
@@ -135,8 +125,7 @@ internal static class StaticContractChecks
         AbstractState bindings,
         bool allowBoolean)
     {
-        if (!arguments.TryGetValue(position, keyword, out var expression) ||
-            !arguments.TryResolveValue(position, keyword, bindings, out var value))
+        if (!arguments.TryResolveValue(position, keyword, bindings, out var expression, out var value))
         {
             return;
         }
