@@ -83,9 +83,10 @@ internal sealed class ComparisonManifest
 {
     public string Sha256 { get; }
     public IReadOnlyDictionary<string, ComparisonWorkload> Cases { get; }
+    public bool HasFileFixtures { get; }
 
-    private ComparisonManifest(string sha256, Dictionary<string, ComparisonWorkload> cases)
-        => (Sha256, Cases) = (sha256, cases);
+    private ComparisonManifest(string sha256, Dictionary<string, ComparisonWorkload> cases, bool hasFileFixtures)
+        => (Sha256, Cases, HasFileFixtures) = (sha256, cases, hasFileFixtures);
 
     public static ComparisonManifest Load(string path)
     {
@@ -104,6 +105,7 @@ internal sealed class ComparisonManifest
         if (rows.GetArrayLength() is < 1 or > 256)
             throw new InvalidDataException("Invalid comparison case count.");
         var cases = new Dictionary<string, ComparisonWorkload>(StringComparer.Ordinal);
+        var hasFileFixtures = false;
         foreach (var row in rows.EnumerateArray())
         {
             string Text(string name) => row.GetProperty(name).GetString()
@@ -126,9 +128,10 @@ internal sealed class ComparisonManifest
             var fileDigest = row.TryGetProperty("expectedFilesSha256", out var digest) ? digest.GetString() : null;
             if (workload.ExpectedFilesSha256 != fileDigest)
                 throw new InvalidDataException("Catalog output-file digest mismatch: " + workload.Id);
+            hasFileFixtures |= fileDigest is not null;
             if (!cases.TryAdd(workload.Id, workload))
                 throw new InvalidDataException("Duplicate comparison case: " + workload.Id);
         }
-        return new ComparisonManifest(ComparisonProtocol.Digest(bytes), cases);
+        return new ComparisonManifest(ComparisonProtocol.Digest(bytes), cases, hasFileFixtures);
     }
 }

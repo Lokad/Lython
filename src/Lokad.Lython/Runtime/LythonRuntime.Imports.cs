@@ -47,7 +47,7 @@ internal sealed partial class LythonRuntime
             throw MissingImportedModule(moduleName, context, span);
         }
 
-        var prepared = PrepareImportedModule(moduleName, path, isPackage, ReadGovernedHostText(path, context, span).AsString(), context, span);
+        var prepared = PrepareImportedModule(moduleName, path, isPackage, ReadGovernedHostText(path, context, span), context, span);
         var completed = false;
         try
         {
@@ -108,7 +108,8 @@ internal sealed partial class LythonRuntime
 
         var path = localImport.Value.Path;
 
-        var prepared = PrepareImportedModule(moduleName, path, localImport.Value.IsPackage, (await ReadGovernedHostTextAsync(path, context, span).ConfigureAwait(false)).AsString(), context, span);
+        var source = await ReadGovernedHostTextAsync(path, context, span).ConfigureAwait(false);
+        var prepared = PrepareImportedModule(moduleName, path, localImport.Value.IsPackage, source, context, span);
         var completed = false;
         try
         {
@@ -493,31 +494,47 @@ internal sealed partial class LythonRuntime
     }
 
     private static PreparedImportedModule PrepareImportedModule(
-        string moduleName, string path, bool isPackage, string source, ExecutionContext context, LythonSourceSpan span)
+        string moduleName, string path, bool isPackage, PyString sourceText, ExecutionContext context, LythonSourceSpan span)
     {
-        var programs = context.State.RegexProvider is null ? null : new CompiledRegexPrograms(context.MemoryGovernor);
+        CompiledRegexPrograms? programs = null;
         try
         {
-            var prepared = PrepareImportedModule(moduleName, path, isPackage, source, context, span, programs);
+            if (context.State.RegexProvider is not null) programs = new CompiledRegexPrograms(context.MemoryGovernor);
+            var prepared = PrepareImportedModule(moduleName, path, isPackage, ref sourceText, context, span, programs);
             // A registered module may publish aliases before its body fails.
             // Its prepared programs must stay funded through run cleanup.
             if (programs is { HasPrograms: true }) programs = null;
             return prepared;
         }
-        finally { programs?.Dispose(); }
+        finally
+        {
+            try { programs?.Dispose(); }
+            finally { context.MemoryGovernor.RefundUnpublishedValue(sourceText); }
+        }
     }
 
     private static PreparedImportedModule PrepareImportedModule(
         string moduleName,
         string path,
         bool isPackage,
-        string source,
+        ref PyString sourceText,
         ExecutionContext context,
         LythonSourceSpan span,
         CompiledRegexPrograms? programs)
     {
-        var estimate = RuntimeMemoryEstimates.EstimateCompilationBytes(source.Length);
-        using var code = context.MemoryGovernor.ReserveTemporary(estimate, span);
+        var governor = context.MemoryGovernor;
+        var cancellationToken = context.State.CancellationToken;
+        var estimate = RuntimeMemoryEstimates.EstimateCompilationBytes(sourceText.GetUtf16CodeUnitCount(cancellationToken, span));
+        using var code = governor.ReserveTemporary(estimate, span);
+        context.CheckExecution(span);
+        // The compilation allowance covers the transcoded source as well as
+        // the program. Only the parser sees the CLR string, and the private
+        // ingress bytes can leave the execution's storage before parsing.
+        var source = sourceText.AsString();
+        var ingress = sourceText;
+        sourceText = PyString.Empty;
+        governor.RefundUnpublishedValue(ingress);
+        context.CheckExecution(span);
         var frontend = LythonFrontend.Compile(source, context.MemoryGovernor, context.State.RegexProvider,
             context.State.CancellationToken, programs);
         if (frontend.Script is null || frontend.Diagnostics.Count != 0)
@@ -527,8 +544,6 @@ internal sealed partial class LythonRuntime
             throw RuntimeErrors.CannotImportModule(moduleName, message, diagnostic?.Span ?? span);
         }
 
-        var cancellationToken = context.State.CancellationToken;
-        var governor = context.MemoryGovernor;
         var executable = ExecutableScript.Compile(frontend.Script, cancellationToken, governor);
         var moduleContext = ExecutionContext.CreateModule(context, path, moduleName);
         // Exports and escaped functions share this module dictionary after its

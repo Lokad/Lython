@@ -98,17 +98,17 @@ internal static class ComparisonMicroCommand
             var removeOverride = OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") == "0";
             await using var baseline = await ComparisonWorkerClient.StartAsync(new WorkerLaunch(dotnet,
                 [oldAdapter, "--compare", "worker", "--catalog", catalog], Environment.CurrentDirectory, removeOverride),
-                "Lython", manifest.Sha256, token, fileFixtures: manifest.Cases.Values.Any(w => w.Files is not null)).ConfigureAwait(false);
+                "Lython", manifest.Sha256, token, fileFixtures: manifest.HasFileFixtures).ConfigureAwait(false);
             identities.Add("baseline", baseline.Identity);
             ValidateLythonFiles(baseline.Identity, files[oldAdapter], files[oldLibrary], ReadyFile);
             await using var candidate = await ComparisonWorkerClient.StartAsync(new WorkerLaunch(dotnet,
                 [newAdapter, "--compare", "worker", "--catalog", catalog], Environment.CurrentDirectory, removeOverride),
-                "Lython", manifest.Sha256, token, fileFixtures: manifest.Cases.Values.Any(w => w.Files is not null)).ConfigureAwait(false);
+                "Lython", manifest.Sha256, token, fileFixtures: manifest.HasFileFixtures).ConfigureAwait(false);
             identities.Add("candidate", candidate.Identity);
             ValidateLythonFiles(candidate.Identity, files[newAdapter], files[newLibrary], ReadyFile);
             await using var reference = await ComparisonWorkerClient.StartAsync(new WorkerLaunch(python,
-                ["-I", "-S", .. (manifest.Cases.Values.Any(w => w.Files is not null) ? new[] { "-X", "utf8" } : Array.Empty<string>()), pythonWorker, "--catalog", catalog], Environment.CurrentDirectory, removeOverride),
-                "CPython", manifest.Sha256, token, fileFixtures: manifest.Cases.Values.Any(w => w.Files is not null)).ConfigureAwait(false);
+                ["-I", "-S", .. (manifest.HasFileFixtures ? new[] { "-X", "utf8" } : Array.Empty<string>()), pythonWorker, "--catalog", catalog], Environment.CurrentDirectory, removeOverride),
+                "CPython", manifest.Sha256, token, fileFixtures: manifest.HasFileFixtures).ConfigureAwait(false);
             identities.Add("CPython", reference.Identity);
             if (reference.Identity.GetProperty("executableSha256").GetString() != files[Path.GetFullPath(python)].Sha256
                 || reference.Identity.GetProperty("adapterSha256").GetString() != files[pythonWorker].Sha256

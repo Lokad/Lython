@@ -226,7 +226,7 @@ internal sealed class LythonComparisonWorker(ComparisonManifest manifest, string
             protocolVersion = ComparisonProtocol.Version, status = "Ready", engine = "Lython",
             catalogSha256 = manifest.Sha256, catalogVersion = WorkloadCatalog.Version,
             processId = Environment.ProcessId, runtime = RuntimeInformation.FrameworkDescription,
-            fileFixtureDirectory = manifest.Cases.Values.Any(c => c.Files is not null) ? Environment.CurrentDirectory : null,
+            fileFixtureDirectory = manifest.HasFileFixtures ? Environment.CurrentDirectory : null,
             runtimeVersion = Environment.Version.ToString(), architecture = RuntimeInformation.ProcessArchitecture.ToString(),
             platform = RuntimeInformation.OSDescription, processorCount = Environment.ProcessorCount,
             serverGc = GCSettings.IsServerGC, gcLatencyMode = GCSettings.LatencyMode.ToString(),

@@ -264,6 +264,13 @@ internal sealed partial class LythonRuntime
     }
 
     private static object Enumerate(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => EnumerateCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+    private static ValueTask<object> EnumerateAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => EnumerateCoreAsync(arguments, span, context, true);
+
+    private static async ValueTask<object> EnumerateCoreAsync(object[] arguments, LythonSourceSpan span,
+        ExecutionContext context, bool asynchronous)
     {
         if (arguments.Length is not 1 and not 2)
         {
@@ -275,8 +282,8 @@ internal sealed partial class LythonRuntime
         {
             // The start coerces through __index__ like CPython; failures name
             // the type instead of the builtin signature.
-            var coerced = CoerceIndexProtocol(arguments[1], context, span);
-            if (!PyNumberOps.TryAsInteger(coerced, out var startValue))
+            var coerced = await CoerceTypeIndexAsync(arguments[1], context, span, asynchronous).ConfigureAwait(false);
+            if (coerced is null || !PyNumberOps.TryAsInteger(coerced, out var startValue))
             {
                 throw new LythonRuntimeException("TypeError", "'" + RuntimeErrors.DatetimeQualifiedTypeName(arguments[1], context) + "' object cannot be interpreted as an integer", span);
             }
@@ -284,8 +291,7 @@ internal sealed partial class LythonRuntime
             index = startValue;
         }
 
-        var enumerateResult = new PyEnumerateIterator(arguments[0], index, span, context);
-        return enumerateResult;
+        return await PyEnumerateIterator.CreateAsync(arguments[0], index, span, context, asynchronous).ConfigureAwait(false);
     }
 
     private static async ValueTask<object> ZipAsync(CallArgumentValue[] arguments, LythonSourceSpan span,

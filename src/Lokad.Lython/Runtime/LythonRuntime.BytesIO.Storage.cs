@@ -61,9 +61,14 @@ internal sealed partial class LythonRuntime
             var governor = _services.MemoryGovernor;
             governor.Reserve(capacity, span);
             byte[] replacement;
-            try { replacement = new byte[capacity]; }
+            try
+            {
+                _services.CheckExecution(span);
+                replacement = new byte[capacity];
+                CopyBufferRange(0, replacement.AsSpan(0, _length), span);
+                _services.CheckExecution(span);
+            }
             catch { governor.ReleaseReserved(capacity); throw; }
-            Array.Copy(_buffer, replacement, _length);
             var oldCapacity = _buffer.Length;
             _buffer = replacement;
             governor.Commit(capacity);
@@ -106,7 +111,21 @@ internal sealed partial class LythonRuntime
             // allocating the copy; failed construction refunds unused admission.
             using var storage = _services.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(length), span);
             _services.CheckExecution(span);
-            return new PyBytes(_buffer.AsSpan(start, length).ToArray(), _services.MemoryGovernor, span, storage);
+            var bytes = new byte[length];
+            CopyBufferRange(start, bytes, span);
+            _services.CheckExecution(span);
+            return new PyBytes(bytes, _services.MemoryGovernor, span, storage);
+        }
+
+        private void CopyBufferRange(int start, Span<byte> destination, LythonSourceSpan span)
+        {
+            for (var offset = 0; offset < destination.Length;)
+            {
+                _services.CheckExecution(span);
+                var count = Math.Min(4096, destination.Length - offset);
+                _buffer.AsSpan(start + offset, count).CopyTo(destination.Slice(offset, count));
+                offset += count;
+            }
         }
 
         internal BigInteger Seek(long offset, long whence, LythonSourceSpan span)
@@ -132,11 +151,8 @@ internal sealed partial class LythonRuntime
         {
             EnsureOpen(span);
             if (size < 0) throw new LythonRuntimeException("ValueError", "Negative size value", span);
-            if (size < _length)
-            {
-                Array.Clear(_buffer, (int)size, _length - (int)size);
-                _length = (int)size;
-            }
+            // Write clears any gap before making discarded bytes readable again.
+            if (size < _length) _length = (int)size;
             return new BigInteger(size);
         }
 

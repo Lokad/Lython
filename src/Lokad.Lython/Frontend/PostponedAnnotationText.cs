@@ -106,13 +106,16 @@ internal static class PostponedAnnotationText
             if (last)
             {
                 start = end;
-                while (start > span.Start && IsIdentifierCharacter(source[start - 1])) start--;
+                while (start > span.Start)
+                {
+                    var width = PythonTokenization.NamePartWidthBefore(source.AsSpan(span.Start, start - span.Start));
+                    if (width == 0) break;
+                    PythonTokenization.CheckCancellation(cancellationToken, end - start);
+                    start -= width;
+                }
             }
             return source[start..end].Normalize(NormalizationForm.FormKC);
         }
-        private static bool IsIdentifierCharacter(char character)
-            => character == '_' || char.IsLetterOrDigit(character) || char.GetUnicodeCategory(character) is
-                UnicodeCategory.LetterNumber or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.ConnectorPunctuation;
 
         private void Emit(ExpressionSyntax expression, int minimum)
         {
@@ -190,10 +193,16 @@ internal static class PostponedAnnotationText
                     Queue(new[] { T(lambda.Parameters.Any(parameter => parameter.Kind is FunctionParameterKind.Positional or FunctionParameterKind.PositionalOnly) ? "lambda " : "lambda") }
                         .Concat(LambdaParameters(lambda)).Concat([T(": "), E(lambda.Body)])); break;
                 case AssignmentExpressionSyntax assignment:
-                    var raw = source[assignment.Span.Start..(assignment.Span.Start + assignment.Span.Length)];
+                    var raw = source.AsSpan(assignment.Span.Start, assignment.Span.Length);
                     var nameLength = 0;
-                    while (nameLength < raw.Length && IsIdentifierCharacter(raw[nameLength])) nameLength++;
-                    Queue(T(raw[..nameLength].Normalize(NormalizationForm.FormKC)), T(" := "), E(assignment.Expression, 16)); break;
+                    while (nameLength < raw.Length)
+                    {
+                        var width = PythonTokenization.NameWidth(raw[nameLength..], continuation: true);
+                        if (width == 0) break;
+                        PythonTokenization.CheckCancellation(cancellationToken, nameLength);
+                        nameLength += width;
+                    }
+                    Queue(T(raw[..nameLength].ToString().Normalize(NormalizationForm.FormKC)), T(" := "), E(assignment.Expression, 16)); break;
                 case YieldExpressionSyntax yielded:
                     if (yielded.Value is null) Queue(T("(yield)"));
                     else Queue(T(yielded.Delegated ? "(yield from " : "(yield "), E(yielded.Value), T(")"));

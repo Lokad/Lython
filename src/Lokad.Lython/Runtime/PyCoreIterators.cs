@@ -212,43 +212,52 @@ internal sealed class PyEnumerateIterator : PyIteratorBase, IPyAsyncIteratorValu
     private readonly PyIteration.Cursor _cursor;
     private BigInteger _index;
 
-    public PyEnumerateIterator(object iterable, BigInteger start, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+    private PyEnumerateIterator(PyIteration.Cursor cursor, BigInteger start, LythonSourceSpan span, MemoryGovernor governor)
     {
-        _cursor = PyIteration.Cursor.Create(iterable, span, context);
-        _governor = context.MemoryGovernor;
+        _cursor = cursor;
+        _governor = governor;
         _span = span;
         _index = start;
-        ChargeIteratorValue(context.MemoryGovernor, span);
     }
 
-    public override PyIterationResult TryMoveNext()
+    internal static async ValueTask<PyEnumerateIterator> CreateAsync(object iterable, BigInteger start,
+        LythonSourceSpan span, LythonRuntime.ExecutionContext context, bool asynchronous)
     {
-        if (!(_cursor.TryMoveNext() is { HasValue: true, Value: var item }))
+        // The acquired cursor lives with the iterator, including through suspension.
+        const long bytes = IteratorValueBytes + 256;
+        var governor = context.MemoryGovernor;
+        using var storage = governor.ReserveTemporary(bytes, span);
+        context.CheckExecution(span);
+        var cursor = asynchronous ? await PyIteration.Cursor.CreateAsync(iterable, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(iterable, span, context);
+        try
         {
-            return PyIterationResult.End;
+            context.CheckExecution(span);
+            var iterator = new PyEnumerateIterator(cursor, start, span, governor);
+            storage.Commit(bytes);
+            return iterator;
         }
-
-        object indexBox = _index;
-        // The item has been consumed. Advance before tuple admission so a
-        // refused result cannot reuse its index for the following item.
-        AdvanceIndex();
-        var produced = new PyTuple([indexBox, item], _governor, _span);
-        return PyIterationResult.Yield(produced);
+        catch
+        {
+            cursor.Dispose();
+            throw;
+        }
     }
+
+    public override PyIterationResult TryMoveNext() => BuildRow(_cursor.TryMoveNext());
 
     public async ValueTask<PyIterationResult> TryMoveNextAsync()
-    {
-        var (hasValue, item) = await _cursor.TryMoveNextAsync().ConfigureAwait(false);
-        if (!hasValue)
-        {
-            return PyIterationResult.End;
-        }
+        => BuildRow(await _cursor.TryMoveNextAsync().ConfigureAwait(false));
 
-        // Same fresh-tuple ownership as the sync path above.
+    private PyIterationResult BuildRow(PyIterationResult next)
+    {
+        if (!next.HasValue) return next;
+
+        var item = next.Value;
         object indexBox = _index;
+        // The row retains the old index while this iterator retains its successor.
         AdvanceIndex();
-        var produced = new PyTuple([indexBox, item], _governor, _span);
-        return PyIterationResult.Yield(produced);
+        return PyIterationResult.Yield(new PyTuple([indexBox, item], _governor, _span));
     }
 
     private void AdvanceIndex()

@@ -14,6 +14,32 @@ public sealed class EnumerateIndexAdmissionTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ConstructorPreflightsBeforeAcquiringItsCursor(bool asynchronous)
+    {
+        const long limit = 65536;
+        var budget = new LythonMemoryBudget(limit);
+        using var owner = budget.CreateScope();
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions { MemoryBudget = owner });
+        var committed = context.MemoryGovernor.CurrentCommittedBytes;
+        await Assert.ThrowsAsync<PyNotIterableException>(async () =>
+            await PyEnumerateIterator.CreateAsync(PyNone.Instance, BigInteger.Zero, Span, context, asynchronous));
+        Assert.Equal(committed, context.MemoryGovernor.CurrentCommittedBytes);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+
+        Assert.True(budget.TryReserve(limit - budget.ReservedBytes, out var blocker));
+        using (blocker)
+        {
+            var error = await Assert.ThrowsAsync<LythonRuntimeException>(async () =>
+                await PyEnumerateIterator.CreateAsync(PyNone.Instance, BigInteger.Zero, Span, context, asynchronous));
+            Assert.Equal(LythonFailureReason.SharedMemoryAllowance, error.Attribution?.Reason);
+            Assert.Equal(committed, context.MemoryGovernor.CurrentCommittedBytes);
+            Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RefusedWideIncrementDoesNotAllocateItsMagnitude(bool asynchronous)
     {
         // Warm native/exception bookkeeping separately. Refusal is terminal;
@@ -29,7 +55,7 @@ public sealed class EnumerateIndexAdmissionTests(ITestOutputHelper output)
                 var governor = context.MemoryGovernor;
                 var start = (BigInteger)LythonRuntime.OwnFreshInteger(BigInteger.One << 524288, governor, Span);
                 var source = new FiniteItems();
-                var iterator = new PyEnumerateIterator(source, start, Span, context);
+                var iterator = await PyEnumerateIterator.CreateAsync(source, start, Span, context, asynchronous);
                 Assert.True(budget.TryReserve(limit - budget.ReservedBytes - 8192, out var blocker));
                 using (blocker)
                 {
@@ -83,7 +109,7 @@ public sealed class EnumerateIndexAdmissionTests(ITestOutputHelper output)
             var governor = context.MemoryGovernor;
             var start = (BigInteger)LythonRuntime.OwnFreshInteger((negative ? -BigInteger.One : BigInteger.One) << 524288, governor, Span);
             var source = new FiniteItems(2);
-            var iterator = new PyEnumerateIterator(source, start, Span, context);
+            var iterator = await PyEnumerateIterator.CreateAsync(source, start, Span, context, asynchronous);
             var first = await Pull();
             var second = await Pull();
             Assert.True(first.HasValue);

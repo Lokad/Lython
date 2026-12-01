@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Lokad.Lython.Runtime;
 
 namespace Lokad.Lython.Frontend;
@@ -15,6 +16,42 @@ internal static class PythonTokenization
     {
         // String escapes can advance by two or three code units in one step.
         if ((position & 1023) < 4 && token.IsCancellationRequested) throw RuntimeErrors.Cancelled(null);
+    }
+
+    // Identifier widths are expressed in UTF-16 units to match source spans.
+    internal static int NameWidth(ReadOnlySpan<char> source, bool continuation)
+    {
+        var character = source[0];
+        if (char.IsAscii(character))
+            return character == '_' || char.IsAsciiLetter(character) || continuation && char.IsAsciiDigit(character) ? 1 : 0;
+        return UnicodeNameWidth(source, continuation);
+    }
+
+    private static int UnicodeNameWidth(ReadOnlySpan<char> source, bool continuation)
+    {
+        var character = source[0];
+        var width = 1;
+        UnicodeCategory category;
+        if (char.IsHighSurrogate(character) && source.Length > 1 && Rune.TryCreate(character, source[1], out var rune))
+        {
+            width = 2;
+            category = Rune.GetUnicodeCategory(rune);
+        }
+        else category = char.GetUnicodeCategory(character);
+
+        return category is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or
+                UnicodeCategory.TitlecaseLetter or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter or
+                UnicodeCategory.LetterNumber ||
+            continuation && category is UnicodeCategory.DecimalDigitNumber or UnicodeCategory.NonSpacingMark or
+                UnicodeCategory.SpacingCombiningMark or UnicodeCategory.ConnectorPunctuation
+            ? width : 0;
+    }
+
+    internal static int NamePartWidthBefore(ReadOnlySpan<char> source)
+    {
+        var length = 1;
+        if (char.IsLowSurrogate(source[^1]) && source.Length > 1 && char.IsHighSurrogate(source[^2])) length = 2;
+        return NameWidth(source[^length..], continuation: true);
     }
 
     private sealed class Reader(string source, CancellationToken cancellationToken)
@@ -64,11 +101,17 @@ internal static class PythonTokenization
                     ReadString(start, start, formatted: false);
                     continue;
                 }
-                if (IsNameStart(c))
+                var nameWidth = NameWidth(source.AsSpan(start, limit - start), continuation: false);
+                if (nameWidth != 0)
                 {
-                    var end = start + 1;
-                    while (end < limit && IsNamePart(source[end]))
-                    { CheckCancellation(cancellationToken, end); end++; }
+                    var end = start + nameWidth;
+                    while (end < limit)
+                    {
+                        var width = NameWidth(source.AsSpan(end, limit - end), continuation: true);
+                        if (width == 0) break;
+                        CheckCancellation(cancellationToken, end);
+                        end += width;
+                    }
                     var name = source.AsSpan(start, end - start);
                     var formatted = name is "f" or "F" or "fr" or "Fr" or "fR" or "FR" or "rf" or "rF" or "Rf" or "RF";
                     if (end < limit && source[end] is '\'' or '"')
@@ -321,9 +364,6 @@ internal static class PythonTokenization
 
     private static bool IsDigit(char c) => c is >= '0' and <= '9';
     private static int Digit(char c) => c is >= '0' and <= '9' ? c - '0' : c is >= 'a' and <= 'f' ? c - 'a' + 10 : c is >= 'A' and <= 'F' ? c - 'A' + 10 : int.MaxValue;
-    private static bool IsNameStart(char c) => c == '_' || char.IsLetter(c) || char.GetUnicodeCategory(c) == UnicodeCategory.LetterNumber;
-    private static bool IsNamePart(char c) => IsNameStart(c) || char.IsDigit(c) || char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.ConnectorPunctuation;
-
     private static Token Keyword(ReadOnlySpan<char> name) => name switch
     {
         "import" => Token.Import, "def" => Token.Def, "return" => Token.Return, "raise" => Token.Raise,

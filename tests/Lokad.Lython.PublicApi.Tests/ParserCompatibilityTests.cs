@@ -234,6 +234,48 @@ public sealed class ParserCompatibilityTests
     }
 
     [Fact]
+    public async Task SupplementaryIdentifiersRetainBindingsAndAnnotationText()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            from __future__ import annotations
+
+            def 𐐀(𝐱):
+                return x
+
+            class Box:
+                𐐀 = 4
+
+            box = Box()
+            prefix𝟙 = 6
+
+            def shown(value: space.𐐀) -> (lambda: (𐐀 := 7)):
+                pass
+
+            print(𐐀(box.𐐀), prefix1, f"{box.𐐀}")
+            print(shown.__annotations__["value"], shown.__annotations__["return"])
+            """);
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(FormatDiagnostic)));
+        using var sync = compiled.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("4 6 4\nspace.𐐀 lambda: (𐐀 := 7)\n", sync.StandardOutput);
+        using var asyncResult = await compiled.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData("𐐀 = 😀", 5)]
+    [InlineData("𝟙prefix = 1", 0)]
+    public void SupplementarySymbolsAndLeadingDigitsAreRejected(string source, int position)
+    {
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        var error = Assert.Single(compiled.Diagnostics, d => d.Code == "LA0001");
+        Assert.NotNull(error.Span);
+        Assert.Equal(position, error.Span.Start);
+    }
+
+    [Fact]
     public void Run_DecodesPythonStringEscapesAndRetainsUnknownEscapes()
     {
         var result = new LythonEngine(Utf8RegexProvider.Instance).Run(

@@ -8,6 +8,16 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class ComparisonFileWorkerTests
 {
     [Theory]
+    [InlineData("{\"size\":1,\"text\":null}", false)]
+    [InlineData("{\"size\":1,\"text\":null,\"inputFiles\":{},\"outputFiles\":{}}", true)]
+    public void ManifestDistinguishesPureWorkFromEmptyFileMaps(string fixture, bool fileFixtures)
+    {
+        var workload = new ComparisonWorkload("test", "fixture", "control", "test", 1, "pass", fixture, "");
+        using var catalog = new Catalog(workload);
+        Assert.Equal(fileFixtures, catalog.Manifest.HasFileFixtures);
+    }
+
+    [Theory]
     [InlineData("{\"inputFiles\":{\"config.json\":\"\"},\"outputFiles\":{\"CONFIG.json\":\"\"}}")]
     [InlineData("{\"inputFiles\":{\"config.json\":\"\",\"config.json\":\"\"},\"outputFiles\":{}}")]
     [InlineData("{\"inputFiles\":{\"config.json\":\"\"},\"outputFiles\":{\"config.json\":\"\",\"config.json\":\"\"}}")]

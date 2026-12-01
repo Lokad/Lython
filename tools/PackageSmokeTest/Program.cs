@@ -437,14 +437,7 @@ if (!pathBytes.IsValid)
     throw new Exception(string.Join("; ", pathBytes.Diagnostics.Select(d => d.Message)));
 RequireOutput(pathBytes.Run(new MemoryHost(delayed: false)), "3\nb'\\x00\\xff\\n' 3 255 True\n0 b''\n");
 var byteHost = new MemoryHost(delayed: true);
-var pendingBytes = pathBytes.RunAsync(byteHost);
-await byteHost.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
-byteHost.ReleaseWrite.TrySetResult();
-await byteHost.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
-byteHost.ReleaseRead.TrySetResult();
-RequireOutput(await pendingBytes, "3\nb'\\x00\\xff\\n' 3 255 True\n0 b''\n");
-if (byteHost.SuspendedOperations < 2)
-    throw new Exception("Binary package consumer did not suspend during both acquisition and publication.");
+await CheckPausedFileRun(pathBytes, byteHost, "3\nb'\\x00\\xff\\n' 3 255 True\n0 b''\n", writeFirst: true);
 
 const string fileSource = """
     import json
@@ -464,17 +457,8 @@ RequireOutput(files.Run(syncHost), "3\n");
 syncHost.VerifyFiles();
 
 var delayedHost = new MemoryHost(delayed: true);
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var pendingRun = files.RunAsync(delayedHost, new LythonRunOptions { CancellationToken = timeout.Token });
-await delayedHost.ReadStarted.Task.WaitAsync(timeout.Token);
-if (pendingRun.IsCompleted) throw new Exception("RunAsync did not await the paused host read.");
-delayedHost.ReleaseRead.TrySetResult();
-await delayedHost.WriteStarted.Task.WaitAsync(timeout.Token);
-if (pendingRun.IsCompleted) throw new Exception("RunAsync did not await file publication.");
-delayedHost.ReleaseWrite.TrySetResult();
-RequireOutput(await pendingRun.WaitAsync(timeout.Token), "3\n");
+await CheckPausedFileRun(files, delayedHost, "3\n");
 delayedHost.VerifyFiles();
-if (delayedHost.SuspendedOperations < 2) throw new Exception("Delayed consumer did not suspend.");
 const string binaryFileSource = """
     import io
     from pathlib import Path
@@ -496,17 +480,8 @@ var binarySyncHost = new MemoryHost(delayed: false);
 RequireOutput(binaryFiles.Run(binarySyncHost), "00ff 410d0a True\n420a656e64 \n6865616400ff0d0a21\nTrue True\n");
 binarySyncHost.VerifyBinaryFiles();
 var binaryDelayedHost = new MemoryHost(delayed: true);
-using var binaryTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var binaryPendingRun = binaryFiles.RunAsync(binaryDelayedHost, new LythonRunOptions { CancellationToken = binaryTimeout.Token });
-await binaryDelayedHost.ReadStarted.Task.WaitAsync(binaryTimeout.Token);
-if (binaryPendingRun.IsCompleted) throw new Exception("Binary reader did not suspend.");
-binaryDelayedHost.ReleaseRead.TrySetResult();
-await binaryDelayedHost.WriteStarted.Task.WaitAsync(binaryTimeout.Token);
-if (binaryPendingRun.IsCompleted) throw new Exception("Binary publication did not suspend.");
-binaryDelayedHost.ReleaseWrite.TrySetResult();
-RequireOutput(await binaryPendingRun.WaitAsync(binaryTimeout.Token), "00ff 410d0a True\n420a656e64 \n6865616400ff0d0a21\nTrue True\n");
+await CheckPausedFileRun(binaryFiles, binaryDelayedHost, "00ff 410d0a True\n420a656e64 \n6865616400ff0d0a21\nTrue True\n");
 binaryDelayedHost.VerifyBinaryFiles();
-if (binaryDelayedHost.SuspendedOperations < 2) throw new Exception("Binary consumer did not suspend twice.");
 
 const string utf16FileSource = """
     from pathlib import Path
@@ -529,17 +504,8 @@ var utf16SyncHost = new MemoryHost(delayed: false);
 RequireOutput(utf16Files.Run(utf16SyncHost), utf16FileOutput);
 utf16SyncHost.VerifyUtf16Files();
 var utf16DelayedHost = new MemoryHost(delayed: true);
-using var utf16Timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var utf16PendingRun = utf16Files.RunAsync(utf16DelayedHost, new LythonRunOptions { CancellationToken = utf16Timeout.Token });
-await utf16DelayedHost.ReadStarted.Task.WaitAsync(utf16Timeout.Token);
-if (utf16PendingRun.IsCompleted) throw new Exception("UTF-16 acquisition did not suspend.");
-utf16DelayedHost.ReleaseRead.TrySetResult();
-await utf16DelayedHost.WriteStarted.Task.WaitAsync(utf16Timeout.Token);
-if (utf16PendingRun.IsCompleted) throw new Exception("UTF-16 publication did not suspend.");
-utf16DelayedHost.ReleaseWrite.TrySetResult();
-RequireOutput(await utf16PendingRun.WaitAsync(utf16Timeout.Token), utf16FileOutput);
+await CheckPausedFileRun(utf16Files, utf16DelayedHost, utf16FileOutput);
 utf16DelayedHost.VerifyUtf16Files();
-if (utf16DelayedHost.SuspendedOperations < 2) throw new Exception("UTF-16 consumer did not suspend twice.");
 
 const string structFileSource = """
     import struct
@@ -572,17 +538,8 @@ var structSyncHost = new MemoryHost(delayed: false);
 RequireOutput(structFiles.Run(structSyncHost), structFileOutput);
 structSyncHost.VerifyStructFiles();
 var structDelayedHost = new MemoryHost(delayed: true);
-using var structTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var structPendingRun = structFiles.RunAsync(structDelayedHost, new LythonRunOptions { CancellationToken = structTimeout.Token });
-await structDelayedHost.ReadStarted.Task.WaitAsync(structTimeout.Token);
-if (structPendingRun.IsCompleted) throw new Exception("Struct conversion did not suspend.");
-structDelayedHost.ReleaseRead.TrySetResult();
-await structDelayedHost.WriteStarted.Task.WaitAsync(structTimeout.Token);
-if (structPendingRun.IsCompleted) throw new Exception("Struct publication did not suspend.");
-structDelayedHost.ReleaseWrite.TrySetResult();
-RequireOutput(await structPendingRun.WaitAsync(structTimeout.Token), structFileOutput);
+await CheckPausedFileRun(structFiles, structDelayedHost, structFileOutput);
 structDelayedHost.VerifyStructFiles();
-if (structDelayedHost.SuspendedOperations < 2) throw new Exception("Struct consumer did not suspend twice.");
 
 const string xmlFileSource = "import xml.etree.ElementTree as ET\nimport operator\nfrom pathlib import Path\nclass Index:\n    def __index__(self):\n        with open('/xml-index.txt') as file: value=file.read()\n        print('index',value)\n        return int(value)\nindex=Index()\nindex.__index__=lambda: 0\nroot=ET.fromstring('<r><a>A</a><b>B</b><c>C</c></r>')\nprint(root[index].tag,[element.tag for element in root[:index]])\nprint(operator.getitem(root,index).text)\nPath('/xml-output.txt').write_text(root[index].text)\n";
 var xmlFiles = engine.Compile(xmlFileSource);
@@ -592,17 +549,8 @@ var xmlSyncHost = new MemoryHost(delayed: false);
 RequireOutput(xmlFiles.Run(xmlSyncHost), xmlFileOutput);
 xmlSyncHost.VerifyXmlFiles();
 var xmlDelayedHost = new MemoryHost(delayed: true);
-using var xmlTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var xmlPendingRun = xmlFiles.RunAsync(xmlDelayedHost, new LythonRunOptions { CancellationToken = xmlTimeout.Token });
-await xmlDelayedHost.ReadStarted.Task.WaitAsync(xmlTimeout.Token);
-if (xmlPendingRun.IsCompleted) throw new Exception("XML index conversion did not suspend.");
-xmlDelayedHost.ReleaseRead.TrySetResult();
-await xmlDelayedHost.WriteStarted.Task.WaitAsync(xmlTimeout.Token);
-if (xmlPendingRun.IsCompleted) throw new Exception("XML result publication did not suspend.");
-xmlDelayedHost.ReleaseWrite.TrySetResult();
-RequireOutput(await xmlPendingRun.WaitAsync(xmlTimeout.Token), xmlFileOutput);
+await CheckPausedFileRun(xmlFiles, xmlDelayedHost, xmlFileOutput);
 xmlDelayedHost.VerifyXmlFiles();
-if (xmlDelayedHost.SuspendedOperations < 2) throw new Exception("XML consumer did not suspend twice.");
 
 const string zlibFileSource = "import zlib,json,struct\nfrom pathlib import Path\nclass Index:\n    def __init__(self,label,value):\n        self.label=label\n        self.value=value\n    def __index__(self):\n        with open('/zlib-index.txt') as file: seed=file.read()\n        print('index',self.label,seed)\n        return self.value\nlevel=Index('level',1)\nlevel.__index__=lambda: 9\ncompressed=bytes.fromhex('789cab56ca4bcc4d55b252503abcf2dcca0ff3673428e9282825e797e69500058d6b01d3f90c4c')\nraw=zlib.decompress(compressed,Index('window',15),Index('buffer',1))\nprint(json.loads(raw.decode('utf-8')))\nagain=zlib.compress(raw,level,Index('window',15))\nframe=struct.pack('>I',len(raw))+again\nprint(struct.unpack('>I',frame[:4]),zlib.decompress(frame[4:])==raw)\nprint(Path('/zlib-output.bin').write_bytes(zlib.decompress(frame[4:])))\n";
 var zlibFiles = engine.Compile(zlibFileSource);
@@ -612,17 +560,8 @@ var zlibSyncHost = new MemoryHost(delayed: false);
 RequireOutput(zlibFiles.Run(zlibSyncHost), zlibFileOutput);
 zlibSyncHost.VerifyZlibFiles();
 var zlibDelayedHost = new MemoryHost(delayed: true);
-using var zlibTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var zlibPendingRun = zlibFiles.RunAsync(zlibDelayedHost, new LythonRunOptions { CancellationToken = zlibTimeout.Token });
-await zlibDelayedHost.ReadStarted.Task.WaitAsync(zlibTimeout.Token);
-if (zlibPendingRun.IsCompleted) throw new Exception("Zlib option conversion did not suspend.");
-zlibDelayedHost.ReleaseRead.TrySetResult();
-await zlibDelayedHost.WriteStarted.Task.WaitAsync(zlibTimeout.Token);
-if (zlibPendingRun.IsCompleted) throw new Exception("Zlib publication did not suspend.");
-zlibDelayedHost.ReleaseWrite.TrySetResult();
-RequireOutput(await zlibPendingRun.WaitAsync(zlibTimeout.Token), zlibFileOutput);
+await CheckPausedFileRun(zlibFiles, zlibDelayedHost, zlibFileOutput);
 zlibDelayedHost.VerifyZlibFiles();
-if (zlibDelayedHost.SuspendedOperations < 2) throw new Exception("Zlib consumer did not suspend twice.");
 
 const string gzipFileSource = "import gzip,io\nsink=io.BytesIO()\nwriter=gzip.GzipFile(fileobj=sink,mode='wb',compresslevel=1,mtime=0)\nwriter.writelines([b'alpha\\n',b'beta\\n'])\nwriter.flush()\nprint(writer.mode,writer.tell(),writer.closed,sink.closed)\nwriter.close()\ndata=sink.getvalue()\nprint(data[:10].hex(),type(writer) is gzip.GzipFile,type(gzip.GzipFile).__name__)\nsource=io.BytesIO(data)\nreader=gzip.GzipFile(fileobj=source)\nprint(reader.mtime,reader.read(0),reader.mtime,iter(reader) is reader)\nprint(reader.readline(),reader.mtime,list(reader),reader.tell())\nreader.close()\nprint(reader.closed,source.closed,sink.closed)\ntry: gzip.GzipFile(fileobj=io.BytesIO(data[:-1])).read()\nexcept EOFError as error: print(type(error).__name__,isinstance(error,Exception))\n";
 const string gzipFileOutput = "wb 11 False False\n1f8b08000000000004ff True ABCMeta\nNone b'' None True\nb'alpha\\n' 0 [b'beta\\n'] 11\nTrue False False\nEOFError True\n";
@@ -643,19 +582,9 @@ var gzipSyncHost = new MemoryHost(delayed: false);
 RequireOutput(gzipFiles.Run(gzipSyncHost), gzipFileHostOutput);
 gzipSyncHost.VerifyGzipFiles();
 var gzipDelayedHost = new MemoryHost(delayed: true);
-using var gzipTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var gzipPendingRun = gzipFiles.RunAsync(gzipDelayedHost, new LythonRunOptions { CancellationToken = gzipTimeout.Token });
-await gzipDelayedHost.ReadStarted.Task.WaitAsync(gzipTimeout.Token);
-if (gzipPendingRun.IsCompleted || gzipDelayedHost.FirstReadPath != "/gzip-index.txt")
-    throw new Exception("Gzip level conversion did not await the paused host read.");
-gzipDelayedHost.ReleaseRead.TrySetResult();
-await gzipDelayedHost.WriteStarted.Task.WaitAsync(gzipTimeout.Token);
-if (gzipPendingRun.IsCompleted || gzipDelayedHost.FirstWritePath != "/gzip-output.gz")
-    throw new Exception("Gzip flush did not await the paused host publication.");
-gzipDelayedHost.ReleaseWrite.TrySetResult();
-RequireOutput(await gzipPendingRun.WaitAsync(gzipTimeout.Token), gzipFileHostOutput);
+await CheckPausedFileRun(gzipFiles, gzipDelayedHost, gzipFileHostOutput,
+    expectedReadPath: "/gzip-index.txt", expectedWritePath: "/gzip-output.gz");
 gzipDelayedHost.VerifyGzipFiles();
-if (gzipDelayedHost.SuspendedOperations < 2) throw new Exception("Gzip consumer did not suspend twice.");
 
 var gzipWarnings = engine.Compile(gzipWarningSource);
 if (!gzipWarnings.IsValid) throw new Exception(string.Join("; ", gzipWarnings.Diagnostics.Select(d => d.Message)));
@@ -745,6 +674,46 @@ using (var csvBatch = engine.Compile(csvBatchSource, sharedBudget))
 if (sharedBudget.ReservedBytes != 0) throw new Exception("Compilation cleanup did not refund its owner.");
 
 Console.WriteLine("Package compatibility and mediated file consumer passed.");
+
+static async Task CheckPausedFileRun(LythonCompiledScript script, MemoryHost host, string expected,
+    bool writeFirst = false, string? expectedReadPath = null, string? expectedWritePath = null)
+{
+    var deadline = TimeSpan.FromSeconds(20);
+    using var timeout = new CancellationTokenSource(deadline);
+    var pending = script.RunAsync(host, cancellationToken: timeout.Token);
+    LythonExecutionResult result;
+    try
+    {
+        await ReleaseGate(writeFirst);
+        await ReleaseGate(!writeFirst);
+        result = await pending.WaitAsync(timeout.Token);
+    }
+    catch (Exception failure)
+    {
+        timeout.Cancel();
+        host.ReleaseRead.TrySetResult();
+        host.ReleaseWrite.TrySetResult();
+        try { using var cleanupResult = await pending.WaitAsync(deadline); }
+        catch (Exception cleanup) when (!ReferenceEquals(failure, cleanup)) { throw new AggregateException(failure, cleanup); }
+        throw;
+    }
+
+    using (result) RequireOutput(result, expected);
+    if (host.SuspendedOperations < 2) throw new Exception("Package consumer did not suspend during both file operations.");
+
+    async Task ReleaseGate(bool write)
+    {
+        var started = write ? host.WriteStarted.Task : host.ReadStarted.Task;
+        var operation = write ? "write" : "read";
+        if (await Task.WhenAny(started, pending).WaitAsync(timeout.Token) != started || pending.IsCompleted)
+            throw new Exception($"RunAsync did not await the paused host {operation}.");
+        var path = write ? host.FirstWritePath : host.FirstReadPath;
+        var expectedPath = write ? expectedWritePath : expectedReadPath;
+        if (expectedPath is not null && path != expectedPath)
+            throw new Exception($"Expected the paused {operation} for '{expectedPath}', got '{path}'.");
+        (write ? host.ReleaseWrite : host.ReleaseRead).TrySetResult();
+    }
+}
 
 static void RequireOutput(LythonExecutionResult result, string expected)
 {

@@ -96,7 +96,7 @@ public sealed class IteratorValueAccountingTests
     }
 
     [Fact]
-    public void YieldedTuplesCommitExactly()
+    public async Task YieldedTuplesCommitExactly()
     {
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions(),regexProvider:Utf8RegexProvider.Instance);
@@ -105,7 +105,7 @@ public sealed class IteratorValueAccountingTests
         var zip = new PyZipIterator([source], false, span, context);
         Assert.True(zip.TryMoveNext().HasValue);
         var afterZip = context.MemoryGovernor.CurrentCommittedBytes;
-        var enumerate = new PyEnumerateIterator(source, new System.Numerics.BigInteger(0), span, context);
+        var enumerate = await PyEnumerateIterator.CreateAsync(source, new System.Numerics.BigInteger(0), span, context, false);
         Assert.True(enumerate.TryMoveNext().HasValue);
         var afterEnumerate = context.MemoryGovernor.CurrentCommittedBytes;
         Assert.True(afterZip > 128L);

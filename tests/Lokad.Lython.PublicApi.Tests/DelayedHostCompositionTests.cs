@@ -562,6 +562,39 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task EnumerateAwaitsIndexBeforeAcquiringItsSource()
+    {
+        await AssertAsyncMatchesSync("""
+            seen = []
+
+            class Start:
+                def __index__(self):
+                    with open('/r.txt') as stream:
+                        seen.append('index')
+                        return int(stream.readline())
+
+            class Source:
+                def __iter__(self):
+                    with open('/r.txt') as stream:
+                        seen.append('source')
+                        return iter([stream.readline().strip(), 'next'])
+
+            def enumerate_with(start):
+                return enumerate(Source(), start)
+
+            try:
+                enumerate_with('bad')
+            except TypeError:
+                assert seen == []
+
+            rows = enumerate_with(Start())
+            assert seen == ['index', 'source']
+            assert list(rows) == [(3, '3'), (4, 'next')]
+            return seen
+            """, new List<object?> { "index", "source" });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

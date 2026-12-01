@@ -156,7 +156,7 @@ internal sealed partial class LythonRuntime
             {
                 "str" => new StrCallable(),
                 "range" => BuiltinCallable.Create(BuiltinTypeSignatures.Range, Range),
-                "enumerate" => BuiltinCallable.Create(BuiltinTypeSignatures.Enumerate, Enumerate),
+                "enumerate" => BuiltinCallable.Create(BuiltinTypeSignatures.Enumerate, Enumerate, EnumerateAsync),
                 "zip" => new ZipCallable(),
                 "reversed" => BuiltinCallable.Create(BuiltinTypeSignatures.Reversed, Reversed),
                 "map" => BuiltinCallable.Create(BuiltinTypeSignatures.Map, Map, MapAsync),

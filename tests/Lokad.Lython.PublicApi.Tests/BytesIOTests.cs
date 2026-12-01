@@ -6,6 +6,7 @@ public sealed class BytesIOTests
 {
     public static IEnumerable<object[]> PythonControls()
     {
+        yield return new object[] { "bytes-truncate-and-regrow", "import io\ns=io.BytesIO(b'abcdefgh')\nsaved=s.getvalue()\ns.truncate(3);s.seek(6);s.write(b'X')\nprint(saved,s.getvalue(),s.tell())", "b'abcdefgh' b'abc\\x00\\x00\\x00X' 7\n" };
         yield return new object[] { "bytes-basic", "import io\ns=io.BytesIO(b'a\\nb\\xff')\nprint(s.tell(), s.read(1), s.readline(), list(s), s.getvalue())\ns.seek(1)\nprint(s.write(b'XY'), s.tell(), s.getvalue())", "0 b'a' b'\\n' [b'b\\xff'] b'a\\nb\\xff'\n2 3 b'aXY\\xff'\n" };
         yield return new object[] { "bytes-gap-seek-truncate", "import io\ns=io.BytesIO(b'abc')\nprint(s.seek(-10,2), s.seek(2,1), s.seek(5))\nprint(s.write(b''), s.getvalue(), s.tell())\nprint(s.write(b'x'), s.getvalue(), s.tell())\nprint(s.truncate(20), s.getvalue(), s.tell())\nprint(s.truncate(2), s.getvalue(), s.tell())", "0 2 5\n0 b'abc' 5\n1 b'abc\\x00\\x00x' 6\n20 b'abc\\x00\\x00x' 6\n2 b'ab' 6\n" };
         yield return new object[] { "bytes-iterator-identity", "import io\ns=io.BytesIO(b'a\\nb\\nc')\nprint(iter(s) is s, next(s), s.readline(), list(s), next(s,'empty'))", "True b'a\\n' b'b\\n' [b'c'] empty\n" };
