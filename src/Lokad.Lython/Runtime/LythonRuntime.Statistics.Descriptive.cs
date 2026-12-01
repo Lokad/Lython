@@ -749,52 +749,30 @@ internal sealed partial class LythonRuntime
         {
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
             var values = GetNumericValuesFromData(arguments, "statistics.median_grouped", span, context, scratch);
-            ExecutionSort.Sort(values, context, span);
-            var interval = arguments.Length >= 2 && arguments[1] is not PyNone
-                ? RuntimeArgumentValidation.ExpectReal(arguments[1], "statistics.median_grouped(..., interval=...)", span)
-                : 1.0;
-            if (interval <= 0)
-            {
-                throw new LythonRuntimeException("ValueError", "statistics.median_grouped(..., interval=...) expects a positive interval.", span);
-            }
-
-            var target = values[values.Count / 2];
-            var below = 0;
-            var equal = 0;
-            foreach (var value in values)
-            {
-                if (value < target)
-                {
-                    below++;
-                }
-                else if (value == target)
-                {
-                    equal++;
-                }
-            }
-
-            var lowerLimit = target - interval / 2.0;
-            return lowerLimit + interval * (values.Count / 2.0 - below) / equal;
+            return InterpolateGroupedMedian(values, arguments, span, context);
         }
 
         private static async ValueTask<object> MedianGroupedAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
             var values = await GetNumericValuesFromDataAsync(arguments, "statistics.median_grouped", span, context, scratch).ConfigureAwait(false);
+            return InterpolateGroupedMedian(values, arguments, span, context);
+        }
+
+        private static double InterpolateGroupedMedian(List<double> values, object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        {
             ExecutionSort.Sort(values, context, span);
-            var interval = arguments.Length >= 2 && arguments[1] is not PyNone
+            var interval = arguments.Length >= 2
                 ? RuntimeArgumentValidation.ExpectReal(arguments[1], "statistics.median_grouped(..., interval=...)", span)
                 : 1.0;
-            if (interval <= 0)
-            {
-                throw new LythonRuntimeException("ValueError", "statistics.median_grouped(..., interval=...) expects a positive interval.", span);
-            }
 
             var target = values[values.Count / 2];
             var below = 0;
             var equal = 0;
-            foreach (var value in values)
+            for (var i = 0; i < values.Count; i++)
             {
+                if ((i & 1023) == 0) context.CheckExecution(span);
+                var value = values[i];
                 if (value < target)
                 {
                     below++;

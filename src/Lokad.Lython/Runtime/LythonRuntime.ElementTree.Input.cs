@@ -201,6 +201,10 @@ internal sealed partial class LythonRuntime
                 var body = bytes[skip..];
                 if (body.Length < opening.Length && !_eof && opening.StartsWith(body)) return false;
                 if (!body.StartsWith(opening)) return true;
+                var nameEnd = opening.Length;
+                if (body.Length - nameEnd < (utf16 ? 2 : 1)) return _eof;
+                var following = utf16 ? ReadUtf16Unit(body[nameEnd..], _encoding == TextEncodingMode.Utf16BigEndian) : body[nameEnd];
+                if (!IsXmlDeclarationWhitespace(following)) return true;
                 ReadOnlySpan<byte> ending = _encoding == TextEncodingMode.Utf16LittleEndian ? "?\0>\0"u8
                     : _encoding == TextEncodingMode.Utf16BigEndian ? "\0?\0>"u8 : "?>"u8;
                 for (var position = Math.Max(skip, _searchPosition); position < bytes.Length;)

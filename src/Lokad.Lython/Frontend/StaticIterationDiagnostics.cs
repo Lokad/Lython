@@ -9,19 +9,32 @@ internal static class StaticIterationDiagnostics
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
+        if (!AnalyzeIterable(iterableExpression, diagnostics, bindings))
+            AnalyzeLoopUnpackingTarget(target, iterableExpression, span, diagnostics, bindings);
+    }
+
+    internal static bool AnalyzeIterable(ExpressionSyntax iterableExpression, List<LythonDiagnostic> diagnostics,
+        AbstractState bindings)
+    {
         if (StaticAbstractFacts.IsDefinitelyKnownNonIterable(iterableExpression, bindings))
         {
             AddDiagnostic(diagnostics, "LA3031", "Object is not iterable.", iterableExpression.Span);
-            return;
+            return true;
         }
 
         if (StaticAbstractValueResolver.TryResolveKnownTextFileHandle(iterableExpression, bindings, out var textFileMode) &&
             textFileMode is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
         {
             AddDiagnostic(diagnostics, "LA3109", "file is not open for reading.", iterableExpression.Span);
-            return;
+            return true;
         }
 
+        return false;
+    }
+
+    internal static void AnalyzeLoopUnpackingTarget(LoopTargetSyntax target, ExpressionSyntax iterableExpression,
+        LythonSourceSpan span, List<LythonDiagnostic> diagnostics, AbstractState bindings)
+    {
         if (target is not LoopTupleTargetSyntax tupleTarget)
         {
             return;

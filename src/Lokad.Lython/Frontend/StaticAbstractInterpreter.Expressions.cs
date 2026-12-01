@@ -17,7 +17,8 @@ internal static partial class StaticAbstractInterpreter
         IReadOnlyList<ComprehensionClauseSyntax> clauses,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings,
-        out bool reachable)
+        out bool reachable,
+        bool deferred = false)
     {
         var comprehensionBindings = bindings.Clone();
         reachable = true;
@@ -31,7 +32,31 @@ internal static partial class StaticAbstractInterpreter
                 bindings.ApplyContainerInvalidation(comprehensionBindings);
             }
 
-            StaticIterationDiagnostics.AnalyzeLoopTarget(clause.Target, clause.Iterable, clause.Span, diagnostics, comprehensionBindings);
+            if (index == 0 && deferred)
+            {
+                if (StaticIterationDiagnostics.AnalyzeIterable(clause.Iterable, diagnostics, comprehensionBindings))
+                {
+                    reachable = false;
+                    return comprehensionBindings;
+                }
+
+                // The first iterator is already acquired. A known empty
+                // immutable source cannot expose the deferred body later.
+                if (StaticAbstractValueResolver.TryResolve(clause.Iterable, comprehensionBindings, out var firstIterable) &&
+                    !AbstractState.ContainsMutableCollectionFacts(firstIterable, comprehensionBindings.AnalysisContext) &&
+                    StaticAbstractFacts.TryGetTruthiness(firstIterable, out var firstHasItems) && !firstHasItems)
+                {
+                    reachable = false;
+                    return comprehensionBindings;
+                }
+
+                comprehensionBindings = comprehensionBindings.CreateDeferredGeneratorBindings();
+                StaticIterationDiagnostics.AnalyzeLoopUnpackingTarget(clause.Target, clause.Iterable, clause.Span, diagnostics, comprehensionBindings);
+            }
+            else
+            {
+                StaticIterationDiagnostics.AnalyzeLoopTarget(clause.Target, clause.Iterable, clause.Span, diagnostics, comprehensionBindings);
+            }
             if (StaticAbstractValueResolver.TryResolve(clause.Iterable, comprehensionBindings, out var iterable) && StaticAbstractFacts.TryGetTruthiness(iterable, out var hasItems) && !hasItems)
             {
                 reachable = false;

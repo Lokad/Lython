@@ -33,6 +33,12 @@ public sealed class ElementTreeCompatibilityTests
 
     public static IEnumerable<object[]> PythonControls()
     {
+        yield return new object[] { "xml-stylesheet-is-not-an-encoding-declaration", """
+            import xml.etree.ElementTree as ET
+            text = "<?xml-stylesheet encoding='latin1'?><r>éΩ</r>"
+            for encoding in ['utf-8','utf-8-sig','utf-16','utf-16-le','utf-16-be']:
+                print(encoding, ET.fromstring(text.encode(encoding)).text)
+            """, "utf-8 éΩ\nutf-8-sig éΩ\nutf-16 éΩ\nutf-16-le éΩ\nutf-16-be éΩ\n" };
         yield return new object[] { "xml-root-attributes-and-mixed-text", "import xml.etree.ElementTree as ET\nroot=ET.fromstring('<r b=\"2\" a=\"1\">before<a>inside</a>between<b/>after</r>')\nprint(root.tag,root.attrib,repr(root.text),root.tail,len(root))\nprint(root.get('a'),root.get('missing'),root.get('missing',7))\nfor child in root: print(child.tag,repr(child.text),repr(child.tail))\nprint(root.find('a') is root[0],root[-1] is root[1])\n", "r {'b': '2', 'a': '1'} 'before' None 2\n1 None 7\na 'inside' 'between'\nb None 'after'\nTrue True\n" };
         yield return new object[] { "xml-empty-text-children-and-indexing", "from xml.etree.ElementTree import fromstring\nfor text in ['<r/>','<r></r>','<r> </r>','<r><x/><y/></r>']:\n    root=fromstring(text)\n    print(repr(root.text),repr(root.tail),len(root),[c.tag for c in root])\nroot=fromstring('<r><a/><b/><c/></r>')\nprint([c.tag for c in root[1:]],root[-1].tag)\nfor index in [3,-4]:\n    try: root[index]\n    except IndexError: print('IndexError')\n", "None None 0 []\nNone None 0 []\n' ' None 0 []\nNone None 2 ['x', 'y']\n['b', 'c'] c\nIndexError\nIndexError\n" };
         yield return new object[] { "xml-comments-pi-cdata-and-predefined-entities", "import xml.etree.ElementTree as ET\nroot=ET.fromstring('<?xml version=\"1.0\"?><r>before<!--ignored--><?test ignored?>after<![CDATA[<raw>]]><x/>tail&amp;&lt;&gt;&quot;&apos;&#233;&#x1F600;</r>')\nprint(repr(root.text),len(root),repr(root[0].text),repr(root[0].tail))\n", "'beforeafter<raw>' 1 None 'tail&<>\"\\'\u00e9\ud83d\ude00'\n" };

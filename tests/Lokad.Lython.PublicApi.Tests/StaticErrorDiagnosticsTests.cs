@@ -2390,6 +2390,51 @@ bad()
     }
 
     [Fact]
+    public async Task GeneratorTypeChecksDeferCapturedValuesAndUnpacking()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+def read():
+    text = 1
+    found = (text.find('a') for item in [1])
+    dict = lambda number: number
+    shadowed = (dict(7) for item in [1])
+    text = 'abc'
+    return list(found), list(shadowed)
+
+parts = [1]
+unpacked = (first for first, second in [parts])
+parts.append(2)
+print(read())
+print(list(unpacked))
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("([0], [7])\n[1]\n", result.StandardOutput);
+        }
+    }
+
+    [Theory]
+    [InlineData("text = 1\ngen = (item for item in text.split())", "LA3113")]
+    [InlineData("text = 1\nitems = [text.find('a') for item in [1]]", "LA3113")]
+    [InlineData("gen = ((1).upper() for item in [1])", "LA3113")]
+    [InlineData("gen = (item.upper() for item in [1])", "LA3113")]
+    [InlineData("gen = (first for first, second in [[1]])", "LA3030")]
+    [InlineData("gen = (item for item in 1)", "LA3031")]
+    public void GeneratorTypeChecksKeepEagerAndLiteralDiagnostics(string source, string code)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(code, Assert.Single(compiled.Diagnostics).Code);
+    }
+
+    [Fact]
     public void EagerAnnotationsStillReadLocalBindings()
     {
         using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

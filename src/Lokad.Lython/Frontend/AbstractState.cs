@@ -321,6 +321,20 @@ internal sealed class AbstractState
         return clone;
     }
 
+    internal AbstractState CreateDeferredGeneratorBindings()
+    {
+        // The outer iterator is already bound. Captured values may change
+        // before any further generator work, but known builtin shadows persist.
+        var deferred = new AbstractState(AnalysisContext) { _deferred = true };
+        foreach (var name in _values.Keys)
+        {
+            AnalysisContext?.CheckExecution();
+            if (ExecutionState.IsBuiltinName(name)) deferred.Set(name, AbstractValue.Unknown());
+        }
+
+        return deferred;
+    }
+
     public static bool ContainsMutableCollectionFacts(AbstractValue value, StaticAnalysisContext? context)
     {
         context?.CheckExecution();

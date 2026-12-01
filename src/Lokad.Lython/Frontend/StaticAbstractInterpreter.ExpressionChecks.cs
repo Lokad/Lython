@@ -243,7 +243,7 @@ internal static partial class StaticAbstractInterpreter
         AbstractState bindings,
         bool deferred = false)
     {
-        var comprehensionBindings = AnalyzeComprehensionClauses(clauses, diagnostics, bindings, out var reachable);
+        var comprehensionBindings = AnalyzeComprehensionClauses(clauses, diagnostics, bindings, out var reachable, deferred);
         if (reachable)
         {
             AnalyzeExpression(item, diagnostics, comprehensionBindings);

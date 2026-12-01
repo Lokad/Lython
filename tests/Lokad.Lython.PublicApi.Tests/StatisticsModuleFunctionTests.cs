@@ -36,6 +36,34 @@ __lython_file.close()
     }
 
     [Fact]
+    public async Task GroupedMedianInterpolatesNonpositiveIntervalsAndRejectsExplicitNone()
+    {
+        using var script = new LythonEngine().Compile("""
+            import statistics
+            observations = [1, 1, 2]
+            print(statistics.median_grouped(observations))
+            print(statistics.median_grouped(observations, interval=-2))
+            print(statistics.median_grouped(observations, 0))
+            grouped = getattr(statistics, 'median_grouped')
+            try:
+                grouped(observations, None)
+            except TypeError:
+                print('invalid interval')
+            try:
+                grouped([], None)
+            except statistics.StatisticsError:
+                print('empty data first')
+            """);
+        Assert.True(script.IsValid);
+        foreach (var asynchronous in new[] { false, true })
+        {
+            using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("1.25\n0.5\n1.0\ninvalid interval\nempty data first\n", result.StandardOutput);
+        }
+    }
+
+    [Fact]
     public void StatisticsModeHelpers_AcceptGenericHashableObservations()
     {
         var host = new MockLythonHost();

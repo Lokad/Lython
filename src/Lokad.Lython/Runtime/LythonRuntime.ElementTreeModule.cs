@@ -1,3 +1,4 @@
+using System.Text;
 using System.Xml;
 using System.Runtime.CompilerServices;
 using Lokad.Lython.Runtime.Text;
@@ -251,17 +252,8 @@ internal sealed partial class LythonRuntime
                 var offset = data.StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0;
                 utf8Offset = offset;
                 bytes = bytes[offset..];
-                if (data[offset..].StartsWith("<?xml"u8))
-                {
-                    var end = data[offset..].IndexOf("?>"u8);
-                    if (end >= 0)
-                    {
-                        // Declaration storage stays inside the parser reservation.
-                        var declaration = System.Text.Encoding.ASCII.GetString(data.Slice(offset, end + 2));
-                        if (DeclaredEncoding(declaration) is { } name)
-                            mode = DeclarationEncoding(name, span);
-                    }
-                }
+                if (FindDeclaredEncoding(bytes.Span, Encoding.ASCII, context, span) is { } name)
+                    mode = DeclarationEncoding(name, span);
                 if (offset != 0 && mode == TextEncodingMode.Utf8Bom) mode = TextEncodingMode.Utf8;
             }
             context.CheckExecution(span);
@@ -269,13 +261,44 @@ internal sealed partial class LythonRuntime
                 && ReferenceEquals(input.OwnerMemoryGovernor, context.MemoryGovernor)
                 ? graph.Create(() => DecodeUtf8Bytes(input, utf8Offset, context, span, TextNewlineMode.PreserveLineFeed))
                 : graph.Decode(bytes, mode);
-            if (IsUtf16Encoding(mode) && DeclaredEncoding(decoded.AsString().TrimStart('\ufeff')) is { } declared)
+            if (IsUtf16Encoding(mode))
             {
-                var declarationMode = DeclarationEncoding(declared, span);
-                if (declarationMode != TextEncodingMode.Utf16)
+                var body = decoded.Utf8Span;
+                while (body.StartsWith("\ufeff"u8))
+                {
+                    context.CheckExecution(span);
+                    body = body[3..];
+                }
+                if (FindDeclaredEncoding(body, Encoding.UTF8, context, span) is { } declared &&
+                    DeclarationEncoding(declared, span) != TextEncodingMode.Utf16)
                     throw ParseError("encoding specified in XML declaration is incorrect", span);
             }
             return decoded;
+        }
+
+        private static bool IsXmlDeclarationWhitespace(int unit) => unit is ' ' or '\t' or '\n' or '\r';
+
+        private static string? FindDeclaredEncoding(ReadOnlySpan<byte> source, Encoding encoding,
+            ExecutionContext context, LythonSourceSpan span)
+        {
+            ReadOnlySpan<byte> opening = "<?xml"u8;
+            if (source.Length <= opening.Length || !source.StartsWith(opening) ||
+                !IsXmlDeclarationWhitespace(source[opening.Length])) return null;
+
+            for (var position = opening.Length + 1; position < source.Length;)
+            {
+                context.CheckExecution(span);
+                var remaining = source.Length - position;
+                var found = source.Slice(position, Math.Min(4097, remaining)).IndexOf("?>"u8);
+                if (found >= 0)
+                {
+                    // Convert the declaration alone under the parser reservation.
+                    var end = position + found + 2;
+                    return DeclaredEncoding(encoding.GetString(source[..end]));
+                }
+                position += Math.Min(4096, remaining);
+            }
+            return null;
         }
 
         private static TextEncodingMode DeclarationEncoding(string name, LythonSourceSpan span)
@@ -297,7 +320,6 @@ internal sealed partial class LythonRuntime
 
         private static string? DeclaredEncoding(string source)
         {
-            if (!source.StartsWith("<?xml", StringComparison.Ordinal)) return null;
             var end = source.IndexOf("?>", StringComparison.Ordinal);
             if (end < 0) return null;
             var declaration = source.AsSpan(0, end);

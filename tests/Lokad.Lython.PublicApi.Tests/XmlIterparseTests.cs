@@ -100,7 +100,8 @@ public sealed class XmlIterparseTests
     public static IEnumerable<object[]> ExistingEncodingControls()
         => ElementTreeCompatibilityTests.PythonControls().Where(row => row[0] is string name &&
             name is "xml-byte-encodings-and-unicode-declarations" or "xml-byte-encoding-declaration-mismatches"
-                or "xml-single-bom-and-declared-ascii" or "xml-declaration-codec-aliases" or "xml-declaration-alias-scalars");
+                or "xml-single-bom-and-declared-ascii" or "xml-declaration-codec-aliases" or "xml-declaration-alias-scalars"
+                or "xml-stylesheet-is-not-an-encoding-declaration");
 
     [Theory]
     [MemberData(nameof(ExistingEncodingControls))]
