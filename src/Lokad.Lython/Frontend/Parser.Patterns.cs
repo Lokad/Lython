@@ -94,6 +94,8 @@ internal sealed partial class Parser
             case MatchWildcardPatternSyntax:
                 name = null;
                 return true;
+            case MatchAsPatternSyntax alias:
+                return FindIrrefutableCapture(alias.Pattern, out name);
             case MatchOrPatternSyntax or:
                 foreach (var alternative in or.Patterns)
                 {

@@ -3415,6 +3415,36 @@ print(random.choices([1, 2], k=True))
         Assert.Equal("b|2|a|b", asyncHost.ReadText("/out.txt"));
     }
 
+    [Theory]
+    [InlineData("_ as y", "wildcard makes remaining patterns unreachable")]
+    [InlineData("(y as z)", "name capture 'y' makes remaining patterns unreachable")]
+    public void MatchCaseReachability_ReportsUnreachablePatternsAfterAliases(string pattern, string message)
+    {
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var unreachable = engine.Compile(
+            $$"""
+            match 1:
+                case {{pattern}}:
+                    pass
+                case 2:
+                    pass
+            """);
+        Assert.False(unreachable.IsValid);
+        Assert.Contains(unreachable.Diagnostics, d => d.Code == "LA1106" && d.Message.Contains(message, StringComparison.Ordinal));
+
+        var reachable = engine.Compile(
+            $$"""
+            match 1:
+                case {{pattern}} if y > 0:
+                    pass
+                case 2 as z:
+                    pass
+                case 3:
+                    pass
+            """);
+        Assert.True(reachable.IsValid);
+    }
+
     [Fact]
     public void MatchCaseReachability_ReportsUnreachablePatterns()
     {

@@ -272,10 +272,12 @@ internal sealed class PyTuple : IPySequenceValue, IPyIndexableValue, IPyTruthyVa
     // Callers may already have admitted scalar headroom as part of this output's
     // storage; it is separate from any live construction scratch in the lease.
     internal static PyTuple FromReservedOwnedArray(object[] items, MemoryGovernor governor,
-        LythonSourceSpan? span, MemoryGovernor.TemporaryMemoryReservation storage, long reservedScalarBytes = 0)
+        LythonSourceSpan? span, MemoryGovernor.TemporaryMemoryReservation storage, long reservedScalarBytes = 0,
+        LythonRuntime.ExecutionContext? context = null)
     {
-        var bytes = EstimateStorageBytes(items);
+        var bytes = EstimateStorageBytes(items, context, span);
         storage.Grow(bytes - EstimateApproximateBytes(items.Length) - reservedScalarBytes, span);
+        context?.CheckExecution(span);
         var tuple = new PyTuple(items, governor, span, bytes);
         storage.Commit(bytes);
         return tuple;

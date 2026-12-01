@@ -9,6 +9,69 @@ public sealed class TupleConstructionFailureTests
 {
     [Theory]
     [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CancellationDuringAdmissionStopsFactoryOrPublication(bool asynchronous, bool scalarAdmission)
+    {
+        var budget = new LythonMemoryBudget(65536);
+        using var owner = budget.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
+            new() { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        var baseline = budget.ReservedBytes;
+        var admissions = 0;
+        var calls = 0;
+        hook.AfterGrowth = _ =>
+        {
+            if (++admissions == (scalarAdmission ? 2 : 1)) cancellation.Cancel();
+        };
+        object Item(int _) { calls++; return BigInteger.One; }
+        var failure = await Assert.ThrowsAsync<LythonRuntimeException>(async () =>
+        {
+            if (asynchronous) await LythonRuntime.CreateTupleAsync(1, i => new(Item(i)), context, null);
+            else LythonRuntime.CreateTuple(1, Item, context, null);
+        });
+        Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+        Assert.Equal(scalarAdmission ? 1 : 0, calls);
+        Assert.Equal(baseline, budget.ReservedBytes);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+    }
+
+    [Fact]
+    public async Task CancelledTupleKeepsBackingFundedThroughPendingFactory()
+    {
+        var budget = new LythonMemoryBudget(65536);
+        using var owner = budget.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
+            new() { MemoryBudget = owner, CancellationToken = cancellation.Token });
+        var baseline = budget.ReservedBytes;
+        var finish = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = LythonRuntime.CreateTupleAsync(1, _ => new(finish.Task), context, null).AsTask();
+        try
+        {
+            Assert.False(pending.IsCompleted);
+            cancellation.Cancel();
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(baseline + PyTuple.EstimateApproximateBytes(1), budget.ReservedBytes);
+            finish.SetResult(PyNone.Instance);
+            var failure = await Assert.ThrowsAsync<LythonRuntimeException>(async () => await pending);
+            Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+            Assert.Equal(baseline, budget.ReservedBytes);
+            Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        }
+        finally
+        {
+            finish.TrySetResult(PyNone.Instance);
+            try { await pending; }
+            catch (LythonRuntimeException) { }
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]

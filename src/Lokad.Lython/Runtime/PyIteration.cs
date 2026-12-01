@@ -55,15 +55,7 @@ internal static partial class PyIteration
             var generator = (items as Cursor)?.GetBulkGenerator(context);
             foreach (var item in items)
             {
-                if (result.Count == result.Capacity)
-                {
-                    var oldCapacity = result.Capacity;
-                    var capacity = oldCapacity == 0 ? 4 : checked(oldCapacity * 2);
-                    reservation.Grow(16L * capacity, span);
-                    result.Capacity = capacity;
-                    reservation.Shrink(16L * oldCapacity);
-                }
-                result.Add(item);
+                AppendDrainItem(result, item, reservation, span, context);
 
                 var exhausted = generator is not null && generator.AppendBatch(result, maximumItems);
                 context.CheckExecution(span);
@@ -91,15 +83,7 @@ internal static partial class PyIteration
             var generator = (items as Cursor)?.GetBulkGenerator(context);
             await foreach (var item in items.ConfigureAwait(false))
             {
-                if (result.Count == result.Capacity)
-                {
-                    var oldCapacity = result.Capacity;
-                    var capacity = oldCapacity == 0 ? 4 : checked(oldCapacity * 2);
-                    reservation.Grow(16L * capacity, span);
-                    result.Capacity = capacity;
-                    reservation.Shrink(16L * oldCapacity);
-                }
-                result.Add(item);
+                AppendDrainItem(result, item, reservation, span, context);
 
                 var exhausted = generator is not null && await generator.AppendBatchAsync(result, maximumItems).ConfigureAwait(false);
                 context.CheckExecution(span);
@@ -112,6 +96,21 @@ internal static partial class PyIteration
             reservation.Dispose();
             throw;
         }
+    }
+
+    private static void AppendDrainItem(List<object> result, object item,
+        MemoryGovernor.TemporaryMemoryReservation reservation, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+    {
+        var previousCapacity = result.Capacity;
+        if (result.Count == previousCapacity)
+        {
+            var capacity = previousCapacity == 0 ? 4 : checked(previousCapacity * 2);
+            reservation.Grow(16L * capacity, span);
+            context.CheckExecution(span);
+            result.Capacity = capacity;
+            reservation.Shrink(16L * previousCapacity);
+        }
+        result.Add(item);
     }
 
     // Capacity is a hint, never a snapshot or iteration bound. Admission may

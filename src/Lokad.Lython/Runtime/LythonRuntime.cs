@@ -132,7 +132,8 @@ internal sealed partial class LythonRuntime
             items[i] = itemFactory(i);
         }
 
-        return PyTuple.FromReservedOwnedArray(items, context.MemoryGovernor, span, storage);
+        context.CheckExecution(span);
+        return PyTuple.FromReservedOwnedArray(items, context.MemoryGovernor, span, storage, context: context);
     }
 
     internal static async ValueTask<PyTuple> CreateTupleAsync(int count, Func<int, ValueTask<object>> itemFactory, ExecutionContext context, LythonSourceSpan? span)
@@ -143,13 +144,16 @@ internal sealed partial class LythonRuntime
         }
 
         using var storage = context.MemoryGovernor.ReserveTemporary(PyTuple.EstimateApproximateBytes(count), span);
+        context.CheckExecution(span);
         var items = new object[count];
         for (var i = 0; i < count; i++)
         {
+            if ((i & 1023) == 0) context.CheckExecution(span);
             items[i] = await itemFactory(i).ConfigureAwait(false);
         }
 
-        return PyTuple.FromReservedOwnedArray(items, context.MemoryGovernor, span, storage);
+        context.CheckExecution(span);
+        return PyTuple.FromReservedOwnedArray(items, context.MemoryGovernor, span, storage, context: context);
     }
 
     internal static PyBytes CreateBytes(byte[] bytes, ExecutionContext context, LythonSourceSpan? span)
@@ -173,18 +177,8 @@ internal sealed partial class LythonRuntime
             : PyString.FromString(text, context.MemoryGovernor, span);
     }
 
-    // MG25: synchronous execution hops to a dedicated thread with a large
-    // stack. Python-level nesting burns kilobytes of CLR stack per level
-    // while the depth caps allow hundreds of levels, and even a catchable
-    // trip needs room to throw and unwind hundreds of live frames; on small
-    // host stacks neither the caps nor the probe backstop can fit. The
-    // dedicated reserve makes the caps (and their deterministic errors)
-    // reachable on every host, keeps funded depths working, and keeps
-    // behavior identical across 1MB/8MB host stacks. 16MB covers the worst
-    // measured level cost (order 12KB, Debug-fat) through both caps several
-    // times over with unwind room to spare. The async entry below hops the
-    // same way for its synchronous prefix. Unexpected failures marshal
-    // back with their original stack preserved.
+    // Reusable startup workers provide stack room for managed nesting limits
+    // and exception unwinding independently of the caller's stack size.
     private const int SyncExecutionStackBytes = 16 * 1024 * 1024;
     private static readonly ExecutionThreads ExecutionWorkers = new(
         SyncExecutionStackBytes, Math.Clamp(Environment.ProcessorCount, 1, 8), TimeSpan.FromSeconds(30));

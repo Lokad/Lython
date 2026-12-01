@@ -17,6 +17,33 @@ public sealed class GzipFileAccountingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task FilenameHeaderTransfersOneAdmissionToTheRetainingWriter(bool asynchronous)
+    {
+        var basename = new string('x', 500) + 'é';
+        var sink = new RetainingWriteSink(PyString.FromString("dir/" + basename + ".gz"));
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var context = Context(budget: hook);
+        var charge = PyBytes.EstimateApproximateBytes(basename.Length + 1);
+        var requests = 0;
+        hook.RefuseGrowth = bytes => bytes == charge && ++requests > 1;
+
+        var writer = await Construct(context, sink, "wb", asynchronous);
+        await Call(writer, "close", context, asynchronous);
+
+        var filename = Assert.Single(sink.Chunks, chunk => chunk.Length == basename.Length + 1);
+        Assert.Equal(1, requests);
+        Assert.Same(context.MemoryGovernor, filename.OwnerMemoryGovernor);
+        Assert.Equal(charge, filename.CommittedStorageBytes);
+        Assert.Equal((byte)'é', filename.Bytes[^2]);
+        Assert.Equal((byte)0, filename.Bytes[^1]);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ClosingReaderReleasesNativeAndWindowButKeepsSuppliedStreamOpen(bool asynchronous)
     {
         var context = Context();
@@ -256,6 +283,29 @@ public sealed class GzipFileAccountingTests
                 await Task.Yield();
                 return Invoke(arguments, span, context);
             }
+        }
+    }
+
+    private sealed class RetainingWriteSink(PyString filename) : IPyDynamicAttributes, LythonRuntime.ICallable
+    {
+        internal List<PyBytes> Chunks { get; } = [];
+
+        public bool TryGetMember(string name, out object value)
+        {
+            value = name == "name" ? filename : name == "write" ? this : null!;
+            return value is not null;
+        }
+
+        public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+        {
+            Chunks.Add(Assert.IsType<PyBytes>(arguments[0].Value));
+            return PyNone.Instance;
+        }
+
+        public async ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+        {
+            await Task.Yield();
+            return Invoke(arguments, span, context);
         }
     }
 

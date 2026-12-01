@@ -23,16 +23,22 @@ internal sealed partial class LythonRuntime
             await WriteBytesAsync([8], span, asynchronous).ConfigureAwait(false);
             // Header names follow Lython's POSIX path convention, independently
             // of the normalized path used for contained host acquisition.
-            using var nameStaging = _services.MemoryGovernor.ReserveTemporary(256L + 8L * _name.ByteLength, span);
-            var name = _name.AsString();
-            name = name[(name.LastIndexOf('/') + 1)..];
-            byte[] filename;
-            if (name.Any(character => character > 255)) filename = [];
-            else
+            var start = FindBytes(_name.Utf8Span, "/"u8, CurrentContext, span, reverse: true) + 1;
+            using var nameStaging = _services.MemoryGovernor.ReserveTemporary(256L + 8L * (_name.ByteLength - start), span);
+            _services.CheckExecution(span);
+            var filename = Encoding.UTF8.GetString(_name.Utf8Span[start..]).AsMemory();
+            for (var offset = 0; offset < filename.Length;)
             {
-                if (name.EndsWith(".gz", StringComparison.Ordinal)) name = name[..^3];
-                filename = Encoding.Latin1.GetBytes(name);
+                _services.CheckExecution(span);
+                var count = Math.Min(4096, filename.Length - offset);
+                if (filename.Span.Slice(offset, count).IndexOfAnyExceptInRange('\0', '\u00ff') >= 0)
+                {
+                    filename = default;
+                    break;
+                }
+                offset += count;
             }
+            if (filename.Span.EndsWith(".gz", StringComparison.Ordinal)) filename = filename[..^3];
             await WriteBytesAsync([(byte)(filename.Length == 0 ? 0 : 8)], span, asynchronous).ConfigureAwait(false);
             var seconds = mtime is PyNone ? new BigInteger(_services.ReadHostUtcNow().ToUnixTimeSeconds())
                 : await GzipTimeAsync(mtime, context: CurrentContext, span, asynchronous).ConfigureAwait(false);
@@ -49,24 +55,33 @@ internal sealed partial class LythonRuntime
             await WriteBytesAsync([255], span, asynchronous).ConfigureAwait(false);
             if (filename.Length > 0)
             {
-                using var staging = _services.MemoryGovernor.ReserveTemporary(33L + filename.Length, span);
-                var terminated = new byte[filename.Length + 1];
-                filename.CopyTo(terminated, 0);
-                await WriteBytesAsync(terminated, span, asynchronous).ConfigureAwait(false);
+                var length = checked(filename.Length + 1);
+                var governor = _services.MemoryGovernor;
+                using var staging = governor.ReserveTemporary(PyBytes.EstimateApproximateBytes(length), span);
+                _services.CheckExecution(span);
+                var terminated = new byte[length];
+                for (var offset = 0; offset < filename.Length;)
+                {
+                    _services.CheckExecution(span);
+                    var count = Math.Min(4096, filename.Length - offset);
+                    Encoding.Latin1.GetBytes(filename.Span.Slice(offset, count), terminated.AsSpan(offset, count));
+                    offset += count;
+                }
+                _services.CheckExecution(span);
+                await WritePayloadAsync(new PyBytes(terminated, governor, span, staging), span, asynchronous).ConfigureAwait(false);
             }
         }
 
-        private async ValueTask WriteBytesAsync(byte[] bytes, LythonSourceSpan span, bool asynchronous)
+        private ValueTask WriteBytesAsync(byte[] bytes, LythonSourceSpan span, bool asynchronous)
+            => WritePayloadAsync(CreateBytes(bytes, CurrentContext, span), span, asynchronous);
+
+        private async ValueTask WritePayloadAsync(PyBytes value, LythonSourceSpan span, bool asynchronous)
         {
-            var value = CreateBytes(bytes, CurrentContext, span);
             await PyBinaryStream.CallAsync(_stream, "write", [CallArgumentValue.Positional(value)], span, CurrentContext, asynchronous).ConfigureAwait(false);
         }
 
-        private async ValueTask PublishNativeOutputAsync(LythonSourceSpan span, bool asynchronous)
-        {
-            var value = _output.ToPyBytesAndRelease();
-            await PyBinaryStream.CallAsync(_stream, "write", [CallArgumentValue.Positional(value)], span, CurrentContext, asynchronous).ConfigureAwait(false);
-        }
+        private ValueTask PublishNativeOutputAsync(LythonSourceSpan span, bool asynchronous)
+            => WritePayloadAsync(_output.ToPyBytesAndRelease(), span, asynchronous);
 
         private async ValueTask CompressAsync(ReadOnlyMemory<byte> data, LythonSourceSpan span, bool asynchronous)
         {
