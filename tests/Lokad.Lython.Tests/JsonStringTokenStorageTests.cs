@@ -12,6 +12,8 @@ public sealed class JsonStringTokenStorageTests
     private delegate (PyString, int) ScanString(PyString input, bool strict, int position,
         LythonRuntime.ExecutionContext context, LythonSourceSpan span, out bool escaped,
         PyDict.RecordKeys? expected, int expectedPosition);
+    private delegate LythonRuntimeException DescribeError(PyString input, string message, int position,
+        LythonSourceSpan span, LythonRuntime.ExecutionContext context);
 
     [Fact]
     public void ErrorCoordinateScanObservesCancellationWithoutAdmittingPayloadStorage()
@@ -26,11 +28,11 @@ public sealed class JsonStringTokenStorageTests
             var before = budget.ReservedBytes;
             var span = new LythonSourceSpan(0, 0, 0, 0);
             var method = typeof(LythonRuntime).GetNestedType("JsonModule", BindingFlags.NonPublic)!
-                .GetMethod("ComputeJsonErrorLocation", BindingFlags.NonPublic | BindingFlags.Static)!;
+                .GetMethod("NewJsonDecodeFailure", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var describe = method.CreateDelegate<DescribeError>();
             cancellation.Cancel();
-            var wrapped = Assert.Throws<TargetInvocationException>(() =>
-                method.Invoke(null, [source, source.ByteLength, context, span]));
-            var error = Assert.IsType<LythonRuntimeException>(wrapped.InnerException);
+            var error = Assert.Throws<LythonRuntimeException>(() =>
+                describe(source, "Expecting value", source.ByteLength, span, context));
             Assert.Equal(LythonFailureReason.Cancelled, error.Attribution?.Reason);
             Assert.Same(span, error.Span);
             Assert.Null(context.MemoryGovernor.AdmissionFailure);

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Lokad.Lython.Runtime;
 using Lokad.Lython.Runtime.Text;
 using Lokad.Lython.Tests.Harness;
@@ -69,7 +70,7 @@ public sealed class Utf16CodecAccountingTests
             try
             {
                 _ = file.Write(PyString.FromString("safe"));
-                var position = file.Tell();
+                var staged = StagedOutput(file).WrittenSpan.ToArray();
                 var before = context.MemoryGovernor.CurrentCommittedBytes;
                 Assert.True(budget.TryReserve(limit - budget.ReservedBytes - 256, out var padding));
                 using (padding)
@@ -79,7 +80,8 @@ public sealed class Utf16CodecAccountingTests
                     Assert.Same(context.MemoryGovernor.AdmissionFailure, error);
                     Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
                     Assert.Equal(before, context.MemoryGovernor.CurrentCommittedBytes);
-                    Assert.Equal(position, file.Tell());
+                    Assert.Equal(staged, StagedOutput(file).WrittenSpan.ToArray());
+                    Assert.Same(error, Assert.Throws<LythonRuntimeException>(() => file.Tell()));
                     Assert.Empty(host.ReadBytes("/output"));
                 }
             }
@@ -105,12 +107,14 @@ public sealed class Utf16CodecAccountingTests
             try
             {
                 file.Write(PyString.FromString("safe"));
-                var position = file.Tell();
+                var staged = StagedOutput(file).WrittenSpan.ToArray();
                 var input = PyString.FromString(new string('a', 5000), context.MemoryGovernor, null);
                 hook.AfterGrowth = _ => { hook.AfterGrowth = null; cancellation.Cancel(); };
                 var error = Assert.Throws<LythonRuntimeException>(() => file.Write(input));
                 Assert.Equal(LythonFailureReason.Cancelled, error.Attribution?.Reason);
-                Assert.Equal(position, file.Tell());
+                Assert.Equal(staged, StagedOutput(file).WrittenSpan.ToArray());
+                Assert.Equal(LythonFailureReason.Cancelled,
+                    Assert.Throws<LythonRuntimeException>(() => file.Tell()).Attribution?.Reason);
                 Assert.Empty(host.ReadBytes("/output"));
                 Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
                 Assert.Equal(5000, input.ByteLength);
@@ -139,7 +143,10 @@ public sealed class Utf16CodecAccountingTests
                 for (var index = 0; index < 64; index++)
                 {
                     Assert.Equal(new System.Numerics.BigInteger(2000), file.Write(input));
-                    Assert.Equal(new System.Numerics.BigInteger((index + 1L) * (utf16 ? 6000 : 5000) + (utf16 ? 2 : 0)), file.Tell());
+                    var published = host.Stat("/output").Size;
+                    var pending = StagedOutput(file).Length + (utf16 && published.IsZero ? 2 : 0);
+                    Assert.Equal(new System.Numerics.BigInteger((index + 1L) * (utf16 ? 6000 : 5000) + (utf16 ? 2 : 0)),
+                        published + pending);
                     Assert.InRange(root.ReservedBytes - baseline, 0, 128 * 1024);
                 }
                 Assert.InRange(context.MemoryGovernor.PeakAccountedBytes, 1, root.LimitBytes!.Value);
@@ -152,6 +159,16 @@ public sealed class Utf16CodecAccountingTests
             finally { file.Exit(); }
         }
         Assert.Equal(0, root.ReservedBytes);
+    }
+
+    // Guest tell() publishes pending output and is subject to admission and
+    // cancellation. Inspect governed staging directly in the white-box tests.
+    private static GovernedByteBuilder StagedOutput(LythonRuntime.ExecutionContext.TextFileHandle file)
+    {
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var state = typeof(LythonRuntime.ExecutionContext.TextFileHandle).GetField("_state", privateInstance)?.GetValue(file);
+        Assert.NotNull(state);
+        return Assert.IsType<GovernedByteBuilder>(state.GetType().GetField("_buffer", privateInstance)?.GetValue(state));
     }
 
     [Theory]

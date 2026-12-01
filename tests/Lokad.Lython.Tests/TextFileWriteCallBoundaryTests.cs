@@ -61,9 +61,10 @@ public sealed class TextFileWriteCallBoundaryTests
         var budget = new LythonMemoryBudget(limit);
         using (var owner = budget.CreateScope())
         {
-            var (context, handle, argument, _) = Prepare(owner);
+            var (context, handle, argument, host) = Prepare(owner);
             var input = PyString.FromString(new string('x', 512), context.MemoryGovernor, null);
             argument.Value = input;
+            var before = context.MemoryGovernor.CurrentCommittedBytes;
             Assert.True(budget.TryReserve(limit - budget.ReservedBytes - 256, out var padding));
             try
             {
@@ -74,7 +75,9 @@ public sealed class TextFileWriteCallBoundaryTests
                     Assert.Same(context.MemoryGovernor.AdmissionFailure, error);
                     Assert.True(context.MemoryGovernor.LastDeniedReservationBytes >= 512);
                     Assert.Equal(1, argument.Calls);
-                    Assert.Equal(BigInteger.Zero, handle.Tell());
+                    Assert.Equal(before, context.MemoryGovernor.CurrentCommittedBytes);
+                    Assert.Empty(host.ReadBytes("/out"));
+                    Assert.Same(error, Assert.Throws<LythonRuntimeException>(() => handle.Tell()));
                     Assert.Equal(new string('x', 512), input.AsString());
                     AssertUnwound(context);
                 }
