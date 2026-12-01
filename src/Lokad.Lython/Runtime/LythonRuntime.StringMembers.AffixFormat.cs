@@ -182,7 +182,10 @@ internal sealed partial class LythonRuntime
                 // explicitly), so it rides a raw callable like dict.update.
                 if (name == "translate")
                 {
-                    value = new RawBoundCallable((arguments, span, context) => TranslateString(text, arguments, span, context)) { BoundName = "str.translate", BoundReceiver = text };
+                    value = new RawBoundCallable(
+                        (arguments, span, context) => TranslateStringAsync(text, arguments, span, context, false).GetAwaiter().GetResult(),
+                        (arguments, span, context) => TranslateStringAsync(text, arguments, span, context, true))
+                    { BoundName = "str.translate", BoundReceiver = text };
                     return true;
                 }
 
@@ -191,7 +194,8 @@ internal sealed partial class LythonRuntime
             }
         }
 
-        private static object TranslateString(PyString text, CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+        private static async ValueTask<object> TranslateStringAsync(PyString text, CallArgumentValue[] arguments,
+            LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
             foreach (var argument in arguments)
             {
@@ -207,15 +211,16 @@ internal sealed partial class LythonRuntime
             }
 
             var table = arguments[0].Value;
-            var source = text.Utf8Span;
             var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
             try
             {
-                for (var offset = 0; offset < source.Length;)
+                for (var offset = 0; offset < text.ByteLength;)
                 {
                     context.CheckExecution(span);
-                    Rune.DecodeFromUtf8(source[offset..], out var rune, out var consumed);
-                    if (!TryLookupTranslation(table, rune.Value, context, span, out var mapped)) builder.Append(source.Slice(offset, consumed));
+                    Rune.DecodeFromUtf8(text.Utf8Span[offset..], out var rune, out var consumed);
+                    if (!TryLookupNativeTranslation(table, rune.Value, out var mapped))
+                        mapped = await LookupTranslationSubscriptAsync(table, rune.Value, context, span, asynchronous).ConfigureAwait(false);
+                    if (mapped is null) builder.Append(text.Utf8Span.Slice(offset, consumed));
                     else
                     {
                         context.CheckExecution(span);
@@ -237,89 +242,37 @@ internal sealed partial class LythonRuntime
             finally { builder.Release(); }
         }
 
-        // Misses keep the character like CPython (only LookupError shapes
-        // are swallowed); anything unindexable fails explicitly.
-        private static bool TryLookupTranslation(object? table, int ordinal, ExecutionContext context, LythonSourceSpan span, [MaybeNullWhen(false)] out object value)
+        private static bool TryLookupNativeTranslation(object table, int ordinal, out object? mapped)
         {
-            if (table is PyDict dict)
+            // These direct lookups cannot invoke guest code. Misses are
+            // ordinary for scalar ordinals indexed into small tables.
+            if (table is PyDict dict && !dict.HasProtocolKeys)
             {
-                return dict.TryGetValue(new BigInteger(ordinal), out value);
-            }
-
-            if (table is PyDefaultDict defaultdict)
-            {
-                try
-                {
-                    value = defaultdict.GetOrCreate(new BigInteger(ordinal), context, span);
-                    return true;
-                }
-                catch (LythonRuntimeException ex) when (ex.ExceptionType is "KeyError" or "IndexError" or "LookupError")
-                {
-                    value = PyNone.Instance;
-                    return false;
-                }
-            }
-
-            // User mappings run the __getitem__ protocol like CPython:
-            // LookupError misses keep the character, other failures (and
-            // non-callable slots) propagate with their texts.
-            if (table is PyInstance userMapping)
-            {
-                if (!userMapping.TryGetAttribute("__getitem__", context, span, out var member) || member is null)
-                {
-                    throw new LythonRuntimeException("TypeError", "'" + userMapping.Type.Name + "' object is not subscriptable", span);
-                }
-
-                if (member is not ICallable getter)
-                {
-                    throw new LythonRuntimeException("TypeError", "'" + UnboundTypeMethod.PythonTypeName(member, context) + "' object is not callable", span);
-                }
-
-                try
-                {
-                    value = getter.Invoke([CallArgumentValue.Positional(new BigInteger(ordinal))], span, context);
-                    return true;
-                }
-                catch (LythonRuntimeException ex) when (ex.ExceptionType is "KeyError" or "IndexError" or "LookupError")
-                {
-                    value = PyNone.Instance;
-                    return false;
-                }
-            }
-
-            if (TryLookupSequenceItem(table, ordinal, out value))
-            {
+                mapped = dict.TryGetValue(new BigInteger(ordinal), out var value) ? value : null;
                 return true;
             }
-
-            if (table is PyString or PyList or PyTuple or PyBytes)
+            if (table is IPyIndexableValue sequence && table is not IPySubscriptableValue)
             {
-                value = PyNone.Instance;
-                return false;
+                mapped = ordinal < sequence.Length ? sequence.GetIndex(ordinal) : null;
+                return true;
             }
-
-            throw new LythonRuntimeException("TypeError", "'" + UnboundTypeMethod.PythonTypeName(table, context) + "' object is not subscriptable", span);
+            mapped = null;
+            return false;
         }
 
-        private static bool TryLookupSequenceItem(object? table, int ordinal, [MaybeNullWhen(false)] out object value)
+        private static async ValueTask<object?> LookupTranslationSubscriptAsync(object table, int ordinal,
+            ExecutionContext context, LythonSourceSpan span, bool asynchronous)
         {
-            switch (table)
+            try
             {
-                case PyString text when ordinal >= 0 && ordinal < text.Length:
-                    value = text.Index(ordinal);
-                    return true;
-                case PyList list when ordinal >= 0 && ordinal < list.Count:
-                    value = list[ordinal];
-                    return true;
-                case PyTuple tuple when ordinal >= 0 && ordinal < tuple.Count:
-                    value = tuple[ordinal];
-                    return true;
-                case PyBytes bytes when ordinal >= 0 && ordinal < bytes.Length:
-                    value = new BigInteger(bytes.Bytes[ordinal]);
-                    return true;
-                default:
-                    value = PyNone.Instance;
-                    return false;
+                var key = new BigInteger(ordinal);
+                return asynchronous ? await ReadLoweredSubscriptAsync(table, key, span, context).ConfigureAwait(false)
+                    : ReadSubscriptValue(table, key, span, context);
+            }
+            catch (LythonRuntimeException error) when (MatchesExceptionType(BuiltinException("LookupError"), error.Identity))
+            {
+                context.CheckExecution(span);
+                return null;
             }
         }
 

@@ -120,7 +120,7 @@ internal static class PyIndexing
             IPySubscriptableValue value => value.GetSubscript(index, span),
             IPyIndexableValue value => value.GetIndex(NormalizeIndex(index, value.Length, span, TargetKind(value))),
             _ when PyStringOps.TryAsString(target, out var text) => text.Index(NormalizeIndex(index, text.Length, span, IndexTargetName.Text)),
-            _ => throw RuntimeErrors.NotSubscriptable(span)
+            _ => throw RuntimeErrors.Type($"'{RuntimeErrors.OperandTypeName(target)}' object is not subscriptable", span)
         };
     }
 

@@ -54,9 +54,10 @@ internal sealed partial class Parser
         return new BigInteger(bytes[..written], isUnsigned: true);
     }
 
-    private static double ParseFloatingLiteral(string spelling, bool imaginary)
+    private static double ParseFloatingLiteral(ReadOnlySpan<char> digits, string? spelling = null)
     {
-        var text = spelling.Replace("_", "", StringComparison.Ordinal).AsSpan();
-        return double.Parse(imaginary ? text[..^1] : text, NumberStyles.Float, CultureInfo.InvariantCulture);
+        if (spelling is not null || digits.Contains('_'))
+            digits = (spelling ?? digits.ToString()).Replace("_", "", StringComparison.Ordinal).AsSpan();
+        return double.Parse(digits, NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 }

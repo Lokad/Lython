@@ -30,15 +30,15 @@ internal sealed partial class Parser
         if (CurrentToken == Token.Imaginary)
         {
             var imaginaryToken = ReadToken();
-            var spelling = _tokens.GetString(imaginaryToken);
-            return new ImaginaryLiteralExpressionSyntax(ParseFloatingLiteral(spelling, imaginary: true), SpanOf(imaginaryToken));
+            var digits = _tokens.GetSpan(imaginaryToken)[..^1];
+            return new ImaginaryLiteralExpressionSyntax(ParseFloatingLiteral(digits), SpanOf(imaginaryToken));
         }
 
         if (CurrentToken == Token.Float)
         {
             var tokenIndex = ReadToken();
             var spelling = _tokens.GetString(tokenIndex);
-            return new FloatLiteralExpressionSyntax(ParseFloatingLiteral(spelling, imaginary: false), spelling, SpanOf(tokenIndex));
+            return new FloatLiteralExpressionSyntax(ParseFloatingLiteral(spelling.AsSpan(), spelling), spelling, SpanOf(tokenIndex));
         }
 
         if (CurrentToken == Token.True)

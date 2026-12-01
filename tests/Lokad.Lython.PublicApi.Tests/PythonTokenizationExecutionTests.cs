@@ -12,7 +12,7 @@ public sealed class PythonTokenizationExecutionTests
         yield return ["escaped-triple", "print(repr('''escaped\\'''tail'''))\n", "\"escaped'''tail\"\n"];
         yield return ["nested-formatted-quotes", "print(f\"{ {'x': 'y'}['x'] }\")\n", "y\n"];
         yield return ["logical-comments", "if True:\n    values = (\n  1, # note\n  2)\n    print(values)\n", "(1, 2)\n"];
-        yield return ["numeric-categories", "print(0x_10, 0o_17, 0b_11, 00_0, 01.5, 01j, .25e+2, 1.e-2j)\n", "16 15 3 0 1.5 1j 25.0 0.01j\n"];
+        yield return ["numeric-categories", "print(0x_10, 0o_17, 0b_11, 00_0, 01.5, 01j, .25e+2, 1.e-2j, 1_2.5_0J)\n", "16 15 3 0 1.5 1j 25.0 0.01j 12.5j\n"];
         yield return ["unicode-normalization", "\u2167=3\na\u0301=2\nprint(VIII, \u00e1)\n", "3 2\n"];
     }
 

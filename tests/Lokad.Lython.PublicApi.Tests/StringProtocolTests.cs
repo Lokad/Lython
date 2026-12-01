@@ -24,6 +24,18 @@ public sealed class StringProtocolTests
         { "repr-binding-error-fallback", "events=[]\nclass Descriptor:\n def __get__(self,instance,owner):events.append('bind');raise error_type('binding')\nclass Value:__repr__=Descriptor()\nfor error_type in [AttributeError,ValueError,MemoryError]:\n events=[]\n v=Value()\n print(repr(v).startswith('<'),str(v).startswith('<'),ascii(v).startswith('<'),f'{v!r}'.startswith('<'),f'{v!a}'.startswith('<'),events)", "True True True True True ['bind', 'bind', 'bind', 'bind', 'bind']\nTrue True True True True ['bind', 'bind', 'bind', 'bind', 'bind']\nTrue True True True True ['bind', 'bind', 'bind', 'bind', 'bind']\n" },
         { "str-binding-error-propagates", "events=[]\nclass Descriptor:\n def __get__(self,instance,owner):events.append('bind');raise AttributeError('binding')\nclass Value:__str__=Descriptor()\ntry:str(Value())\nexcept AttributeError as error:print(str(error),events)", "binding ['bind']\n" },
         { "repr-body-error-propagates", "events=[]\nclass Value:\n def __repr__(self):events.append('call');raise AttributeError('body')\ntry:repr(Value())\nexcept AttributeError as error:print(str(error),events)", "body ['call']\n" },
+        { "translate-subscript-slots", """
+            class Table:
+                def __getitem__(self, ordinal):
+                    if ordinal == ord('é'):
+                        return '😀'
+                    raise IndexError('absent')
+            table = Table()
+            table.__getitem__ = lambda ordinal: 'shadow'
+            print('éλ'.translate(table))
+            print('AB'.translate(range(67)))
+            print('Aλ'.translate(Table.__dict__))
+            """, "😀λ\nAB\nAλ\n" },
     };
 
     [Theory]
@@ -43,6 +55,57 @@ public sealed class StringProtocolTests
             }
             Assert.Equal(baseline, budget.ReservedBytes);
         }
+    }
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task TranslateAwaitsSubscriptAndReleasesStagedTextOnCancellation(bool cancel)
+    {
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using var script = new LythonEngine().Compile("""
+            class Table:
+                def __getitem__(self, ordinal):
+                    with open('first' if ordinal == ord('é') else 'second') as source:
+                        value = source.read()
+                    if ordinal == ord('λ'):
+                        raise KeyError(value)
+                    return value
+            return 'éλ'.translate(Table())
+            """, budget);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var baseline = budget.ReservedBytes;
+        var host = new DelayedLythonHost();
+        host.SeedFile("/first", "😀");
+        host.SeedFile("/second", "absent");
+        var entered = cancel ? host.PauseReadUntilCancellation("/second") : null;
+        using var cancellation = new CancellationTokenSource();
+        var pending = script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget }, cancellation.Token);
+        LythonExecutionResult? result = null;
+        try
+        {
+            if (entered is not null)
+            {
+                Assert.Same(entered, await Task.WhenAny(entered, pending).WaitAsync(TimeSpan.FromSeconds(10)));
+                Assert.False(pending.IsCompleted);
+                Assert.True(budget.ReservedBytes > baseline);
+                cancellation.Cancel();
+            }
+            result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            if (cancel)
+                Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+            else
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                Assert.Equal("😀λ", result.ReturnValue);
+            }
+        }
+        finally
+        {
+            cancellation.Cancel();
+            (result ?? await pending.WaitAsync(TimeSpan.FromSeconds(10))).Dispose();
+        }
+        Assert.Equal(2, host.ClosedFileCount);
+        Assert.Equal(baseline, budget.ReservedBytes);
     }
 
     internal static string IoSource(string slot, string conversion, bool descriptor)

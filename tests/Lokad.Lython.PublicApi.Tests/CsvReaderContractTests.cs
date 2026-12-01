@@ -99,8 +99,8 @@ public sealed class CsvReaderContractTests
         Assert.True(script.IsValid);
         var expected = new List<object?>
         {
-            "TypeError", "Object is not subscriptable.",
-            "TypeError", "Object is not subscriptable.",
+            "TypeError", "'csv.reader' object is not subscriptable",
+            "TypeError", "'csv.DictReader' object is not subscriptable",
             "TypeError", "object of type 'csv.reader' has no len()",
             "TypeError", "object of type 'csv.DictReader' has no len()",
         };

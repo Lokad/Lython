@@ -90,7 +90,7 @@ internal static partial class StaticAbstractValueResolver
             return true;
         }
 
-        if (TryResolveDecimalBinaryAbstractValue(binary.Operator, left, right, binary.Span, out value))
+        if (TryResolveDecimalBinaryAbstractValue(left, right, binary.Span, out value))
         {
             return true;
         }
@@ -240,7 +240,6 @@ internal static partial class StaticAbstractValueResolver
     }
 
     private static bool TryResolveDecimalBinaryAbstractValue(
-        BinaryOperatorSyntax op,
         AbstractValue left,
         AbstractValue right,
         LythonSourceSpan span,
@@ -249,17 +248,7 @@ internal static partial class StaticAbstractValueResolver
         // Decimal arithmetic over decimals and integers stays decimal like
         // the runtime; float mixes resolve unknown below since they fail
         // at runtime instead.
-        if (op is not (
-                BinaryOperatorSyntax.Add or
-                BinaryOperatorSyntax.Subtract or
-                BinaryOperatorSyntax.Multiply or
-                BinaryOperatorSyntax.Divide or
-                BinaryOperatorSyntax.FloorDivide or
-                BinaryOperatorSyntax.Modulo or
-                BinaryOperatorSyntax.Power) ||
-            (left.Kind != AbstractValueKind.Decimal && right.Kind != AbstractValueKind.Decimal) ||
-            StaticAbstractFacts.IsFloatLike(left) ||
-            StaticAbstractFacts.IsFloatLike(right) ||
+        if ((left.Kind != AbstractValueKind.Decimal && right.Kind != AbstractValueKind.Decimal) ||
             !IsDecimalArithmeticPeer(left) ||
             !IsDecimalArithmeticPeer(right))
         {

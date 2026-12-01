@@ -224,8 +224,8 @@ internal sealed partial class LythonRuntime
             object? step, ExecutionContext context, LythonSourceSpan span, bool asynchronous)
         {
             (start, end, step) = await CoerceSliceBoundsAsync(start, end, step, context, span, asynchronous).ConfigureAwait(false);
-            var result = (PyList)target.GetSlice(PyIndexing.SliceIndices(target.Length, start, end, step, span));
-            return result;
+            var bounds = PyIndexing.NormalizeSliceBounds(target.Length, start, end, step, span);
+            return target.Children.Slice(bounds, context, span);
         }
 
         private static PyString DecodeInput(PyBytes input, GraphConstruction graph, ExecutionContext context, LythonSourceSpan span)
@@ -403,13 +403,17 @@ internal sealed partial class LythonRuntime
             private object Select(object[] args, ExecutionContext context, LythonSourceSpan span, bool all)
             {
                 context.CheckExecution(span);
-                var path = ExpectString(args[0], "Element path", span);
+                if (!PyStringOps.TryAsString(args[0], out var path))
+                    throw RuntimeErrors.Type("Element path expects a string.", span);
                 var namespaces = args.Length > 1 && args[1] is not PyNone ? args[1] as PyDict : null;
                 if (args.Length > 1 && args[1] is not PyNone && namespaces is null)
                     throw RuntimeErrors.Type("Element namespaces must be a dict or None.", span);
-                using var scratch = context.MemoryGovernor.ReserveTemporary(128L + 64L * path.Length, span);
-                if (path.Length == 0) return all ? new PyList([], context.MemoryGovernor, span) : PyNone.Instance;
-                var steps = ParsePath(path, namespaces, context, span, scratch);
+                // UTF-8 byte length bounds the UTF-16 units and the parser's
+                // temporary representations before either is allocated.
+                using var scratch = context.MemoryGovernor.ReserveTemporary(128L + 64L * path.ByteLength, span);
+                context.CheckExecution(span);
+                if (path.ByteLength == 0) return all ? new PyList([], context.MemoryGovernor, span) : PyNone.Instance;
+                var steps = ParsePath(path.AsString(), namespaces, context, span, scratch);
                 using var cursor = new SelectionCursor(this, steps, context, span);
                 if (!all) return cursor.TryMoveNext(out var first) ? first : PyNone.Instance;
                 var result = new PyList(0, context.MemoryGovernor, span);
@@ -535,7 +539,7 @@ internal sealed partial class LythonRuntime
                     (local.Contains('*', StringComparison.Ordinal) && local != "*") ||
                     (step.StartsWith('{') && (step.StartsWith("{*}", StringComparison.Ordinal) || local == "*")))
                     throw new LythonRuntimeException("NotImplementedError", "Element XPath operators and namespace wildcards are not supported.", span);
-                if (step is not "." and not "*" && !step.StartsWith('{'))
+                if (step != "*" && !step.StartsWith('{'))
                 {
                     var colon = step.IndexOf(':');
                     if (colon >= 0)
@@ -547,16 +551,12 @@ internal sealed partial class LythonRuntime
                             var prefix = PyString.FromString(step[..colon]);
                             if (namespaces is null || !namespaces.TryGetValue(prefix, out var uri))
                                 throw new LythonRuntimeException("SyntaxError", "prefix not found in prefix map", span);
-                            var name = ExpectString(uri, "namespace URI", span);
-                            scratch.Grow(128 + 8L * name.Length, span);
-                            step = ClarkName(name, step[(colon + 1)..]);
+                            step = ExpandSelectorNamespace(uri, step[(colon + 1)..], context, span, scratch);
                         }
                     }
                     else if (namespaces is not null && namespaces.TryGetValue(PyString.Empty, out var defaultUri))
                     {
-                        var name = ExpectString(defaultUri, "namespace URI", span);
-                        scratch.Grow(128 + 8L * name.Length, span);
-                        step = ClarkName(name, step);
+                        step = ExpandSelectorNamespace(defaultUri, step, context, span, scratch);
                     }
                 }
                 steps.Add(new(step == "*" ? null : PyString.FromString(step), descendants));
@@ -565,6 +565,16 @@ internal sealed partial class LythonRuntime
             }
             if (inClark) throw new LythonRuntimeException("SyntaxError", "invalid Clark name", span);
             return steps;
+        }
+
+        private static string ExpandSelectorNamespace(object uri, string local, ExecutionContext context,
+            LythonSourceSpan span, MemoryGovernor.TemporaryMemoryReservation scratch)
+        {
+            if (!PyStringOps.TryAsString(uri, out var text))
+                throw RuntimeErrors.Type("namespace URI expects a string.", span);
+            scratch.Grow(128L + 8L * text.ByteLength, span);
+            context.CheckExecution(span);
+            return ClarkName(text.AsString(), local);
         }
     }
 }
