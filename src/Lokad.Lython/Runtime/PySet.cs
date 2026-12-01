@@ -90,11 +90,7 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
     {
         var context = ActiveContext;
         var span = Span;
-        var version = _version;
-        // A callback can clear either table. The admitted snapshot owns both
-        // retained key references and their existing scalar/payload headroom.
-        using var storage = OwnerMemoryGovernor?.ReserveTemporary(_store.KeySnapshotBytes, span);
-        var source = _store.StoredKeys().ToArray();
+        using var storage = ReserveKeySnapshot(OwnerMemoryGovernor, context, span, out var source, out var version);
         var remove = new bool[source.Length];
         for (var i = 0; i < source.Length; i++)
         {
@@ -112,8 +108,7 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
     public void SymmetricExceptWith(PySet other)
     {
         if (ReferenceEquals(this, other)) { Clear(); return; }
-        using var storage = OwnerMemoryGovernor?.ReserveTemporary(other._store.KeySnapshotBytes, Span);
-        var source = other._store.StoredKeys().ToArray();
+        using var storage = other.ReserveKeySnapshot(OwnerMemoryGovernor, ActiveContext, Span, out var source, out _);
         foreach (var entry in source)
         {
             PyStructuralGuard.NoteWork();
@@ -136,9 +131,7 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
             }
             return true;
         }
-        using var storage = OwnerMemoryGovernor?.ReserveTemporary(_store.KeySnapshotBytes, span);
-        var version = _version;
-        var source = _store.StoredKeys().ToArray();
+        using var storage = ReserveKeySnapshot(OwnerMemoryGovernor, context, span, out var source, out var version);
         foreach (var entry in source)
         {
             EnsureUnmodified(version);
@@ -160,9 +153,7 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
             using var ambient = PyStructuralGuard.PushAmbient(context, span);
             return IsSubsetOf(other);
         }
-        using var storage = context.MemoryGovernor.ReserveTemporary(_store.KeySnapshotBytes, span);
-        var version = _version;
-        var source = _store.StoredKeys().ToArray();
+        using var storage = ReserveKeySnapshot(context.MemoryGovernor, context, span, out var source, out var version);
         foreach (var entry in source)
         {
             EnsureUnmodified(version);
@@ -174,6 +165,29 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
         EnsureUnmodified(version);
         return true;
     }
+
+    private MemoryGovernor.TemporaryMemoryReservation? ReserveKeySnapshot(MemoryGovernor? governor,
+        Context? context, LythonSourceSpan span, out (object Key, uint Hash)[] keys, out int version)
+    {
+        version = _version;
+        var count = Count;
+        var storage = governor?.ReserveTemporary(PyDict.EstimateKeySnapshotBytes(count), span);
+        try
+        {
+            // Admission may reenter before any snapshot storage exists. Once
+            // copied, key references keep their funding through comparisons.
+            context?.CheckExecution(span);
+            EnsureUnmodified(version);
+            keys = _store.CopyStoredKeys(count, context, span);
+            return storage;
+        }
+        catch
+        {
+            storage?.Dispose();
+            throw;
+        }
+    }
+
     public bool IsProperSubsetOf(PySet other) => Count < other.Count && IsSubsetOf(other);
     public bool IsSupersetOf(PySet other) => other.IsSubsetOf(this);
     public bool IsProperSupersetOf(PySet other) => Count > other.Count && IsSupersetOf(other);

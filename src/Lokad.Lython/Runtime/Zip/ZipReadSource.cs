@@ -1,5 +1,3 @@
-using Lokad.Lython.Runtime.Text;
-
 namespace Lokad.Lython.Runtime.Zip;
 
 // One opened identity or already-owned archive buffer. Regions borrow buffered
@@ -20,28 +18,37 @@ internal sealed class ZipReadSource
         context.CheckExecution(span);
         if (count < 0 || offset > Length || (ulong)count > Length - offset)
             throw new InvalidDataException("Invalid ZIP archive: requested record extends beyond the end of data.");
+        if (count == 0) return default;
         if (_file is null) return new(_bytes.Slice(checked((int)offset), count), null);
 
-        var builder = new GovernedByteBuilder(context.MemoryGovernor, span, count, context.State.CancellationToken);
+        var storage = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(count), span);
         try
         {
-            while (builder.Length < count)
+            // The validated extent fixes the size. Its reservation stays with
+            // the same array from the first host borrow through the last reader.
+            context.CheckExecution(span);
+            var destination = new byte[count];
+            var filled = 0;
+            while (filled < count)
             {
-                var length = Math.Min(16384, count - builder.Length);
-                var read = await _file.ReadAtAsync(checked((long)offset + builder.Length),
-                    builder.GetWriteWindow(length), span, asynchronous).ConfigureAwait(false);
+                var length = Math.Min(16384, count - filled);
+                var read = await _file.ReadAtAsync(checked((long)offset + filled),
+                    destination.AsMemory(filled, length), span, asynchronous).ConfigureAwait(false);
                 if (read == 0) throw new InvalidDataException("Invalid ZIP archive: unexpected end of opened data.");
-                builder.Advance(read);
+                filled += read;
             }
-            var owner = GovernedHostBytes.FromBuilder(builder);
-            return new(owner.Memory, owner);
+            return new(destination, storage);
         }
-        finally { builder.Release(); }
+        catch
+        {
+            storage.Dispose();
+            throw;
+        }
     }
 
-    internal readonly struct Region(ReadOnlyMemory<byte> memory, GovernedHostBytes? owner) : IDisposable
+    internal readonly struct Region(ReadOnlyMemory<byte> memory, MemoryGovernor.TemporaryMemoryReservation? storage) : IDisposable
     {
         internal ReadOnlyMemory<byte> Memory => memory;
-        public void Dispose() => owner?.Dispose();
+        public void Dispose() => storage?.Dispose();
     }
 }

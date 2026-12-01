@@ -7,6 +7,29 @@ namespace Lokad.Lython.Tests;
 public sealed class PublicProjectionSubsystemTests
 {
     [Fact]
+    public void ScalarAndNoneProjectionDoNotAllocateTraversalStorage()
+    {
+        var budget = new ProjectionBudget(owner: null);
+        object input = new BigInteger(7);
+        _ = PublicProjection.NormalizeValue(input, budget);
+        _ = PublicProjection.NormalizeValue(PyNone.Instance, budget);
+
+        object? number = null;
+        object? none = input;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var index = 0; index < 64; index++)
+        {
+            number = PublicProjection.NormalizeValue(input, budget);
+            none = PublicProjection.NormalizeValue(PyNone.Instance, budget);
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Same(input, number);
+        Assert.Null(none);
+        Assert.True(allocated < 1024, $"Scalar projection allocated {allocated} bytes.");
+    }
+
+    [Fact]
     public void Run_ProjectsRuntimeValuesToClrShapesAtEmbeddingBoundary()
     {
         var engine = new LythonEngine(Utf8RegexProvider.Instance);

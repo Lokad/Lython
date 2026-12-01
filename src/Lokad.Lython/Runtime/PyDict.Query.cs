@@ -272,6 +272,20 @@ internal partial class PyDict
 
     internal object StoredKeyAt(int index) => _nativeItems![index].Key!;
 
+    internal (object Key, uint Hash)[] CopyStoredKeys(int count,
+        LythonRuntime.ExecutionContext? context, LythonSourceSpan span)
+    {
+        if (count == 0) return [];
+        var keys = new (object Key, uint Hash)[count];
+        for (var i = 0; i < count; i++)
+        {
+            if ((i & 1023) == 0) context?.CheckExecution(span);
+            var entry = _nativeItems![i];
+            keys[i] = (entry.Key!, entry.Hash);
+        }
+        return keys;
+    }
+
     internal void ClearSetStorage()
     {
         if (_nativeCount != 0) _version++;
@@ -288,7 +302,7 @@ internal partial class PyDict
     internal static PyDict CreateSetStorage(MemoryGovernor? governor, LythonSourceSpan? span)
         => new(0, governor, span, keysOnly: true);
 
-    internal long KeySnapshotBytes => checked(32L + (NativeKeyBytes + 64L) * Count);
+    internal static long EstimateKeySnapshotBytes(int count) => checked(32L + (NativeKeyBytes + 64L) * count);
 
     internal bool PopSetKey(out object key)
     {

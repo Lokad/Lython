@@ -10,14 +10,14 @@ internal static class PublicProjection
         => NormalizeValue(value, null);
 
     public static object? NormalizeValue(object? value, ProjectionBudget? budget)
-        => NormalizeValue(value, budget, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        => NormalizeValue(value, budget, null);
 
     // Containers thread one identity/depth tracker along the current path so a
     // value that references itself fails instead of exhausting the host stack,
     // and nesting past the interpreter depth fails before CLR recursion does.
-    // Shared aliases encountered sequentially (not on the active path) still
-    // project once per occurrence. Capture paths use their own allowance.
-    private static object? NormalizeValue(object? value, ProjectionBudget? budget, HashSet<object> active)
+    // Allocate the tracker only at a container. Shared aliases encountered
+    // outside the active path still project once per occurrence.
+    private static object? NormalizeValue(object? value, ProjectionBudget? budget, HashSet<object>? active)
     {
         budget?.CheckCancellation();
         return value switch
@@ -50,7 +50,7 @@ internal static class PublicProjection
             PyDateTime dateTime => ProjectDateTime(dateTime),
             PyTimezone timezone => ProjectTimezone(timezone),
             PyList list => ProjectList(list, budget, active),
-            PyTuple tuple => ProjectTuple(tuple, budget, active),
+            PyTuple tuple => ProjectSequence(tuple, budget, active),
             PyNamedTupleObject record => ProjectSequence(record, budget, active),
             PyDecimalTuple decimalTuple => ProjectSequence(decimalTuple, budget, active),
             PyIsoCalendarDate calendar => ProjectSequence(calendar, budget, active),
@@ -63,7 +63,7 @@ internal static class PublicProjection
         };
     }
 
-    private static void EnterContainer(object container, HashSet<object> active)
+    private static HashSet<object> EnterContainer(object container, HashSet<object>? active)
     {
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
@@ -71,6 +71,7 @@ internal static class PublicProjection
             { Attribution = new(LythonFailureReason.ProjectionDepthLimit) };
         }
 
+        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
         if (!active.Add(container))
         {
             throw new ProjectionException("cyclic value cannot be projected to a public CLR value.");
@@ -85,6 +86,8 @@ internal static class PublicProjection
                     active.Count + 1L)
             };
         }
+
+        return active;
     }
 
     private static void ExitContainer(object container, HashSet<object> active)
@@ -191,11 +194,11 @@ internal static class PublicProjection
         => ProjectDictionary(dict, null);
 
     public static Dictionary<object, object?> ProjectDictionary(PyDict dict, ProjectionBudget? budget)
-        => ProjectDictionary(dict, budget, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        => ProjectDictionary(dict, budget, null);
 
-    private static Dictionary<object, object?> ProjectDictionary(PyDict dict, ProjectionBudget? budget, HashSet<object> active)
+    private static Dictionary<object, object?> ProjectDictionary(PyDict dict, ProjectionBudget? budget, HashSet<object>? active)
     {
-        EnterContainer(dict, active);
+        active = EnterContainer(dict, active);
         try
         {
             budget?.Reserve(64L + (32L * dict.Count));
@@ -223,11 +226,11 @@ internal static class PublicProjection
         => ProjectList(list, null);
 
     public static List<object?> ProjectList(PyList list, ProjectionBudget? budget)
-        => ProjectList(list, budget, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        => ProjectList(list, budget, null);
 
-    private static List<object?> ProjectList(PyList list, ProjectionBudget? budget, HashSet<object> active)
+    private static List<object?> ProjectList(PyList list, ProjectionBudget? budget, HashSet<object>? active)
     {
-        EnterContainer(list, active);
+        active = EnterContainer(list, active);
         try
         {
             budget?.Reserve(64L + (16L * list.Count));
@@ -245,42 +248,15 @@ internal static class PublicProjection
         }
     }
 
-    public static object?[] ProjectTuple(PyTuple tuple)
-        => ProjectTuple(tuple, null);
-
-    public static object?[] ProjectTuple(PyTuple tuple, ProjectionBudget? budget)
-        => ProjectTuple(tuple, budget, new HashSet<object>(ReferenceEqualityComparer.Instance));
-
-    private static object?[] ProjectTuple(PyTuple tuple, ProjectionBudget? budget, HashSet<object> active)
-    {
-        EnterContainer(tuple, active);
-        try
-        {
-            budget?.Reserve(48L + (16L * tuple.Count));
-            var normalized = new object?[tuple.Count];
-            var index = 0;
-            foreach (var item in tuple)
-            {
-                normalized[index++] = NormalizeValue(item, budget, active);
-            }
-
-            return normalized;
-        }
-        finally
-        {
-            ExitContainer(tuple, active);
-        }
-    }
-
     public static HashSet<object?> ProjectSet(PySet set)
         => ProjectSet(set, null);
 
     public static HashSet<object?> ProjectSet(PySet set, ProjectionBudget? budget)
-        => ProjectSet(set, budget, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        => ProjectSet(set, budget, null);
 
-    private static HashSet<object?> ProjectSet(PySet set, ProjectionBudget? budget, HashSet<object> active)
+    private static HashSet<object?> ProjectSet(PySet set, ProjectionBudget? budget, HashSet<object>? active)
     {
-        EnterContainer(set, active);
+        active = EnterContainer(set, active);
         try
         {
             budget?.Reserve(64L + (24L * set.Count));
@@ -299,9 +275,9 @@ internal static class PublicProjection
         }
     }
 
-    private static object?[] ProjectSequence(IReadOnlyList<object> value, ProjectionBudget? budget, HashSet<object> active)
+    private static object?[] ProjectSequence(IReadOnlyList<object> value, ProjectionBudget? budget, HashSet<object>? active)
     {
-        EnterContainer(value, active);
+        active = EnterContainer(value, active);
         try
         {
             budget?.Reserve(48L + (16L * value.Count));

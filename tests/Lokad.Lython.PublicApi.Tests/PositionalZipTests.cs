@@ -496,6 +496,26 @@ public sealed class PositionalZipTests
     }
 
     [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task PositionalBufferKeepsItsAdmissionAfterTheHostBorrow(bool asynchronous)
+    {
+        var budget = new AdmissionGateBudget();
+        var host = new ZipHost(BuildArchive());
+        // The tail is already admitted at first borrow. Allow the small
+        // directory records without room for another full tail reservation.
+        host.FirstRead = () => budget.Gate(32768);
+        using var script = new LythonEngine().Compile("import zipfile\nreturn zipfile.is_zipfile('t.zip')");
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(true, result.ReturnValue);
+        }
+        Assert.Equal(1, host.Closed);
+        Assert.Equal(0, budget.Root.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData(false, false), InlineData(false, true)]
     [InlineData(true, false), InlineData(true, true)]
     public async Task InvalidPositionalCountFailsBeforePublishingArchive(bool asynchronous, bool negative)
