@@ -7,6 +7,7 @@ internal static partial class StaticContracts
     private static readonly StaticCallShapeContract MappingUpdateShape = new(
         LythonCallableSignature.Create("dict.update", ["other"], requiredCount: 0, maximumPositionalArgumentCount: 1,
             variadicParameters: LythonVariadicParameters.Keywords, positionalOnlyCount: 1));
+    private static readonly StaticCallShapeContract CounterUpdateShape = new(LythonKnownCallableSignatures.Collections.Counter);
 
     private static StaticCallableContract[] CreateCoreCallableContracts() =>
     [
@@ -107,8 +108,8 @@ internal static partial class StaticContracts
         new(AbstractValueKind.CollectionsDefaultDict, "pop", 1, 2, "LA3114", "defaultdict.pop(key[, default]) expects one key and an optional default.", StaticMutationKind.MutatesReceiver, ["key", "default"]),
         new(AbstractValueKind.CollectionsDefaultDict, "popitem", 0, 0, "LA3114", "defaultdict.popitem() expects no arguments.", StaticMutationKind.MutatesReceiver),
         new(AbstractValueKind.CollectionsCounter, "get", 1, 2, "LA3114", "Counter.get(key[, default]) expects one or two arguments.", parameterNames: ["key", "default"]),
-        new(AbstractValueKind.CollectionsCounter, "update", 0, ArgumentCountLimit.Unbounded, "LA3114", "Counter.update([iterable], **kwargs) expects supported arguments.", StaticMutationKind.MutatesReceiver, ["iterable"], allowsExtraKeywords: true),
-        new(AbstractValueKind.CollectionsCounter, "subtract", 0, ArgumentCountLimit.Unbounded, "LA3114", "Counter.subtract([iterable], **kwargs) expects supported arguments.", StaticMutationKind.MutatesReceiver, ["iterable"], allowsExtraKeywords: true),
+        new(AbstractValueKind.CollectionsCounter, "update", "LA3114", "Counter.update() expects at most one positional argument.", StaticMutationKind.MutatesReceiver, CounterUpdateShape),
+        new(AbstractValueKind.CollectionsCounter, "subtract", "LA3114", "Counter.subtract() expects at most one positional argument.", StaticMutationKind.MutatesReceiver, CounterUpdateShape),
         new(AbstractValueKind.CollectionsCounter, "total", 0, 0, "LA3114", "Counter.total() expects no arguments."),
         new(AbstractValueKind.CollectionsCounter, "most_common", 0, 1, "LA3114", "Counter.most_common([n]) expects zero or one argument.", parameterNames: ["n"]),
         new(AbstractValueKind.CollectionsCounter, "elements", 0, 0, "LA3114", "Counter.elements() expects no arguments."),

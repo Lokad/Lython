@@ -3756,15 +3756,25 @@ internal sealed partial class LythonRuntime
             }
 
             public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+                => InvokeCoreAsync(arguments, span, context, asynchronous: false).GetAwaiter().GetResult();
+
+            public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+                => InvokeCoreAsync(arguments, span, context, asynchronous: true);
+
+            private async ValueTask<object> InvokeCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
+                ExecutionContext context, bool asynchronous)
             {
                 context.CheckExecution(span);
-                SplitUpdateArguments(arguments, span, out var source, out var hasSource, out var keywordItems);
+                var arityError = _subtract
+                    ? "Counter.subtract([iterable], **kwargs) expects at most one positional argument."
+                    : "Counter.update([iterable], **kwargs) expects at most one positional argument.";
+                var source = GetSinglePositionalUpdateSource(arguments, span, arityError);
 
-                if (hasSource)
+                if (source is not null)
                 {
                     try
                     {
-                        PopulateCounter(_counter, source.RequireNotNull(), span, context, _subtract);
+                        await PopulateCounterAsync(_counter, source, span, context, _subtract, asynchronous).ConfigureAwait(false);
                     }
                     catch (PyNotIterableException)
                     {
@@ -3772,69 +3782,8 @@ internal sealed partial class LythonRuntime
                     }
                 }
 
-                PopulateCounterKeywords(_counter, keywordItems, span, context, _subtract);
+                await PopulateCounterKeywordsAsync(_counter, arguments, span, context, _subtract, asynchronous).ConfigureAwait(false);
                 return PyNone.Instance;
-            }
-
-            public async ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
-            {
-                context.CheckExecution(span);
-                SplitUpdateArguments(arguments, span, out var source, out var hasSource, out var keywordItems);
-
-                if (hasSource)
-                {
-                    try
-                    {
-                        await PopulateCounterAsync(_counter, source.RequireNotNull(), span, context, _subtract).ConfigureAwait(false);
-                    }
-                    catch (PyNotIterableException)
-                    {
-                        throw new LythonRuntimeException("TypeError", $"Counter.{Name}(iterable) expects one iterable or mapping argument.", span);
-                    }
-                }
-
-                await PopulateCounterKeywordsAsync(_counter, keywordItems, span, context, _subtract).ConfigureAwait(false);
-                return PyNone.Instance;
-            }
-
-            private void SplitUpdateArguments(CallArgumentValue[] arguments, LythonSourceSpan span, out object? source, out bool hasSource, out List<KeyValuePair<string, object>> keywordItems)
-            {
-                // Positional/keyword shaping shared by both invocation paths so the
-                // arity facts cannot drift between sync and async composition.
-                source = null;
-                hasSource = false;
-                keywordItems = new List<KeyValuePair<string, object>>();
-                var positionalCount = 0;
-
-                foreach (var argument in arguments)
-                {
-                    if (argument.IsPositional)
-                    {
-                        if (positionalCount >= 1)
-                        {
-                            throw new LythonRuntimeException("TypeError", $"Counter.{Name}([iterable], **kwargs) expects at most one positional argument.", span);
-                        }
-
-                        source = argument.Value;
-                        hasSource = true;
-                        positionalCount++;
-                        continue;
-                    }
-
-                    if (argument.KeywordName is "iterable" or "mapping")
-                    {
-                        if (hasSource)
-                        {
-                            throw new LythonRuntimeException("TypeError", $"Counter.{Name}(...) got multiple values for iterable.", span);
-                        }
-
-                        source = argument.Value;
-                        hasSource = true;
-                        continue;
-                    }
-
-                    keywordItems.Add(new(argument.KeywordName, argument.Value));
-                }
             }
 
             public PyString RenderPython(PyRenderingContext context)

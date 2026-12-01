@@ -94,7 +94,7 @@ internal static partial class StaticContracts
         internal static readonly Dictionary<string, StaticKnownCallContract> ByName = Index(
         [
             new(LythonKnownCallableSignatures.Collections.DefaultDict, "LA3151", "collections.defaultdict([default_factory][, iterable], **kwargs) expects supported arguments.", StaticReturnShape.CollectionsDefaultDict),
-            new(LythonKnownCallableSignatures.Collections.Counter, "LA3151", "collections.Counter([iterable], **kwargs) expects supported arguments.", StaticReturnShape.CollectionsCounter),
+            new(LythonKnownCallableSignatures.Collections.Counter, "LA3151", "collections.Counter() expects at most one positional argument.", StaticReturnShape.CollectionsCounter),
             new(LythonKnownCallableSignatures.Collections.Deque, "LA3151", "collections.deque([iterable][, maxlen]) expects supported arguments.", StaticReturnShape.CollectionsDeque),
             new(LythonKnownCallableSignatures.Collections.NamedTuple, "LA3151", "collections.namedtuple(typename, field_names[, rename][, defaults][, module]) expects supported arguments."),
             // OrderedDict results stay unchecked like dict() calls: modeling them as

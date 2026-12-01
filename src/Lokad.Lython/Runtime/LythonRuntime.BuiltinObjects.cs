@@ -647,7 +647,7 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span,
         ExecutionContext context)
     {
-        var source = GetDictionaryUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
+        var source = GetSinglePositionalUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
         target.AttachMemoryGovernor(context.MemoryGovernor, span);
         if (source is not null)
         {
@@ -665,7 +665,7 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span,
         ExecutionContext context)
     {
-        var source = GetDictionaryUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
+        var source = GetSinglePositionalUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
         target.AttachMemoryGovernor(context.MemoryGovernor, span);
         if (source is not null)
         {
@@ -677,7 +677,7 @@ internal sealed partial class LythonRuntime
         return PyNone.Instance;
     }
 
-    internal static object? GetDictionaryUpdateSource(CallArgumentValue[] arguments, LythonSourceSpan span, string arityError)
+    internal static object? GetSinglePositionalUpdateSource(CallArgumentValue[] arguments, LythonSourceSpan span, string arityError)
     {
         object? source = null;
         foreach (var argument in arguments)

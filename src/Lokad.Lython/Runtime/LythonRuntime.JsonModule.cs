@@ -44,19 +44,12 @@ internal sealed partial class LythonRuntime
         {
             private readonly LythonCallableSignature _signature;
             private readonly Func<BoundBuiltinArguments, IReadOnlyList<KeyValuePair<string, object>>, LythonSourceSpan, ExecutionContext, object> _implementation;
-            private readonly Func<BoundBuiltinArguments, IReadOnlyList<KeyValuePair<string, object>>, LythonSourceSpan, ExecutionContext, ValueTask<object>>? _asyncImplementation;
-
-            public JsonModuleCallable(
-                LythonCallableSignature signature,
-                Func<BoundBuiltinArguments, IReadOnlyList<KeyValuePair<string, object>>, LythonSourceSpan, ExecutionContext, object> implementation)
-                : this(signature, implementation, null)
-            {
-            }
+            private readonly Func<BoundBuiltinArguments, IReadOnlyList<KeyValuePair<string, object>>, LythonSourceSpan, ExecutionContext, ValueTask<object>> _asyncImplementation;
 
             public JsonModuleCallable(
                 LythonCallableSignature signature,
                 Func<BoundBuiltinArguments, IReadOnlyList<KeyValuePair<string, object>>, LythonSourceSpan, ExecutionContext, object> implementation,
-                Func<BoundBuiltinArguments, IReadOnlyList<KeyValuePair<string, object>>, LythonSourceSpan, ExecutionContext, ValueTask<object>>? asyncImplementation)
+                Func<BoundBuiltinArguments, IReadOnlyList<KeyValuePair<string, object>>, LythonSourceSpan, ExecutionContext, ValueTask<object>> asyncImplementation)
             {
                 _signature = signature;
                 _implementation = implementation;
@@ -140,9 +133,8 @@ internal sealed partial class LythonRuntime
 
             private ValueTask<object> InvokeBoundOptions(BoundBuiltinArguments bound,
                 IReadOnlyList<KeyValuePair<string, object>> extras, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
-                => !asynchronous || _asyncImplementation is null
-                    ? new(_implementation(bound, extras, span, context))
-                    : _asyncImplementation(bound, extras, span, context);
+                => asynchronous ? _asyncImplementation(bound, extras, span, context)
+                    : new(_implementation(bound, extras, span, context));
 
             public bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)
             {
@@ -535,7 +527,8 @@ internal sealed partial class LythonRuntime
                 return await ParseJsonTextAsync(text, options, context, span).ConfigureAwait(false);
             }
             var instance = await ConstructDecoderClassAsync(clsValue, bound, extras, span, context).ConfigureAwait(false);
-            if (!PyMemberAccess.TryResolve(instance, "decode", context, span, out var method))
+            var (found, method) = await TryResolveRuntimeMemberAsync(instance, "decode", context, span).ConfigureAwait(false);
+            if (!found)
             {
                 throw PyMemberAccess.CreateMissingMemberError(instance, "decode", span, context);
             }

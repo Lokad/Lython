@@ -49,7 +49,7 @@ internal static partial class LythonKnownCallableSignatures
     internal static class Collections
     {
         public static readonly LythonCallableSignature DefaultDict = LythonCallableSignature.Create("collections.defaultdict", ["default_factory", "iterable"], requiredCount: 0, maximumPositionalArgumentCount: 2, variadicParameters: LythonVariadicParameters.Keywords);
-        public static readonly LythonCallableSignature Counter = LythonCallableSignature.Create("collections.Counter", ["iterable"], requiredCount: 0, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.Keywords);
+        public static readonly LythonCallableSignature Counter = LythonCallableSignature.Create("collections.Counter", ["iterable"], requiredCount: 0, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.Keywords, positionalOnlyCount: 1);
         public static readonly LythonCallableSignature Deque = LythonCallableSignature.Create("collections.deque", ["iterable", "maxlen"], requiredCount: 0);
         public static readonly LythonCallableSignature NamedTuple = LythonCallableSignature.Create("collections.namedtuple", ["typename", "field_names", "rename", "defaults", "module"], requiredCount: 2, maximumPositionalArgumentCount: 2);
         public static readonly LythonCallableSignature OrderedDict = LythonCallableSignature.Create("collections.OrderedDict", ["mapping"], requiredCount: 0, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.Keywords);

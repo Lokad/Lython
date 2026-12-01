@@ -766,6 +766,52 @@ print(data, dict(fallback))
         Assert.Equal(diagnosticCode, Assert.Single(compiled.Diagnostics).Code);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CounterCallsKeepKeywordCountsSeparateFromTheSource(bool asynchronous)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+from collections import Counter
+
+counts = Counter(iterable=2, mapping=3)
+counts.update(None, iterable=3, mapping=4)
+counts.update('aab', iterable=4, mapping=1)
+counts.subtract(None, iterable=2, mapping=3)
+counts.subtract('ab', iterable=1, mapping=2)
+
+def reject_extra_source(call):
+    try:
+        call('extra', 'source', mapping=99)
+    except TypeError:
+        print('arity')
+
+reject_extra_source(Counter)
+reject_extra_source(counts.update)
+reject_extra_source(counts.subtract)
+print(dict(counts), dict(Counter(None, iterable=3, mapping=4)))
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("arity\narity\narity\n{'iterable': 6, 'mapping': 3, 'a': 1, 'b': 0} {'iterable': 3, 'mapping': 4}\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData("Counter(None, None, iterable=3)", "LA3151")]
+    [InlineData("Counter().update(None, None, iterable=3)", "LA3114")]
+    [InlineData("Counter().subtract(None, None, iterable=3)", "LA3114")]
+    public void CounterContractsDiagnoseExtraPositionalSources(string call, string diagnosticCode)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile($"from collections import Counter\n{call}\n");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(diagnosticCode, Assert.Single(compiled.Diagnostics).Code);
+    }
+
     [Fact]
     public void StaticCallableContracts_ReportKeywordShapeErrorsAtCompileTime()
     {

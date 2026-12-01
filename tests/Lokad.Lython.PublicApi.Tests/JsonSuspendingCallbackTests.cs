@@ -63,6 +63,57 @@ public sealed class JsonSuspendingCallbackTests
     }
 
     [Fact]
+    public async Task DecoderDescriptorAwaitsHostReadAndPreservesLookupErrors()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            import json
+            events = []
+            class Decoder(json.JSONDecoder):
+                def __init__(self, mode):
+                    self.mode = mode
+                @property
+                def decode(self):
+                    events.append(self.mode)
+                    with open('/value') as source:
+                        prefix = source.read()
+                    if self.mode == 'missing':
+                        raise AttributeError(prefix)
+                    if self.mode == 'noncallable':
+                        return prefix
+                    return lambda text: prefix + text
+
+            assert json.loads('7', cls=Decoder, mode='callable') == 'v7'
+            try:
+                json.loads('7', cls=Decoder, mode='missing')
+            except AttributeError as error:
+                assert str(error) == 'v'
+            else:
+                raise AssertionError('missing decoder accepted')
+            try:
+                json.loads('7', cls=Decoder, mode='noncallable')
+            except TypeError as error:
+                assert str(error) == "'str' object is not callable"
+            else:
+                raise AssertionError('noncallable decoder accepted')
+            assert events == ['callable', 'missing', 'noncallable']
+            """);
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics));
+
+        var synchronous = new MockLythonHost();
+        synchronous.SeedFile("/value", "v");
+        using (var result = compiled.Run(synchronous))
+            Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(3, synchronous.ClosedFileCount);
+
+        var asynchronous = new DelayedLythonHost();
+        asynchronous.SeedFile("/value", "v");
+        using (var result = await compiled.RunAsync(asynchronous))
+            Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(3, asynchronous.ClosedFileCount);
+        Assert.True(asynchronous.CompletedAsynchronously > 0);
+    }
+
+    [Fact]
     public async Task FileBoundariesAwaitHooksAndPublication()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(Definitions + """

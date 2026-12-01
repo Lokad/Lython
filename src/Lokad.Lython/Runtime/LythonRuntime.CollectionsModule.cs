@@ -351,70 +351,24 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    private static (object Source, bool HasSource, List<KeyValuePair<string, object>> Keywords)
-        BindCounter(CallArgumentValue[] arguments, LythonSourceSpan span)
-    {
-        object source = PyNone.Instance;
-        var hasSource = false;
-        var keywordItems = new List<KeyValuePair<string, object>>();
-        var positionalCount = 0;
-
-        foreach (var argument in arguments)
-        {
-            if (argument.IsPositional)
-            {
-                if (positionalCount >= 1)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.Counter([iterable], **kwargs) expects at most one positional argument.", span);
-                }
-
-                source = argument.Value;
-                hasSource = true;
-                positionalCount++;
-                continue;
-            }
-
-            if (argument.KeywordName is "iterable" or "mapping")
-            {
-                if (hasSource)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.Counter(...) got multiple values for iterable.", span);
-                }
-
-                source = argument.Value;
-                hasSource = true;
-                continue;
-            }
-
-            keywordItems.Add(new(argument.KeywordName, argument.Value));
-        }
-
-        return (source, hasSource, keywordItems);
-    }
-
     private static object Counter(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => CreateCounterAsync(arguments, span, context, asynchronous: false).GetAwaiter().GetResult();
+
+    private static ValueTask<object> CounterAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => CreateCounterAsync(arguments, span, context, asynchronous: true);
+
+    private static async ValueTask<object> CreateCounterAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
+        ExecutionContext context, bool asynchronous)
     {
-        var (source, hasSource, keywords) = BindCounter(arguments, span);
+        var source = GetSinglePositionalUpdateSource(arguments, span,
+            "collections.Counter([iterable], **kwargs) expects at most one positional argument.");
         var result = new PyCounter(context.MemoryGovernor, span);
-        if (hasSource)
+        if (source is not null)
         {
-            PopulateCounter(result, source, span, context, subtract: false);
+            await PopulateCounterAsync(result, source, span, context, subtract: false, asynchronous).ConfigureAwait(false);
         }
 
-        PopulateCounterKeywords(result, keywords, span, context, subtract: false);
-        return result;
-    }
-
-    private static async ValueTask<object> CounterAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        var (source, hasSource, keywords) = BindCounter(arguments, span);
-        var result = new PyCounter(context.MemoryGovernor, span);
-        if (hasSource)
-        {
-            await PopulateCounterAsync(result, source, span, context, subtract: false).ConfigureAwait(false);
-        }
-
-        await PopulateCounterKeywordsAsync(result, keywords, span, context, subtract: false).ConfigureAwait(false);
+        await PopulateCounterKeywordsAsync(result, arguments, span, context, subtract: false, asynchronous).ConfigureAwait(false);
         return result;
     }
 
@@ -778,13 +732,7 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    private static void PopulateCounter(PyCounter counter, object source, LythonSourceSpan span, ExecutionContext context, bool subtract)
-        => PopulateCounterCoreAsync(counter, source, span, context, subtract, false).GetAwaiter().GetResult();
-
-    private static ValueTask PopulateCounterAsync(PyCounter counter, object source, LythonSourceSpan span, ExecutionContext context, bool subtract)
-        => PopulateCounterCoreAsync(counter, source, span, context, subtract, true);
-
-    private static async ValueTask PopulateCounterCoreAsync(PyCounter counter, object source,
+    private static async ValueTask PopulateCounterAsync(PyCounter counter, object source,
         LythonSourceSpan span, ExecutionContext context, bool subtract, bool asynchronous)
     {
         if (source is PyNone) return;
@@ -808,15 +756,22 @@ internal sealed partial class LythonRuntime
             BigInteger.One, subtract, false, span, context, asynchronous);
     }
 
-    private static void PopulateCounterKeywords(PyCounter counter, IEnumerable<KeyValuePair<string, object>> keywordItems,
-        LythonSourceSpan span, ExecutionContext context, bool subtract)
-        => PopulateCounterKeywordsAsync(counter, keywordItems, span, context, subtract, false).GetAwaiter().GetResult();
+    private static async ValueTask PopulateCounterKeywordsAsync(PyCounter counter, CallArgumentValue[] arguments,
+        LythonSourceSpan span, ExecutionContext context, bool subtract, bool asynchronous)
+    {
+        var copy = !subtract && counter.Count == 0;
+        foreach (var argument in arguments)
+        {
+            if (!argument.IsKeyword) continue;
 
-    private static ValueTask PopulateCounterKeywordsAsync(PyCounter counter, IEnumerable<KeyValuePair<string, object>> keywordItems,
-        LythonSourceSpan span, ExecutionContext context, bool subtract, bool asynchronous = true)
-        => PopulateCounterMappingAsync(counter, keywordItems.Select(pair => new KeyValuePair<object, object>(
-            PyString.FromString(pair.Key, context.MemoryGovernor, span), RuntimeValue(pair.Value))),
-            span, context, subtract, asynchronous);
+            var key = PyString.FromString(argument.KeywordName, context.MemoryGovernor, span);
+            var value = RuntimeValue(argument.Value);
+            context.CheckExecution(span);
+            if (copy) StoreCounterItem(counter, key, value, context, span);
+            else await ApplyCounterDeltaAsync(counter, key, value, subtract, true,
+                span, context, asynchronous).ConfigureAwait(false);
+        }
+    }
 
     private static async ValueTask PopulateCounterMappingAsync(PyCounter counter, IEnumerable<KeyValuePair<object, object>> items,
         LythonSourceSpan span, ExecutionContext context, bool subtract, bool asynchronous)
