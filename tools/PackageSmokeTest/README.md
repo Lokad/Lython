@@ -38,7 +38,7 @@ synchronous rejection before an asynchronous write begins.
 Before preparing a new release, select an unpublished version in the library
 project. Do not reuse a published NuGet version or publish Debug outputs.
 Keep assembly/file versions and package notes aligned with the candidate,
-document changes in CHANGELOG, then validate both OSes and configurations.
+document changes in CHANGELOG, then validate Release on both frameworks and OSes.
 The script and CI gate prepare and verify packages; publishing is a separate
 release action. Generated artifacts and the temporary consumer remain
 available for inspection.
@@ -50,12 +50,12 @@ shared allowance to the compiled-script baseline independently of CLR collection
 Disposing the compiled script then returns the allowance to zero.
 
 The core package includes the complete Python license in THIRD_PARTY_NOTICES.md.
-The former third_party/Python.LICENSE.txt entry is rejected. The optional
-Utf8Regex adapter remains a non-packable repository project, exercised by the
-public-API suite. That coverage does not clear separate backend qualification.
+The optional Utf8Regex adapter remains a non-packable repository project,
+exercised by the public-API suite. That coverage does not clear separate backend
+qualification.
 
 Packing derives the package guides from the repository Markdown. Relative links
 lead to files or directories at the package source commit. The gate verifies the
-canonical text and the revision-pinned destinations. The repository
-[test guide](../../tests/README.md) remains available from the package README
-through its source-revision link.
+documentation inventory, canonical text and revision-pinned destinations. The
+package README links to the repository [test guide](../../tests/README.md) at
+that revision.

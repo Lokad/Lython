@@ -204,17 +204,9 @@ internal sealed partial class LythonRuntime
                     receiver.Reverse(context, span);
                     return PyNone.Instance;
                 }),
-                "rotate" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    if (arguments.Length > 1)
-                    {
-                        throw new LythonRuntimeException("TypeError", "deque.rotate([n]) expects zero or one integer argument.", span);
-                    }
-
-                    var offset = CoerceRotateOffset(arguments, context, span);
-                    deque.Rotate(offset, context, span);
-                    return PyNone.Instance;
-                }, DequeRotateSignature),
+                "rotate" => BoundCallable.Create(
+                    (a, s, c) => RotateAsync(deque, a, s, c, false).GetAwaiter().GetResult(), DequeRotateSignature,
+                    (a, s, c) => RotateAsync(deque, a, s, c, true)),
                 "__iter__" => BoundCallable.CreateNoArguments(deque, "deque.__iter__", static (receiver, span, context) =>
                 {
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
@@ -332,24 +324,28 @@ internal sealed partial class LythonRuntime
             return PyNone.Instance;
         }
 
-    }
-
-    private static BigInteger CoerceRotateOffset(object[] arguments, ExecutionContext context, LythonSourceSpan span)
-    {
-        if (arguments.Length == 0)
+        private static async ValueTask<object> RotateAsync(PyDeque deque, object[] arguments,
+            LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
-            return BigInteger.One;
-        }
+            if (arguments.Length > 1)
+            {
+                throw new LythonRuntimeException("TypeError", "deque.rotate([n]) expects zero or one integer argument.", span);
+            }
 
-        // The count coerces through __index__ like CPython; failures name
-        // the type instead of the builtin signature.
-        var coerced = CoerceIndexProtocol(arguments[0], context, span);
-        if (!Numbers.PyNumberOps.TryAsInteger(coerced, out var offset))
-        {
-            throw new LythonRuntimeException("TypeError", "'" + RuntimeErrors.DatetimeQualifiedTypeName(arguments[0], context) + "' object cannot be interpreted as an integer", span);
-        }
+            var offset = BigInteger.One;
+            if (arguments.Length != 0)
+            {
+                var coerced = await CoerceTypeIndexAsync(arguments[0], context, span, asynchronous).ConfigureAwait(false);
+                if (coerced is null || !PyNumberOps.TryAsInteger(coerced, out offset))
+                {
+                    throw new LythonRuntimeException("TypeError", "'" + RuntimeErrors.DatetimeQualifiedTypeName(arguments[0], context) + "' object cannot be interpreted as an integer", span);
+                }
+            }
 
-        return offset;
+            context.CheckExecution(span);
+            deque.Rotate(offset, context, span);
+            return PyNone.Instance;
+        }
     }
 
     private static BigInteger ExpectInteger(object value, string message, LythonSourceSpan span)

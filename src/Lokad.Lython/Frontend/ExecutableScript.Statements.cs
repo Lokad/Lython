@@ -329,29 +329,8 @@ internal sealed partial class ExecutableScript
             AddInstruction(headBlock, ExecutableInstruction.ForNext(statement.ElseStatements is null ? exitBlock : elseBlock, statement.Iterable.Span));
             var targetExit = CompileStoreTarget(LoweredStoreTarget.FromLoop(statement.Target, statement.Iterable.Span), statement.Span, headBlock, statement.Span);
 
-            _buffers.Loops.Push(new LoopContext(headBlock, exitBlock, HasIterator: true, _protectedDepth));
-            try
-            {
-                var bodyExit = CompileStatements(statement.Body, targetExit);
-                if (bodyExit is int bodyBlockExit && !IsTerminated(bodyBlockExit))
-                {
-                    AddInstruction(bodyBlockExit, ExecutableInstruction.Jump(headBlock, statement.Span));
-                }
-            }
-            finally
-            {
-                _buffers.Loops.Pop();
-            }
-
-            if (statement.ElseStatements is not null)
-            {
-                var elseExit = CompileStatements(statement.ElseStatements, elseBlock);
-                if (elseExit is int elseBlockExit && !IsTerminated(elseBlockExit))
-                {
-                    AddInstruction(elseBlockExit, ExecutableInstruction.Jump(exitBlock, statement.Span));
-                }
-            }
-
+            CompileLoopSuites(new LoopContext(headBlock, exitBlock, HasIterator: true, _protectedDepth),
+                statement.Body, targetExit, statement.ElseStatements, elseBlock, statement.Span);
             return exitBlock;
         }
 
@@ -634,30 +613,28 @@ internal sealed partial class ExecutableScript
             conditionBlock = CompileExpression(statement.Condition, conditionBlock);
             AddInstruction(conditionBlock, ExecutableInstruction.JumpIfFalse(statement.ElseStatements is null ? exitBlock : elseBlock, statement.Condition.Span));
 
-            _buffers.Loops.Push(new LoopContext(conditionEntry, exitBlock, HasIterator: false, _protectedDepth));
+            CompileLoopSuites(new LoopContext(conditionEntry, exitBlock, HasIterator: false, _protectedDepth),
+                statement.Body, conditionBlock, statement.ElseStatements, elseBlock, statement.Span);
+            return exitBlock;
+        }
+
+        private void CompileLoopSuites(LoopContext loop, IReadOnlyList<StatementSyntax> body, int bodyEntry,
+            IReadOnlyList<StatementSyntax>? elseStatements, int elseEntry, LythonSourceSpan span)
+        {
+            _buffers.Loops.Push(loop);
             try
             {
-                var bodyExit = CompileStatements(statement.Body, conditionBlock);
-                if (bodyExit is int bodyBlockExit && !IsTerminated(bodyBlockExit))
-                {
-                    AddInstruction(bodyBlockExit, ExecutableInstruction.Jump(conditionEntry, statement.Span));
-                }
+                if (CompileStatements(body, bodyEntry) is int bodyExit && !IsTerminated(bodyExit))
+                    AddInstruction(bodyExit, ExecutableInstruction.Jump(loop.ContinueBlockIndex, span));
             }
             finally
             {
                 _buffers.Loops.Pop();
             }
 
-            if (statement.ElseStatements is not null)
-            {
-                var elseExit = CompileStatements(statement.ElseStatements, elseBlock);
-                if (elseExit is int elseBlockExit && !IsTerminated(elseBlockExit))
-                {
-                    AddInstruction(elseBlockExit, ExecutableInstruction.Jump(exitBlock, statement.Span));
-                }
-            }
-
-            return exitBlock;
+            if (elseStatements is not null &&
+                CompileStatements(elseStatements, elseEntry) is int elseExit && !IsTerminated(elseExit))
+                AddInstruction(elseExit, ExecutableInstruction.Jump(loop.BreakBlockIndex, span));
         }
 
         private int? CompileBreakStatement(BreakStatementSyntax statement, int currentBlock)

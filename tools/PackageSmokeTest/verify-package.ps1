@@ -15,12 +15,12 @@ $archive = [IO.Compression.ZipFile]::OpenRead($package)
 try {
     $entryNames = @($archive.Entries.FullName)
     $guides = @('README.md', 'CHANGELOG.md', 'docs/COMPATIBILITY.md', 'docs/MODULES.md', 'docs/RUNTIME.md', 'docs/BENCHMARKS.md')
-    foreach ($required in @($frameworks | ForEach-Object { "lib/$_/Lokad.Lython.dll" }) + $guides + @('LICENSE.txt', 'THIRD_PARTY_NOTICES.md', 'icon.png')) {
-        if ($required -notin $entryNames) { throw "Package is missing $required." }
+    $documentation = $guides + @('LICENSE.txt', 'THIRD_PARTY_NOTICES.md')
+    foreach ($required in @($frameworks | ForEach-Object { "lib/$_/Lokad.Lython.dll" }) + $documentation + @('icon.png')) {
+        if ($required -cnotin $entryNames) { throw "Package is missing $required." }
     }
-    foreach ($obsolete in @('SPEC.md', 'SUPPORTED_SYNTAX.md', 'MEMORY.md', 'docs/README.md', 'tests/README.md', 'third_party/Python.LICENSE.txt')) {
-        if ($obsolete -in $entryNames) { throw "Package contains superseded guide $obsolete." }
-    }
+    $extraDocumentation = @($entryNames | Where-Object { $_ -match '\.(md|txt)$' -and $_ -cnotin $documentation })
+    if ($extraDocumentation.Count -ne 0) { throw "Package contains unexpected documentation: $($extraDocumentation -join ', ')." }
     foreach ($guide in $guides) {
         $guideReader = [IO.StreamReader]::new($archive.GetEntry($guide).Open())
         try { $packaged = $guideReader.ReadToEnd() } finally { $guideReader.Dispose() }

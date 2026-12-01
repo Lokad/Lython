@@ -113,6 +113,26 @@ public sealed class BoundMethodLifetimeTests
             return True
             """);
 
+    [Fact]
+    public async Task BoundMethodsExposeLiveFunctionAttributesAndKeepTheirOwnIdentity()
+        => await Both("""
+            class Container:
+                def read(self):
+                    return 1
+            owner = Container()
+            function = Container.read
+            method = owner.read
+            function.label = []
+            function.__self__ = None
+            function.__func__ = None
+            assert method.label is function.label
+            assert method.__dict__ is function.__dict__
+            function.label = 'changed'
+            assert method.label == 'changed'
+            assert method.__self__ is owner and method.__func__ is function
+            return True
+            """);
+
     private static async Task Both(string source)
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);

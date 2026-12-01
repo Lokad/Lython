@@ -269,6 +269,44 @@ except TypeError:
     }
 
     [Fact]
+    public async Task LoopElseDiagnosticsAllowValuesUpdatedByTheLoop()
+    {
+        var engine = new LythonEngine();
+        using var valid = engine.Compile("""
+            first = 1
+            for item in ("for",):
+                first = item
+            else:
+                print(first + "!")
+
+            second = 1
+            again = True
+            while again:
+                second = "while"
+                again = False
+            else:
+                print(second + "!")
+            """);
+        Assert.True(valid.IsValid);
+        using var sync = valid.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("for!\nwhile!\n", sync.StandardOutput);
+        using var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        using var invalid = engine.Compile("""
+            value = 1
+            for item in ():
+                pass
+            else:
+                print(value + "!")
+            """);
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA3141");
+    }
+
+    [Fact]
     public void TryElse_UsesFactsFromTheSuccessfulProtectedBody()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

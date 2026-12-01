@@ -32,12 +32,27 @@ internal sealed class PyBoundMethod : IPyRenderableValue, LythonRuntime.ISpanCal
 
     public int GetPyHashCode() => HashCode.Combine(RuntimeHelpers.GetHashCode(_self), RuntimeHelpers.GetHashCode(_function));
 
-    // Bound methods mirror the wrapped callable.__name__/__qualname__/__module__/__objclass__
-    // like CPython (including user-assigned overrides), alongside the bound
-    // __self__/__func__ pair; engine objects without member handling stay
-    // missing, matching method-wrapper surface (no __module__ there).
     public bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)
     {
+        if (name == "__self__")
+        {
+            value = _self;
+            return true;
+        }
+
+        if (name == "__func__")
+        {
+            value = _function;
+            return true;
+        }
+
+        // Python methods also expose their function's custom attributes.
+        // Native wrappers forward only their supported metadata.
+        if (_function is PyFunctionBase function)
+        {
+            return function.TryGetMember(name, out value);
+        }
+
         if (name is "__name__" or "__qualname__" or "__module__" or "__doc__" or "__objclass__" &&
             _function is IPyDynamicAttributes attributes &&
             attributes.TryGetMember(name, out value))
@@ -51,18 +66,6 @@ internal sealed class PyBoundMethod : IPyRenderableValue, LythonRuntime.ISpanCal
             _function is INamedRuntimeCallable named)
         {
             value = PyString.FromString(named.Name);
-            return true;
-        }
-
-        if (name == "__self__")
-        {
-            value = _self;
-            return true;
-        }
-
-        if (name == "__func__")
-        {
-            value = _function;
             return true;
         }
 

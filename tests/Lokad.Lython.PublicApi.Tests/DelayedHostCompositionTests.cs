@@ -478,6 +478,29 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task DequeRotateAwaitsIndexWithoutChangingArgumentDiagnostics()
+    {
+        await AssertAsyncMatchesSync("""
+            from collections import deque
+
+            class Offset:
+                def __index__(self):
+                    with open('/r.txt') as stream:
+                        return int(stream.readline())
+
+            queue = deque([1, 2, 3, 4])
+            queue.rotate(Offset())
+            assert list(queue) == [2, 3, 4, 1]
+            queue.rotate()
+            try:
+                queue.rotate('bad')
+            except TypeError as error:
+                return [str(error), list(queue)]
+            """, new List<object?> { "'str' object cannot be interpreted as an integer",
+                new List<object?> { BigInteger.One, new BigInteger(2), new BigInteger(3), new BigInteger(4) } });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

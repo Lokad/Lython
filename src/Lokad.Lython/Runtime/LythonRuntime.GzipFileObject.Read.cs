@@ -30,7 +30,11 @@ internal sealed partial class LythonRuntime
             if ((flags & 2) != 0) await _cursor.SkipAsync(2, span, asynchronous).ConfigureAwait(false);
             _mtime = time;
             _services.MemoryGovernor.Reserve(ZlibModule.InflationScratchBytes, span);
-            try { _native = new DeflateStream(_cursor, CompressionMode.Decompress, true); }
+            try
+            {
+                _services.CheckExecution(span);
+                _native = new DeflateStream(_cursor, CompressionMode.Decompress, true);
+            }
             catch { _services.MemoryGovernor.ReleaseReserved(ZlibModule.InflationScratchBytes); throw; }
             _services.MemoryGovernor.Commit(ZlibModule.InflationScratchBytes);
             _nativeCharge = ZlibModule.InflationScratchBytes;
@@ -59,7 +63,11 @@ internal sealed partial class LythonRuntime
             if (_window.Length == 0)
             {
                 _services.MemoryGovernor.Reserve(ReadBufferBytes, span);
-                try { _window = new byte[ReadBufferBytes]; }
+                try
+                {
+                    _services.CheckExecution(span);
+                    _window = new byte[ReadBufferBytes];
+                }
                 catch { _services.MemoryGovernor.ReleaseReserved(ReadBufferBytes); throw; }
                 _services.MemoryGovernor.Commit(ReadBufferBytes);
             }

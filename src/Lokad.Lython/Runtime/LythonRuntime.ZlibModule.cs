@@ -140,6 +140,7 @@ internal sealed partial class LythonRuntime
         internal const long CompressionScratchBytes = 512 * 1024;
         internal const long InflationScratchBytes = 128 * 1024;
         private const int ChunkBytes = 8192;
+        private const uint AdlerModulus = 65521;
 
         internal static PyBytes CompressBytes(ReadOnlyMemory<byte> input, int level,
             ExecutionContext context, LythonSourceSpan span)
@@ -147,6 +148,7 @@ internal sealed partial class LythonRuntime
             context.CheckExecution(span);
             if (input.IsEmpty) return CompressEmpty(level, context, span);
             using var scratch = context.MemoryGovernor.ReserveTemporary(CompressionScratchBytes, span);
+            context.CheckExecution(span);
             var maximumLength = (long)input.Length + (input.Length >> 12) + (input.Length >> 14) + (input.Length >> 25) + 13;
             if (maximumLength > int.MaxValue) throw RuntimeErrors.Memory("zlib compressed output is too large", span);
             var output = new GovernedByteBuilder(context.MemoryGovernor, span);
@@ -172,6 +174,7 @@ internal sealed partial class LythonRuntime
         private static PyBytes CompressEmpty(int level, ExecutionContext context, LythonSourceSpan span)
         {
             using var scratch = context.MemoryGovernor.ReserveTemporary(128, span);
+            context.CheckExecution(span);
             var output = new GovernedByteBuilder(context.MemoryGovernor, span);
             try
             {
@@ -202,8 +205,10 @@ internal sealed partial class LythonRuntime
             var output = new GovernedByteBuilder(context.MemoryGovernor, span);
             try
             {
+                context.CheckExecution(span);
                 var buffer = new byte[ChunkBytes];
-                uint a = 1, b = 0;
+                uint a = 1;
+                ulong b = 0;
                 using var cursor = new GzipByteCursorStream(input, 2, context, span);
                 using (var inflater = new DeflateStream(cursor, CompressionMode.Decompress, true))
                 {
@@ -214,16 +219,20 @@ internal sealed partial class LythonRuntime
                         if (count == 0) break;
                         if (count > int.MaxValue - output.Length) throw RuntimeErrors.Memory("zlib decompressed output is too large", span);
                         output.Append(buffer.AsSpan(0, count));
+                        // Reduction can wait until the end of the bounded block.
+                        // A fits in 32 bits and the sum of its prefixes fits in 64 bits.
                         for (var i = 0; i < count; i++)
                         {
-                            a = (a + buffer[i]) % 65521;
-                            b = (b + a) % 65521;
+                            a += buffer[i];
+                            b += a;
                         }
+                        a %= AdlerModulus;
+                        b %= AdlerModulus;
                     }
                 }
                 if (input.Length - cursor.BytePosition < 4) throw Error("incomplete or truncated stream", span);
                 var checksum = BinaryPrimitives.ReadUInt32BigEndian(input.Span.Slice(cursor.BytePosition, 4));
-                if (((b << 16) | a) != checksum) throw Error("incorrect data check", span);
+                if ((((uint)b << 16) | a) != checksum) throw Error("incorrect data check", span);
                 context.CheckExecution(span);
                 // Python's convenience function returns the first stream and
                 // ignores unused trailing input, including a second zlib stream.

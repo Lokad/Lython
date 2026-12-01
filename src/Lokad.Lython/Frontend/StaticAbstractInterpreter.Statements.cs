@@ -107,11 +107,11 @@ internal static partial class StaticAbstractInterpreter
                 var forBodyBindings = bindings.Clone();
                 StaticBindingEngine.BindLoopTargetFromIterable(forStatement.Target, forStatement.Iterable, forBodyBindings);
                 AnalyzeStatements(forStatement.Body, diagnostics, forBodyBindings);
-                var forElseBindings = forStatement.ElseStatements is null ? null : bindings.Clone();
                 bindings.JoinBranch(forBodyBindings);
-                if (forElseBindings is not null)
+                if (forStatement.ElseStatements is { } forElse)
                 {
-                    AnalyzeStatements(forStatement.ElseStatements!, diagnostics, forElseBindings);
+                    var forElseBindings = bindings.Clone();
+                    AnalyzeStatements(forElse, diagnostics, forElseBindings);
                     bindings.JoinBranch(forElseBindings);
                 }
                 return;
@@ -127,12 +127,12 @@ internal static partial class StaticAbstractInterpreter
                     AnalyzeStatements(whileStatement.Body, diagnostics, whileBodyBindings);
                 }
 
-                var whileElseBindings = whileStatement.ElseStatements is null ? null : bindings.Clone();
                 bindings.JoinBranch(whileBodyBindings);
-                if (whileElseBindings is not null)
+                if (whileStatement.ElseStatements is { } whileElse)
                 {
+                    var whileElseBindings = bindings.Clone();
                     StaticConditionRefinements.Apply(whileStatement.Condition, assumedTruth: false, whileElseBindings);
-                    AnalyzeStatements(whileStatement.ElseStatements!, diagnostics, whileElseBindings);
+                    AnalyzeStatements(whileElse, diagnostics, whileElseBindings);
                     bindings.JoinBranch(whileElseBindings);
                 }
                 return;
