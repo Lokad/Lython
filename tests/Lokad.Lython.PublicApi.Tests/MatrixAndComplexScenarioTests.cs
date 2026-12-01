@@ -50,6 +50,32 @@ public sealed class MatrixAndComplexScenarioTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ComplexTextParsesBorrowedUtf8AndKeepsWhitespaceRules(bool asynchronous)
+    {
+        using var script = Compile("""
+            padding = ' ' * 8192
+            assert complex(padding + '(1+2j)' + padding) == 1+2j
+            assert complex('\u2003( ١.٢e-٢+３J )\xa0') == 0.012+3j
+            assert complex('-j') == -1j
+            assert complex('12') == 12+0j
+            for bad in ['1+ 2j', '1+\u20032j', '\x1c1', '1+-2j', '()']:
+                try:
+                    complex(bad)
+                except ValueError:
+                    continue
+                assert False, bad
+            """);
+        var host = new MockLythonHost();
+        var budget = new LythonMemoryBudget(256 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+            Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData("kept=[]\nfor i in range(10000):kept.append(complex(i,1))\n")]
     [InlineData("kept=[]\nz=1j\nfor i in range(10000):kept.append(z.conjugate)\n")]
     [InlineData("print(format(1j,'.1000000f'))\n")]

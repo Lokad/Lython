@@ -7,14 +7,8 @@ internal sealed partial class Parser
     private ExpressionSyntax? ParseListLiteral()
     {
         var openBracket = ReadToken();
-        var items = new List<CollectionDisplayItemSyntax>();
+        List<CollectionDisplayItemSyntax>? items = null;
         SkipGroupedExpressionTrivia();
-
-        if (CurrentToken == Token.End)
-        {
-            AddDiagnostic("LA1021", "Unexpected end of file while parsing list literal; expected ']'.", openBracket);
-            return null;
-        }
 
         if (CurrentToken != Token.CloseBracket)
         {
@@ -39,20 +33,17 @@ internal sealed partial class Parser
                     return null;
                 }
 
-                items.Add(isUnpacking
-                    ? new CollectionUnpackingItemSyntax(item, Merge(unpackingSpan ?? item.Span, item.Span))
-                    : new CollectionValueItemSyntax(item));
                 SkipGroupedExpressionTrivia();
 
                 if (CurrentToken == Token.For)
                 {
-                    if (items.Count != 1 || isUnpacking)
+                    if (items is not null || isUnpacking)
                     {
                         AddDiagnostic("LA2000", "Unsupported Python construct 'iterable unpacking in comprehension'.", _position);
                         return null;
                     }
 
-                    if (!TryParseComprehensionClauses(out var clauses, out _))
+                    if (!TryParseComprehensionClauses(out var clauses))
                     {
                         return null;
                     }
@@ -70,6 +61,9 @@ internal sealed partial class Parser
                         Merge(openBracket, closeComprehension));
                 }
 
+                (items ??= []).Add(isUnpacking
+                    ? new CollectionUnpackingItemSyntax(item, Merge(unpackingSpan ?? item.Span, item.Span))
+                    : new CollectionValueItemSyntax(item));
                 if (CurrentToken != Token.Comma)
                 {
                     break;
@@ -91,7 +85,8 @@ internal sealed partial class Parser
             return null;
         }
 
-        return new ListLiteralExpressionSyntax(items, Merge(openBracket, closeBracket));
+        return new ListLiteralExpressionSyntax(
+            items is null ? Array.Empty<CollectionDisplayItemSyntax>() : items, Merge(openBracket, closeBracket));
     }
 
     private ExpressionSyntax? ParseTupleOrParenthesized()
@@ -135,7 +130,7 @@ internal sealed partial class Parser
 
             if (CurrentToken == Token.For)
             {
-                if (!TryParseComprehensionClauses(out var clauses, out _))
+                if (!TryParseComprehensionClauses(out var clauses))
                 {
                     return null;
                 }

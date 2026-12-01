@@ -20,7 +20,7 @@ import io
 import json
 import sys
 
-source = sys.stdin.buffer.read().decode("utf-8")
+source = sys.stdin.buffer.read().decode("utf-8-sig")
 stdout = io.StringIO()
 stderr = io.StringIO()
 failure = None
@@ -38,8 +38,11 @@ except BaseException as exception:
     exit_code = 1
     if isinstance(exception, SystemExit):
         code = exception.code
-        # Like real CPython: bare/None exits 0, other non-ints exit 1.
-        exit_code = int(code) if isinstance(code, int) else (0 if code is None else 1)
+        if isinstance(code, int):
+            code = int(code)
+            exit_code = code if -(1 << 31) <= code < (1 << 31) else None
+        elif code is None:
+            exit_code = 0
 
 print(json.dumps({
     "Success": success,
@@ -108,9 +111,11 @@ for (var index = 0; index < snippets.Length; index++)
     var matches = python is null || Equivalent(lython, python);
     // A static Lython rejection is a supported-subset boundary, not an exact
     // semantic comparison: label it explicitly while preserving both raw results.
-    string? note = matches || python is null || lython.Diagnostics.Length == 0
-        ? null
-        : "subset-rejection: Lython statically rejected this snippet; CPython ran it.";
+    string? note = null;
+    if (python is { Success: false, ExitCode: null })
+        note = "CPython's SystemExit status is outside the Int32 range.";
+    else if (!matches && lython.Diagnostics.Length != 0)
+        note = "subset-rejection: Lython statically rejected this snippet; see the CPython result.";
     if (!lython.Success || !matches)
     {
         exitCode = 1;
@@ -146,6 +151,8 @@ static ParsedArguments ParseArguments(string[] arguments)
             case "-h" or "--help":
                 return new ParsedArguments(true, null, null, false, false, false, pythonCommand, null, false, null);
             case "-c" or "--code":
+                if (code is not null)
+                    return ParsedArguments.Failure("Only one -c/--code source may be provided.");
                 if (++i >= arguments.Length)
                 {
                     return ParsedArguments.Failure("Missing source after -c/--code.");
@@ -223,19 +230,16 @@ static string[] ReadSnippets(ParsedArguments arguments)
         return [arguments.Code];
     }
 
-    if (arguments.File is not null)
-    {
-        return [new UTF8Encoding(false, throwOnInvalidBytes: true)
-            .GetString(File.ReadAllBytes(arguments.File)).TrimStart('\uFEFF')];
-    }
-
-    var input = Console.In.ReadToEnd().TrimStart('\uFEFF');
+    var input = arguments.File is { } path
+        ? new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(File.ReadAllBytes(path))
+        : Console.In.ReadToEnd();
     if (!arguments.BatchJson)
     {
         return [input];
     }
 
-    var snippets = JsonSerializer.Deserialize<string[]>(input);
+    // Both interpreters handle one source BOM. JSON needs its envelope decoded here.
+    var snippets = JsonSerializer.Deserialize<string[]>(input.StartsWith('\uFEFF') ? input[1..] : input);
     if (snippets is null || Array.Exists(snippets, static source => source is null))
         throw new JsonException("Expected a JSON array of Python source strings.");
     return snippets;

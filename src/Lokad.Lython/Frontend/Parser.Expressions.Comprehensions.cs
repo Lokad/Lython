@@ -1,15 +1,10 @@
-using System.Text;
-
 namespace Lokad.Lython.Frontend;
 
 internal sealed partial class Parser
 {
-    private bool TryParseComprehensionClauses(
-        out IReadOnlyList<ComprehensionClauseSyntax> clauses,
-        out LythonSourceSpan span)
+    private bool TryParseComprehensionClauses(out IReadOnlyList<ComprehensionClauseSyntax> clauses)
     {
         clauses = Array.Empty<ComprehensionClauseSyntax>();
-        span = new LythonSourceSpan(0, 0, 0, 0);
 
         var parsedClauses = new List<ComprehensionClauseSyntax>();
         while (true)
@@ -70,7 +65,6 @@ internal sealed partial class Parser
         }
 
         clauses = parsedClauses;
-        span = Merge(parsedClauses[0].Span, parsedClauses[^1].Span);
         return true;
     }
 

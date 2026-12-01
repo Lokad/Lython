@@ -136,7 +136,7 @@ public sealed class BinaryFileWriteCallBoundaryTests
                 finally
                 {
                     try { Close(fixture); }
-                    finally { other.Exit(); }
+                    finally { ((IPyContextManager)other).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance); }
                 }
             }
             Assert.Equal(cancel ? Array.Empty<byte>() : fixture.Payload, fixture.Host.ReadBytes("/out"));
@@ -157,7 +157,7 @@ public sealed class BinaryFileWriteCallBoundaryTests
         var handle = Handle.OpenAsync(shape == "readonly" ? "/input" : "/out",
             shape == "readonly" ? LythonRuntime.FileOpenMode.Read : LythonRuntime.FileOpenMode.Write, context, Span, false).GetAwaiter().GetResult();
         var other = shape == "rebind" ? Handle.OpenAsync("/other", LythonRuntime.FileOpenMode.Write, context, Span, false).GetAwaiter().GetResult() : null;
-        if (shape == "closed") handle.Exit();
+        if (shape == "closed") ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         var payload = shape == "empty" ? Array.Empty<byte>() : shape == "wide"
             ? Enumerable.Range(0, 4097).Select(i => (byte)(i % 251)).ToArray() : new byte[] { 97, 0, 10 };
         var argument = new Argument(shape is "bad" or "closed" or "readonly" ? PyNone.Instance
@@ -169,8 +169,8 @@ public sealed class BinaryFileWriteCallBoundaryTests
 
     private static void Close(Fixture fixture)
     {
-        try { fixture.Handle.Exit(); }
-        finally { fixture.Other?.Exit(); }
+        try { ((IPyContextManager)fixture.Handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance); }
+        finally { ((IPyContextManager?)fixture.Other)?.Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance); }
     }
 
     private static string DescribeOutput(Fixture fixture, string shape, bool complete)

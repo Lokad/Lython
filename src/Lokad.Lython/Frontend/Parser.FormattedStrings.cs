@@ -47,6 +47,12 @@ internal sealed partial class Parser
                     i++;
                     continue;
                 }
+                if (content[i + 1] is '{' or '}')
+                {
+                    // This backslash is literal. Leave the brace for the field parser.
+                    text.Append("\\\\");
+                    continue;
+                }
                 if (content[i + 1] == 'N')
                 {
                     message = UnsupportedNamedUnicodeEscapeMessage;

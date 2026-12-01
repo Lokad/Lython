@@ -39,6 +39,15 @@ public sealed class LythonProbeCliTests
     }
 
     [Fact]
+    public void RepeatedCodeOptionRejectsBothSources()
+    {
+        var run = RunProbe("-c", "print(1)", "--code", "print(2)", "--json");
+        Assert.Equal(2, run.ExitCode);
+        Assert.Empty(run.StandardOutput);
+        Assert.Contains("Only one -c/--code source", run.StandardError);
+    }
+
+    [Fact]
     public void BatchRejectsNullSourcesBeforeRunningAnySnippet()
     {
         var probe = SubprocessProbeRunner.FindProbeDll();
@@ -109,6 +118,63 @@ public sealed class LythonProbeCliTests
         Assert.Equal(exitCode, report.GetProperty("Lython").GetProperty("ExitCode").GetInt32());
         Assert.False(report.GetProperty("Lython").GetProperty("Success").GetBoolean());
         Assert.Equal(1, run.ExitCode);
+    }
+
+    [Fact]
+    public void OutOfRangePythonExitStatusDoesNotInterruptBatch()
+    {
+        var probe = SubprocessProbeRunner.FindProbeDll();
+        var run = SubprocessProbeRunner.Run("dotnet", [probe, "--batch-json", "--compare-python"],
+            standardInput: """["raise SystemExit(1<<40)","print(42)"]""");
+        Assert.Equal(1, run.ExitCode);
+        Assert.Empty(run.StandardError);
+        var rows = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, rows.Length);
+        using var first = JsonDocument.Parse(rows[0]);
+        var mismatch = first.RootElement;
+        Assert.False(mismatch.GetProperty("Matches").GetBoolean());
+        Assert.Contains("outside the Int32 range", mismatch.GetProperty("Note").GetString());
+        var python = mismatch.GetProperty("CPython");
+        Assert.Equal(JsonValueKind.Null, python.GetProperty("ExitCode").ValueKind);
+        Assert.Equal("1099511627776", python.GetProperty("Failure").GetProperty("Message").GetString());
+        using var second = JsonDocument.Parse(rows[1]);
+        Assert.True(second.RootElement.GetProperty("Matches").GetBoolean());
+        Assert.Equal("42\n", second.RootElement.GetProperty("Lython").GetProperty("StandardOutput").GetString());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PlainSourceConsumesOneUtf8Bom(bool file, bool repeated)
+    {
+        var source = (repeated ? "\uFEFF\uFEFF" : "\uFEFF") + "print('λ')";
+        var path = Path.Combine(Path.GetTempPath(), "lython-bom-" + Guid.NewGuid().ToString("N") + ".py");
+        try
+        {
+            SubprocessProbeRunner.RunResult run;
+            if (file)
+            {
+                File.WriteAllText(path, source, new System.Text.UTF8Encoding(false));
+                run = RunProbe(path, "--json", "--compare-python");
+            }
+            else
+            {
+                var probe = SubprocessProbeRunner.FindProbeDll();
+                run = SubprocessProbeRunner.Run("dotnet", [probe, "--json", "--compare-python"], standardInput: source);
+            }
+            Assert.Equal(repeated ? 1 : 0, run.ExitCode);
+            Assert.Empty(run.StandardError);
+            using var document = JsonDocument.Parse(run.StandardOutput);
+            foreach (var engine in new[] { "Lython", "CPython" })
+            {
+                var result = document.RootElement.GetProperty(engine);
+                Assert.Equal(!repeated, result.GetProperty("Success").GetBoolean());
+                Assert.Equal(repeated ? "" : "λ\n", result.GetProperty("StandardOutput").GetString());
+            }
+        }
+        finally { File.Delete(path); }
     }
 
     [Theory]

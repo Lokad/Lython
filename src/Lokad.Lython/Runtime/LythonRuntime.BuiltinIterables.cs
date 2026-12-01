@@ -288,32 +288,39 @@ internal sealed partial class LythonRuntime
         return enumerateResult;
     }
 
-    private static object Zip(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    private static async ValueTask<object> ZipAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
+        ExecutionContext context, bool asynchronous)
     {
+        context.CheckExecution(span);
         var positionalCount = 0;
-        var strict = false;
-        var sawStrict = false;
-        foreach (var argument in arguments)
+        object? strictArgument = null;
+        for (var i = 0; i < arguments.Length; i++)
         {
+            if ((i & 63) == 0) context.CheckExecution(span);
+            var argument = arguments[i];
             if (argument.IsPositional)
             {
                 positionalCount++;
                 continue;
             }
 
-            if (argument.KeywordName != "strict" || sawStrict)
+            if (argument.KeywordName != "strict" || strictArgument is not null)
             {
                 throw new LythonRuntimeException("TypeError", $"zip() got an unexpected keyword argument '{argument.KeywordName}'", span);
             }
 
-            sawStrict = true;
-            strict = IsTruthy(argument.Value);
+            strictArgument = argument.Value;
         }
 
+        var strict = strictArgument is not null && (asynchronous
+            ? await IsTruthyAsync(strictArgument, context, span).ConfigureAwait(false)
+            : IsTruthy(strictArgument, context, span));
+        context.CheckExecution(span);
         var zipResult = new PyZipIterator(positionalCount, strict, span, context);
         try
         {
-            zipResult.InitializeCursors(arguments, context);
+            await zipResult.InitializeCursorsAsync(arguments, context, asynchronous).ConfigureAwait(false);
+            context.CheckExecution(span);
             return zipResult;
         }
         catch { zipResult.DiscardUnpublishedStorage(); throw; }

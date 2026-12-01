@@ -4,6 +4,62 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class BinaryFileWindowAndLifecycleTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EmptyBinaryReadsReuseTheirResultAndPreserveBufferedData(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            with open('/source.bin', 'rb') as file:
+                empty = file.read(0)
+                assert empty == b'' and file.readline(0) is empty
+                assert file.tell() == 0
+                assert file.read(1) == b'a'
+                assert file.readline(0) is empty and file.tell() == 1
+                assert file.readline() == b'\n'
+                assert file.read() is empty
+                assert next(file, None) is None and file.readlines() == []
+                assert file.readline() is empty and file.tell() == 2
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var host = new WindowHost();
+        host.Inner.SeedBytes("/source.bin", [97, 10]);
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(1, host.LengthHintReads);
+        Assert.Equal(1, host.Inner.ClosedFileCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WritersSkipReadHintsAndDirectExitReturnsNone(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            def close(stream):
+                assert stream.__exit__(None, None, None) is None
+                assert stream.closed
+            with open('/output.bin', 'wb') as file:
+                assert file.tell() == 0
+                file.write(b'a')
+            file = open('/output.bin', 'ab')
+            assert file.tell() == 1
+            file.write(b'b')
+            close(file)
+            text = open('/output.txt', 'w')
+            text.write('finished')
+            close(text)
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var host = new WindowHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(0, host.LengthHintReads);
+        Assert.Equal(3, host.Inner.ClosedFileCount);
+        Assert.Equal(new byte[] { 97, 98 }, host.Inner.ReadBytes("/output.bin"));
+        Assert.Equal("finished", host.Inner.ReadText("/output.txt"));
+    }
+
     [Fact]
     public async Task SequentialBatchesUseBoundedManagedReadWindows()
     {
@@ -121,30 +177,28 @@ public sealed class BinaryFileWindowAndLifecycleTests
     {
         public MockLythonHost Inner { get; } = new();
         public int MaximumChunk { get; init; } = int.MaxValue;
-        public long? ReportedSize { get; init; }
+        public int LengthHintReads { get; private set; }
         public bool CompletesSynchronously => true;
         public string Cwd => Inner.Cwd;
         public DateTimeOffset LocalNow => Inner.LocalNow;
         public DateTimeOffset UtcNow => Inner.UtcNow;
         public async ValueTask<ILythonByteFile> OpenFileAsync(LythonPathRequest request, LythonFileOpenOptions options,
             ILythonMemoryBudget budget, CancellationToken token)
-            => new WindowFile(await Inner.OpenFileAsync(request, options, budget, token), MaximumChunk);
-        private sealed class WindowFile(ILythonByteFile file, int chunk) : ILythonByteFile, ILythonSynchronousHostCapability
+            => new WindowFile(await Inner.OpenFileAsync(request, options, budget, token), this);
+        private sealed class WindowFile(ILythonByteFile file, WindowHost host) : ILythonByteFile, ILythonSynchronousHostCapability
         {
             public bool CompletesSynchronously => true;
             public long Position => file.Position;
-            public long? LengthHint => file.LengthHint;
-            public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token) => file.ReadAsync(buffer[..Math.Min(buffer.Length, chunk)], token);
+            public long? LengthHint
+            {
+                get { host.LengthHintReads++; return file.LengthHint; }
+            }
+            public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token) => file.ReadAsync(buffer[..Math.Min(buffer.Length, host.MaximumChunk)], token);
             public ValueTask<LythonFileWriteResult> WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token) => file.WriteAsync(buffer, token);
             public ValueTask FlushAsync(CancellationToken token) => file.FlushAsync(token);
             public ValueTask DisposeAsync() => file.DisposeAsync();
         }
-        public async ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken token)
-        {
-            var stat = await Inner.StatAsync(path, token);
-            return ReportedSize is { } size && stat.IsFile
-                ? new LythonPathStat(stat.Kind, size, stat.ModifiedAtTimestamp) : stat;
-        }
+        public ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken token) => Inner.StatAsync(path, token);
         public ValueTask<bool> ExistsAsync(LythonPathRequest path, CancellationToken token) => Inner.ExistsAsync(path, token);
         public ValueTask<IReadOnlyList<string>> ListDirAsync(LythonPathRequest path, CancellationToken token) => Inner.ListDirAsync(path, token);
         public ValueTask MkDirAsync(LythonPathRequest path, CancellationToken token) => Inner.MkDirAsync(path, token);

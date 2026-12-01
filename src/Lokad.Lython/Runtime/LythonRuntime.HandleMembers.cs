@@ -48,7 +48,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     handle.Exit();
-                    return false;
+                    return PyNone.Instance;
                 },
                 async (arguments, span, _) =>
                 {
@@ -58,7 +58,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     await handle.ExitAsync().ConfigureAwait(false);
-                    return false;
+                    return PyNone.Instance;
                 }),
                 "close" => BoundCallable.CreateNoArguments(handle, "file.close", static (receiver, _, _) =>
                 {

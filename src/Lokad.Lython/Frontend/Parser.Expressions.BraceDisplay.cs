@@ -11,9 +11,8 @@ internal sealed partial class Parser
     {
         private readonly Parser _parser;
         private readonly int _openBrace;
-        private readonly List<DictionaryDisplayItemSyntax> _dictionaryItems = [];
-        private readonly List<CollectionDisplayItemSyntax> _setItems = [];
-        private BraceDisplayKind? _displayKind;
+        private List<DictionaryDisplayItemSyntax>? _dictionaryItems;
+        private List<CollectionDisplayItemSyntax>? _setItems;
 
         public BraceDisplayParser(Parser parser)
         {
@@ -24,12 +23,6 @@ internal sealed partial class Parser
         public ExpressionSyntax? Parse()
         {
             _parser.SkipGroupedExpressionTrivia();
-            if (_parser.CurrentToken == Token.End)
-            {
-                AddUnexpectedEndDiagnostic();
-                return null;
-            }
-
             while (_parser.CurrentToken != Token.CloseBrace)
             {
                 if (_parser.CurrentToken == Token.End)
@@ -66,12 +59,12 @@ internal sealed partial class Parser
 
             // Python reserves the empty brace display for a dictionary; a set
             // must establish its kind with at least one value or starred value.
-            return _displayKind == BraceDisplayKind.Set
+            return _setItems is not null
                 ? new SetLiteralExpressionSyntax(
                     _setItems,
                     _parser.Merge(_openBrace, closeBrace))
                 : new DictLiteralExpressionSyntax(
-                    _dictionaryItems,
+                    _dictionaryItems is null ? Array.Empty<DictionaryDisplayItemSyntax>() : _dictionaryItems,
                     _parser.Merge(_openBrace, closeBrace));
         }
 
@@ -87,7 +80,7 @@ internal sealed partial class Parser
             var setUnpackingSpan = default(LythonSourceSpan?);
             if (isSetUnpacking)
             {
-                if (_displayKind == BraceDisplayKind.Dictionary)
+                if (_dictionaryItems is not null)
                 {
                     _parser.AddDiagnostic(
                         "LA2000",
@@ -125,7 +118,7 @@ internal sealed partial class Parser
             out ExpressionSyntax? completedComprehension)
         {
             completedComprehension = null;
-            if (isSetUnpacking || _displayKind == BraceDisplayKind.Set)
+            if (isSetUnpacking || _setItems is not null)
             {
                 _parser.AddDiagnostic("LA1024", "Cannot mix set items with dictionary entries.", key.Span);
                 return false;
@@ -140,17 +133,16 @@ internal sealed partial class Parser
             }
             _parser.SkipGroupedExpressionTrivia();
 
-            _displayKind = BraceDisplayKind.Dictionary;
-            _dictionaryItems.Add(new DictionaryKeyValueItemSyntax(
-                key,
-                value,
-                Merge(key.Span, value.Span)));
             if (_parser.CurrentToken == Token.For)
             {
                 completedComprehension = ParseDictionaryComprehension(key, value);
                 return completedComprehension is not null;
             }
 
+            (_dictionaryItems ??= []).Add(new DictionaryKeyValueItemSyntax(
+                key,
+                value,
+                Merge(key.Span, value.Span)));
             return true;
         }
 
@@ -161,7 +153,7 @@ internal sealed partial class Parser
             out ExpressionSyntax? completedComprehension)
         {
             completedComprehension = null;
-            if (_displayKind == BraceDisplayKind.Dictionary)
+            if (_dictionaryItems is not null)
             {
                 _parser.AddDiagnostic("LA1024", "Expected ':' in dictionary literal.", item.Span);
                 return false;
@@ -169,7 +161,7 @@ internal sealed partial class Parser
 
             if (_parser.CurrentToken == Token.For)
             {
-                if (isUnpacking || _setItems.Count != 0)
+                if (isUnpacking || _setItems is not null)
                 {
                     _parser.AddDiagnostic(
                         "LA2000",
@@ -182,8 +174,7 @@ internal sealed partial class Parser
                 return completedComprehension is not null;
             }
 
-            _displayKind = BraceDisplayKind.Set;
-            _setItems.Add(isUnpacking
+            (_setItems ??= []).Add(isUnpacking
                 ? new CollectionUnpackingItemSyntax(
                     item,
                     Merge(unpackingSpan ?? item.Span, item.Span))
@@ -193,7 +184,7 @@ internal sealed partial class Parser
 
         private bool TryParseDictionaryUnpacking()
         {
-            if (_displayKind == BraceDisplayKind.Set)
+            if (_setItems is not null)
             {
                 _parser.AddDiagnostic(
                     "LA2000",
@@ -214,8 +205,7 @@ internal sealed partial class Parser
                 return false;
             }
 
-            _displayKind = BraceDisplayKind.Dictionary;
-            _dictionaryItems.Add(new DictionaryUnpackingItemSyntax(
+            (_dictionaryItems ??= []).Add(new DictionaryUnpackingItemSyntax(
                 mapping,
                 _parser.Merge(unpackToken, mapping.Span)));
             _parser.SkipGroupedExpressionTrivia();
@@ -226,13 +216,13 @@ internal sealed partial class Parser
         {
             // A comprehension consumes the whole display and is legal only as
             // its first entry; earlier unpacking or entries cannot be combined.
-            if (_dictionaryItems.Count != 1 || _dictionaryItems[0] is not DictionaryKeyValueItemSyntax)
+            if (_dictionaryItems is not null)
             {
                 _parser.AddDiagnostic("LA2000", "Unsupported Python construct 'comprehension'.", _parser._position);
                 return null;
             }
 
-            if (!_parser.TryParseComprehensionClauses(out var clauses, out _))
+            if (!_parser.TryParseComprehensionClauses(out var clauses))
             {
                 return null;
             }
@@ -253,7 +243,7 @@ internal sealed partial class Parser
 
         private ExpressionSyntax? ParseSetComprehension(ExpressionSyntax item)
         {
-            if (!_parser.TryParseComprehensionClauses(out var clauses, out _))
+            if (!_parser.TryParseComprehensionClauses(out var clauses))
             {
                 return null;
             }
@@ -277,12 +267,6 @@ internal sealed partial class Parser
                 "LA1026",
                 "Unexpected end of file while parsing dictionary or set literal; expected '}'.",
                 _openBrace);
-        }
-
-        private enum BraceDisplayKind
-        {
-            Dictionary,
-            Set
         }
     }
 }

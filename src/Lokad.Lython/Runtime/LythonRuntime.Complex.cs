@@ -74,30 +74,32 @@ internal sealed partial class LythonRuntime
 
     private static PyComplex ParseComplexString(PyString value, ExecutionContext context, LythonSourceSpan span)
     {
-        using var scratch = context.MemoryGovernor.ReserveTemporary(128L + 32L * value.ByteLength, span);
-        var text = value.AsString().Trim();
-        if (text.StartsWith('(') && text.EndsWith(')')) text = text[1..^1].Trim();
-        if (text.Length == 0 || text.Any(char.IsWhiteSpace)) throw Invalid();
-        if (!text.EndsWith('j') && !text.EndsWith('J')) return PyComplex.Create(Parse(text), 0, context, span);
-        text = text[..^1];
+        context.CheckExecution(span);
+        var text = TrimNumericWhitespace(value.Utf8Span, unicode: true, context, span);
+        if (text.Length >= 2 && text[0] == (byte)'(' && text[^1] == (byte)')')
+            text = TrimNumericWhitespace(text[1..^1], unicode: true, context, span);
+        if (text.IsEmpty) throw Invalid();
+        var hasImaginary = text[^1] is (byte)'j' or (byte)'J';
+        if (hasImaginary) text = text[..^1];
         var split = -1;
-        for (var i = 1; i < text.Length; i++)
+        for (var i = 0; i < text.Length; i++)
         {
-            if ((i & 255) == 0) context.CheckExecution(span);
-            if (text[i] is '+' or '-' && text[i - 1] is not ('e' or 'E')) split = i;
+            if ((i & 4095) == 0) context.CheckExecution(span);
+            var character = text[i];
+            if (character is (byte)' ' or >= 9 and <= 13 ||
+                character >= 0xC0 && NumericWhitespaceWidth(text[i..], unicode: true, reverse: false) != 0)
+                throw Invalid();
+            if (hasImaginary && i > 0 && character is (byte)'+' or (byte)'-' && text[i - 1] is not ((byte)'e' or (byte)'E'))
+                split = i;
         }
+        if (!hasImaginary) return PyComplex.Create(Parse(text), 0, context, span);
         var real = split < 0 ? 0 : Parse(text[..split]);
         var imaginary = split < 0 ? text : text[split..];
-        return PyComplex.Create(real, imaginary is "" or "+" ? 1 : imaginary == "-" ? -1 : Parse(imaginary), context, span);
-        double Parse(string component)
-        {
-            try
-            {
-                var owned = PyString.FromString(component, context.MemoryGovernor, span);
-                return (double)Float([owned], span, context);
-            }
-            catch (LythonRuntimeException ex) when (ex.ExceptionType == "ValueError") { throw Invalid(); }
-        }
+        return PyComplex.Create(real, imaginary.IsEmpty || imaginary.SequenceEqual("+"u8) ? 1
+            : imaginary.SequenceEqual("-"u8) ? -1 : Parse(imaginary), context, span);
+
+        double Parse(ReadOnlySpan<byte> component) => TryParseFloatText(component, unicode: true, context, span, out var number)
+            ? number : throw Invalid();
         LythonRuntimeException Invalid() => new("ValueError", "complex() arg is a malformed string", span);
     }
 

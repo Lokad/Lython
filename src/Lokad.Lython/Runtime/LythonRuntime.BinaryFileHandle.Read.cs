@@ -8,6 +8,8 @@ internal sealed partial class LythonRuntime
     {
         internal sealed partial class BinaryFileHandle
         {
+            private static readonly PyBytes EmptyRead = new([]);
+
             private async ValueTask RefillAsync(LythonSourceSpan? span, bool asynchronous)
             {
                 if (_windowConsumed < _windowLength || _eof) return;
@@ -34,6 +36,11 @@ internal sealed partial class LythonRuntime
                 EnsureReadable(span);
                 if (!line && size < -1)
                     throw new LythonRuntimeException("ValueError", "read length must be non-negative or -1", span);
+                if (size == 0 || _eof)
+                {
+                    _services.CheckExecution(span);
+                    return EmptyRead;
+                }
                 var result = new GovernedByteBuilder(_services.MemoryGovernor, span);
                 try
                 {
@@ -67,7 +74,7 @@ internal sealed partial class LythonRuntime
                         if (size > 0) size -= count;
                         if (ended) break;
                     }
-                    return result.ToPyBytesAndRelease();
+                    return result.Length == 0 ? EmptyRead : result.ToPyBytesAndRelease();
                 }
                 finally { result.Release(); }
             }

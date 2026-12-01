@@ -301,48 +301,57 @@ internal sealed class PyZipIterator : PyIteratorBase, IPyAsyncIteratorValue
             _cursors[i] = PyIteration.Cursor.Create(iterables[i], _span, context);
     }
 
-    internal void InitializeCursors(CallArgumentValue[] arguments, LythonRuntime.ExecutionContext context)
+    internal async ValueTask InitializeCursorsAsync(CallArgumentValue[] arguments,
+        LythonRuntime.ExecutionContext context, bool asynchronous)
     {
         var index = 0;
         foreach (var argument in arguments)
-            if (argument.IsPositional) _cursors[index++] = PyIteration.Cursor.Create(argument.Value, _span, context);
+        {
+            if (!argument.IsPositional) continue;
+            context.CheckExecution(_span);
+            _cursors[index++] = asynchronous
+                ? await PyIteration.Cursor.CreateAsync(argument.Value, _span, context).ConfigureAwait(false)
+                : PyIteration.Cursor.Create(argument.Value, _span, context);
+        }
     }
 
     internal void DiscardUnpublishedStorage()
     {
+        var cursors = _cursors;
         _cursors = [];
         var bytes = _storageBytes;
         _storageBytes = 0;
-        _governor.Release(bytes);
+        try
+        {
+            foreach (var cursor in cursors) cursor?.Dispose();
+        }
+        finally { _governor.Release(bytes); }
     }
 
     public override PyIterationResult TryMoveNext()
     {
         if (!CanPull) return PyIterationResult.End;
-        var funding = checked(32L + 80L * Arity);
-        _governor.Reserve(funding, _span);
-        try
-        {
-            var items = new object[Arity];
-            return Pull(new(items, default, reverse: false))
-                ? PyIterationResult.Yield(PyTuple.FromOwnedArray(items, _governor, _span)) : PyIterationResult.End;
-        }
-        finally { _governor.ReleaseReserved(funding); }
+        using var funding = ReserveRow();
+        var items = new object[Arity];
+        return Pull(new(items, default, reverse: false)) ? CompleteRow(items, funding) : PyIterationResult.End;
     }
 
     public async ValueTask<PyIterationResult> TryMoveNextAsync()
     {
         if (!CanPull) return PyIterationResult.End;
-        var funding = checked(32L + 80L * Arity);
-        _governor.Reserve(funding, _span);
-        try
-        {
-            var items = new object[Arity];
-            return await PullBufferedAsync(items, default).ConfigureAwait(false) >= 0
-                ? PyIterationResult.Yield(PyTuple.FromOwnedArray(items, _governor, _span)) : PyIterationResult.End;
-        }
-        finally { _governor.ReleaseReserved(funding); }
+        using var funding = ReserveRow();
+        var items = new object[Arity];
+        return await PullBufferedAsync(items, default).ConfigureAwait(false) >= 0
+            ? CompleteRow(items, funding) : PyIterationResult.End;
     }
+
+    private MemoryGovernor.TemporaryMemoryReservation ReserveRow()
+        => _governor.ReserveTemporary(checked(PyTuple.EstimateApproximateBytes(Arity)
+            + RuntimeMemoryEstimates.ScalarStorageBytes * Arity), _span);
+
+    private PyIterationResult CompleteRow(object[] items, MemoryGovernor.TemporaryMemoryReservation funding)
+        => PyIterationResult.Yield(PyTuple.FromReservedOwnedArray(items, _governor, _span, funding,
+            reservedScalarBytes: RuntimeMemoryEstimates.ScalarStorageBytes * items.Length));
 
     internal int Arity => _cursors.Length;
 

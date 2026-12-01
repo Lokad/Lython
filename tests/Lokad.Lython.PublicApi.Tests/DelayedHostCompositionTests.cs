@@ -527,6 +527,41 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task ZipValidatesKeywordsBeforeAwaitingTruthAndAcquiringSources()
+    {
+        await AssertAsyncMatchesSync("""
+            seen = []
+
+            class Strict:
+                def __bool__(self):
+                    with open('/r.txt') as stream:
+                        seen.append('strict ' + stream.readline().strip())
+                    return False
+
+            class Source:
+                def __init__(self, label, values):
+                    self.label = label
+                    self.values = values
+                def __iter__(self):
+                    with open('/r.txt') as stream:
+                        seen.append(self.label + ' ' + stream.readline().strip())
+                    return iter(self.values)
+
+            def rows(options):
+                return list(zip(Source('left', [1, 2]), Source('right', [3]), **options))
+
+            try:
+                rows({'strict': Strict(), 'bad': True})
+            except TypeError:
+                assert seen == []
+
+            result = rows({'strict': Strict()})
+            assert result == [(1, 3)]
+            return seen
+            """, new List<object?> { "strict 3", "left 3", "right 3" });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

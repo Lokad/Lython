@@ -49,5 +49,7 @@ harness for host-mediated scenarios. Shared-memory admission, cooperative
 cancellation and managed stack/representation bounds apply. `--compare-python`
 executes the supplied source with the selected local
 CPython executable in isolated UTF-8 mode, so use it only for trusted audit
-snippets. Managed exceptions that escape `LythonEngine.Run` are reported with a
+snippets. CPython `SystemExit` statuses outside the public Int32 range appear
+as a null comparison exit code with a note. Later batch entries still run.
+Managed exceptions that escape `LythonEngine.Run` are reported with a
 `CLR:` failure type so later batch cases can continue.

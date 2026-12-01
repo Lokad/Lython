@@ -51,7 +51,7 @@ internal sealed partial class LythonRuntime
                 {
                     case "close": case "__exit__":
                         await CloseAsync(span, asynchronous).ConfigureAwait(false);
-                        return name == "close" ? PyNone.Instance : false;
+                        return PyNone.Instance;
                     case "read": case "readline":
                     {
                         var size = args.Length == 0 || args[0] is PyNone ? -1

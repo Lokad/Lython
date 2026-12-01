@@ -19,7 +19,7 @@ public sealed class BinaryFileAccountingTests
         Assert.True(handle.TryGetMember("read", out var method));
         var result = Assert.IsType<PyBytes>(Assert.IsAssignableFrom<LythonRuntime.ICallable>(method).Invoke([], Span, context));
         Assert.Equal(0, result.Length);
-        handle.Exit();
+        ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         Assert.Equal(LythonRuntime.ExecutionContext.BinaryFileHandle.ShellBytes, handle.OwnedBytes);
     }
 
@@ -87,7 +87,7 @@ public sealed class BinaryFileAccountingTests
             Assert.IsAssignableFrom<LythonRuntime.ICallable>(method).Invoke([], Span, context));
         Assert.Same(context.MemoryGovernor.AdmissionFailure, failure);
         Assert.Equal(readHeadroom < 1024 ? 0 : 1, host.RangedReadCount);
-        handle.Exit();
+        ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         Assert.Equal(LythonRuntime.ExecutionContext.BinaryFileHandle.ShellBytes, context.MemoryGovernor.CurrentCommittedBytes);
         Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
     }
@@ -115,7 +115,7 @@ public sealed class BinaryFileAccountingTests
             Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
             Assert.Equal(0, host.RangedReadCount);
         }
-        finally { handle.Exit(); }
+        finally { ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance); }
         Assert.Equal(1, host.ClosedFileCount);
     }
 
@@ -131,12 +131,12 @@ public sealed class BinaryFileAccountingTests
         var value = Assert.IsType<PyBytes>(Assert.IsAssignableFrom<LythonRuntime.ICallable>(method)
             .Invoke([CallArgumentValue.Positional(new System.Numerics.BigInteger(1))], Span, context));
         var before = context.MemoryGovernor.CurrentCommittedBytes;
-        handle.Exit();
+        ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         Assert.Equal(before - 1024, context.MemoryGovernor.CurrentCommittedBytes);
         Assert.Equal(1, value.Length);
         Assert.Equal((byte)0, value.Bytes[0]);
         Assert.Equal(LythonRuntime.ExecutionContext.BinaryFileHandle.ShellBytes, handle.OwnedBytes);
-        handle.Exit();
+        ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         Assert.Equal(before - 1024, context.MemoryGovernor.CurrentCommittedBytes);
         GC.KeepAlive(handle);
     }
@@ -162,7 +162,7 @@ public sealed class BinaryFileAccountingTests
             Assert.Equal(before, context.MemoryGovernor.CurrentCommittedBytes);
             Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
         }
-        handle.Exit();
+        ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         Assert.True(handle.IsClosed);
         Assert.Equal(input.ToArray(), host.ReadBytes("/blob"));
         Assert.Equal(LythonRuntime.ExecutionContext.BinaryFileHandle.ShellBytes, handle.OwnedBytes);

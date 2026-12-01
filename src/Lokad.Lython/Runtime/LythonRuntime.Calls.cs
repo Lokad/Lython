@@ -3593,10 +3593,10 @@ internal sealed partial class LythonRuntime
         }
 
         public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
-        {
-            context.CheckExecution(span);
-            return Zip(arguments, span, context);
-        }
+            => ZipAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+        public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => ZipAsync(arguments, span, context, true);
 
         public PyString RenderPython(PyRenderingContext context) => PyString.FromString($"<class '{Name}'>");
         public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);

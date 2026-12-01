@@ -32,6 +32,30 @@ public sealed class ZipStatePreflightTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task RowTransfersItsPreflightOnceIntoTheYieldedTuple(bool asynchronous)
+    {
+        var budget = new LythonMemoryBudget(65536);
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions { MemoryBudget = budget });
+        var source = new CountingSource();
+        var zip = new PyZipIterator([source], false, Span, context);
+        var bytes = PyTuple.EstimateStorageBytes([BigInteger.One]);
+        var committed = context.MemoryGovernor.CurrentCommittedBytes;
+        var funding = budget.LimitBytes!.Value - committed - bytes;
+        context.MemoryGovernor.Reserve(funding, Span);
+        try
+        {
+            var row = await (asynchronous ? zip.TryMoveNextAsync() : new ValueTask<PyIterationResult>(zip.TryMoveNext()));
+            Assert.Equal(1, source.Pulls);
+            Assert.Equal(BigInteger.One, Assert.IsType<PyTuple>(row.Value)[0]);
+            Assert.Equal(committed + bytes, context.MemoryGovernor.CurrentCommittedBytes);
+            Assert.Equal(funding, context.MemoryGovernor.CurrentReservedBytes);
+        }
+        finally { context.MemoryGovernor.ReleaseReserved(funding); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task DeniedRowPreflightDoesNotConsumeAndStopsFurtherPulls(bool asynchronous)
     {
         var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(65536) },regexProvider:Utf8RegexProvider.Instance);
@@ -70,11 +94,12 @@ public sealed class ZipStatePreflightTests
         var source = new CountingSource();
         var zip = new PyZipIterator([source], false, Span, context);
         var held = Assert.IsType<PyTuple>(asynchronous ? (await zip.TryMoveNextAsync()).Value : Pull(zip));
-        var rowBytes = PyTuple.EstimateStorageBytes([BigInteger.One]);
-        // Admit the working row buffer, leaving one byte too little for the
-        // tuple's actual storage. The held row must remain funded and usable.
+        source.Value = BigInteger.One << 1024;
+        var rowBytes = PyTuple.EstimateStorageBytes([source.Value]);
+        // The large scalar exceeds the ordinary preflight headroom. Leave one
+        // byte too little for that payload while funding the earlier row.
         var funding = ((LythonMemoryBudget)context.MemoryGovernor.Budget!).LimitBytes!.Value
-            - context.MemoryGovernor.CurrentCommittedBytes - (32 + 80) - rowBytes + 1;
+            - context.MemoryGovernor.CurrentCommittedBytes - rowBytes + 1;
         context.MemoryGovernor.Reserve(funding, Span);
         var reserved = context.MemoryGovernor.CurrentReservedBytes;
         var committed = context.MemoryGovernor.CurrentCommittedBytes;
@@ -101,12 +126,13 @@ public sealed class ZipStatePreflightTests
     private sealed class CountingSource : IPyAsyncIteratorValue
     {
         internal int Pulls;
-        public PyIterationResult TryMoveNext() {             Pulls++; return PyIterationResult.Yield(BigInteger.One); }
+        internal BigInteger Value = BigInteger.One;
+        public PyIterationResult TryMoveNext() { Pulls++; return PyIterationResult.Yield(Value); }
         public async ValueTask<PyIterationResult> TryMoveNextAsync()
         {
             await Task.Yield();
             Pulls++;
-            return PyIterationResult.Yield(BigInteger.One);
+            return PyIterationResult.Yield(Value);
         }
         public IEnumerable<object> Iterate() => PyIteration.EnumerateIterator(this);
     }

@@ -32,7 +32,7 @@ public sealed class BinaryFileScopeLifetimeTests
         Assert.Equal(funded, budget.ReservedBytes);
         Assert.True(funded >= handle.OwnedBytes);
         Assert.Throws<LythonRuntimeException>(() => context.MemoryGovernor.Reserve(16000, null));
-        if (!close) handle.Exit();
+        if (!close) ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
         GC.KeepAlive(handle);
         handle = null!;
@@ -51,7 +51,7 @@ public sealed class BinaryFileScopeLifetimeTests
         frame.Variables["unrelated"] = payload;
         var handle = LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", mode, frame, new(0, 0, 0, 0), false)
             .GetAwaiter().GetResult();
-        if (close) handle.Exit();
+        if (close) ((IPyContextManager)handle).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
         return (handle, new(frame), new(payload));
     }
 }

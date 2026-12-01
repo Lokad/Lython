@@ -77,15 +77,19 @@ internal sealed partial class LythonRuntime
 
     private static double ParseFloatText(ReadOnlySpan<byte> source, ExecutionContext context, LythonSourceSpan span,
         PyBytes? byteSource = null)
+        => TryParseFloatText(source, byteSource is null, context, span, out var number)
+            ? number : throw TextConversionError(source, "could not convert string to float: ", context, span, byteSource);
+
+    private static bool TryParseFloatText(ReadOnlySpan<byte> source, bool unicode, ExecutionContext context,
+        LythonSourceSpan span, out double number)
     {
         context.CheckExecution(span);
-        if (TryParseShortDecimalFloat(source, out var exact))
+        if (TryParseShortDecimalFloat(source, out number))
         {
             context.CheckExecution(span);
-            return exact;
+            return true;
         }
 
-        var unicode = byteSource is null;
         var input = TrimNumericWhitespace(source, unicode, context, span);
         if (input.Length is > 0 and <= 4096)
         {
@@ -95,24 +99,24 @@ internal sealed partial class LythonRuntime
             var lead = input[0];
             if (lead is (byte)'+' or (byte)'-' && input.Length > 1) lead = input[1];
             if ((lead is >= (byte)'0' and <= (byte)'9' or (byte)'.') &&
-                Utf8Parser.TryParse(input, out double direct, out var consumed) && consumed == input.Length)
+                Utf8Parser.TryParse(input, out number, out var consumed) && consumed == input.Length)
             {
                 context.CheckExecution(span);
-                return direct;
+                return true;
             }
-            if (unicode && TryParseShortDecimalFloat(input, out direct, allowUnicodeDigits: true))
+            if (unicode && TryParseShortDecimalFloat(input, out number, allowUnicodeDigits: true))
             {
                 context.CheckExecution(span);
-                return direct;
+                return true;
             }
         }
         // Short tokens can validate and normalize together in existing stack
         // scratch. Wide ASCII tokens still avoid admitting a temporary buffer.
         var valid = input.Length <= FloatNormalizationStackBytes
-            ? TryParseNormalizedFloat(input, unicode, context, span, out var number)
+            ? TryParseNormalizedFloat(input, unicode, context, span, out number)
             : TryParseWideFloat(input, unicode, context, span, out number);
         context.CheckExecution(span);
-        return valid ? number : throw TextConversionError(source, "could not convert string to float: ", context, span, byteSource);
+        return valid;
     }
 
     private static bool TryParseShortDecimalFloat(ReadOnlySpan<byte> input, out double result, bool allowUnicodeDigits = false)

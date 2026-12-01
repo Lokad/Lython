@@ -119,7 +119,7 @@ internal sealed partial class Parser
                 SkipGroupedExpressionTrivia();
                 if (CurrentToken == Token.For && form.Kind == CallArgumentKind.Positional)
                 {
-                    if (!TryParseComprehensionClauses(out var clauses, out _))
+                    if (!TryParseComprehensionClauses(out var clauses))
                     {
                         return null;
                     }

@@ -4,6 +4,25 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class FormattedFieldLexicalTests
 {
+    [Fact]
+    public async Task BackslashBeforeFormattedBracesRemainsLiteral()
+    {
+        var engine = new LythonEngine();
+        using var compiled = engine.Compile("""
+            print(f"\{1}\{2}", f"\{{", f"\}}", rf"\{3}")
+            """);
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(d => d.Message)));
+        using var sync = compiled.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("\\1\\2 \\{ \\} \\3\n", sync.StandardOutput);
+        using var asyncResult = await compiled.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        using var invalid = engine.Compile("""print(f"\}")""");
+        Assert.False(invalid.IsValid);
+    }
+
     public static IEnumerable<object[]> Cases()
     {
         yield return new object[]

@@ -57,9 +57,12 @@ internal sealed partial class LythonRuntime
                     context.State.TrackOpenResource(handle);
                     await handle._file.OpenAsync(path, HostOpenOptions(operation), span, asynchronous).ConfigureAwait(false);
                     context.CheckExecution(span);
-                    var length = handle._file.LengthHint(span);
-                    handle._windowBytes = length is >= 0 and < DefaultWindowBytes
-                        ? Math.Max(256, (int)length.Value) : DefaultWindowBytes;
+                    if (operation == FileOpenMode.Read)
+                    {
+                        var length = handle._file.LengthHint(span);
+                        handle._windowBytes = length is >= 0 and < DefaultWindowBytes
+                            ? Math.Max(256, (int)length.Value) : DefaultWindowBytes;
+                    }
                     handle._position = handle._file.Position(span);
                     return handle;
                 }
@@ -130,18 +133,6 @@ internal sealed partial class LythonRuntime
                 }
             }
 
-            public object Exit()
-            {
-                CloseAsync(null, asynchronous: false).GetAwaiter().GetResult();
-                return false;
-            }
-
-            public async ValueTask<object> ExitAsync()
-            {
-                await CloseAsync(null, asynchronous: true).ConfigureAwait(false);
-                return false;
-            }
-
             private async ValueTask CloseAsync(LythonSourceSpan? span, bool asynchronous)
             {
                 if (_closed) return;
@@ -183,11 +174,13 @@ internal sealed partial class LythonRuntime
                 => ValueTask.FromResult(((IPyContextManager)this).Enter());
             bool IPyContextManager.Exit(object exceptionType, object exceptionValue, object traceback)
             {
-                Exit(); return false;
+                CloseAsync(null, asynchronous: false).GetAwaiter().GetResult();
+                return false;
             }
             async ValueTask<bool> IPyAsyncContextManager.ExitAsync(object exceptionType, object exceptionValue, object traceback)
             {
-                await ExitAsync().ConfigureAwait(false); return false;
+                await CloseAsync(null, asynchronous: true).ConfigureAwait(false);
+                return false;
             }
         }
     }
