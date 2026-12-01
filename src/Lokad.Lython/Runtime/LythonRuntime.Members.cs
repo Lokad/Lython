@@ -2357,29 +2357,47 @@ internal sealed partial class LythonRuntime
                     return contained;
                 });
 
+        private static BoundCallable CreateIsDisjoint(object view, LythonCallableSignature signature)
+            => BoundCallable.Create(
+                (arguments, span, context) => IsDisjointAsync(view, arguments[0], context, span, asynchronous: false).GetAwaiter().GetResult(),
+                signature,
+                (arguments, span, context) => IsDisjointAsync(view, arguments[0], context, span, asynchronous: true));
+
+        private static async ValueTask<object> IsDisjointAsync(object view, object other, ExecutionContext context,
+            LythonSourceSpan span, bool asynchronous)
+        {
+            await using var cursor = asynchronous
+                ? await PyIteration.Cursor.CreateAsync(other, span, context).ConfigureAwait(false)
+                : PyIteration.Cursor.Create(other, span, context);
+            while ((asynchronous
+                ? await cursor.TryMoveNextAsync().ConfigureAwait(false)
+                : cursor.TryMoveNext()) is { HasValue: true } item)
+            {
+                var contained = asynchronous
+                    ? await PyContainment.ContainsWithProtocolsAsync(view, item.Value, context, span).ConfigureAwait(false)
+                    : PyContainment.ContainsWithProtocols(view, item.Value, context, span);
+                context.CheckExecution(span);
+                if (contained)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         public static bool TryGetKeysMember(DictKeysView view, string name, [MaybeNullWhen(false)] out object value)
         {
             value = name switch
             {
-                "isdisjoint" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    foreach (var item in PyIteration.Cursor.Create(arguments[0], span, context))
-                    {
-                        if (view.Source.ContainsKey(ValidateDictionaryKey(item, span)))
-                        {
-                            return false;
-                        }
-                    }
-
-                    return true;
-                }, DictKeysIsDisjointSignature),
+                "isdisjoint" => CreateIsDisjoint(view, DictKeysIsDisjointSignature),
                 "__iter__" => BoundCallable.CreateNoArguments(view, "dict_keys.__iter__", static (receiver, span, context) =>
                 {
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
                     var dictKeysIterResult = PyEnumerableIterator.Create(receiver, span, context);
                     return dictKeysIterResult;
                 }),
-                "__len__" => BoundCallable.CreateNoArguments(view, "dict_keys.__len__", static (receiver, span, context) => Len([receiver], span, context)),
+                "__len__" => BoundCallable.CreateNoArguments(view, "dict_keys.__len__", static (receiver, span, context) => GetLength(receiver, span, context)),
                 "__contains__" => CreateContains(view, DictKeysContainsSignature),
                 "__or__" => BoundCallable.Create((arguments, span, context) =>
                 {
@@ -2487,7 +2505,7 @@ internal sealed partial class LythonRuntime
                     var dictValuesIterResult = PyEnumerableIterator.Create(receiver, span, context);
                     return dictValuesIterResult;
                 }),
-                "__len__" => BoundCallable.CreateNoArguments(view, "dict_values.__len__", static (receiver, span, context) => Len([receiver], span, context)),
+                "__len__" => BoundCallable.CreateNoArguments(view, "dict_values.__len__", static (receiver, span, context) => GetLength(receiver, span, context)),
                 "__hash__" => PyNone.Instance,
                 "__reversed__" => BoundCallable.Create((arguments, span, context) =>
                 {
@@ -2510,26 +2528,14 @@ internal sealed partial class LythonRuntime
         {
             value = name switch
             {
-                "isdisjoint" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    using var _ambientScope = PyStructuralGuard.PushAmbient(context, span);
-                    foreach (var item in PyIteration.Cursor.Create(arguments[0], span, context))
-                    {
-                        if (item is PyTuple pair && pair.Count == 2 && view.Source.TryGetValue(ValidateDictionaryKey(pair[0], span), out var found) && PyEquality.AreEqual(found, pair[1]))
-                        {
-                            return false;
-                        }
-                    }
-
-                    return true;
-                }, DictItemsIsDisjointSignature),
+                "isdisjoint" => CreateIsDisjoint(view, DictItemsIsDisjointSignature),
                 "__iter__" => BoundCallable.CreateNoArguments(view, "dict_items.__iter__", static (receiver, span, context) =>
                 {
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
                     var dictItemsIterResult = PyEnumerableIterator.Create(receiver, span, context);
                     return dictItemsIterResult;
                 }),
-                "__len__" => BoundCallable.CreateNoArguments(view, "dict_items.__len__", static (receiver, span, context) => Len([receiver], span, context)),
+                "__len__" => BoundCallable.CreateNoArguments(view, "dict_items.__len__", static (receiver, span, context) => GetLength(receiver, span, context)),
                 "__contains__" => CreateContains(view, DictItemsContainsSignature),
                 "__or__" => BoundCallable.Create((arguments, span, context) =>
                 {

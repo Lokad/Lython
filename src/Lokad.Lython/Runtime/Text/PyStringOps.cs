@@ -181,15 +181,15 @@ internal static partial class PyStringOps
 
     internal static PyString Center(PyString value, int width, PyString? fillChar,
         MemoryGovernor governor, LythonSourceSpan span, CancellationToken cancellationToken)
-        => Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Center, governor, span, cancellationToken);
+        => Pad(value, width, fillChar ?? PyString.FromAsciiCharacter((byte)' '), PadMode.Center, governor, span, cancellationToken);
 
     internal static PyString LJust(PyString value, int width, PyString? fillChar,
         MemoryGovernor governor, LythonSourceSpan span, CancellationToken cancellationToken)
-        => Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Left, governor, span, cancellationToken);
+        => Pad(value, width, fillChar ?? PyString.FromAsciiCharacter((byte)' '), PadMode.Left, governor, span, cancellationToken);
 
     internal static PyString RJust(PyString value, int width, PyString? fillChar,
         MemoryGovernor governor, LythonSourceSpan span, CancellationToken cancellationToken)
-        => Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Right, governor, span, cancellationToken);
+        => Pad(value, width, fillChar ?? PyString.FromAsciiCharacter((byte)' '), PadMode.Right, governor, span, cancellationToken);
 
     internal static PyString ZFill(PyString value, int width, MemoryGovernor? governor,
         LythonSourceSpan? span, CancellationToken cancellationToken)

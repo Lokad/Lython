@@ -406,6 +406,30 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task DictViewIsDisjointAwaitsIterationAndItemEquality()
+    {
+        await AssertAsyncMatchesSync("""
+            seen = []
+            class Source:
+                def __init__(self, value):
+                    self.value = value
+                def __iter__(self):
+                    with open('/r.txt') as stream:
+                        seen.append(stream.readline().strip())
+                    return iter([self.value])
+            class Value:
+                def __eq__(self, other):
+                    with open('/r.txt') as stream:
+                        seen.append('eq')
+                        return stream.readline().strip() == other
+            data = {'match': Value()}
+            assert not data.keys().isdisjoint(Source('match'))
+            assert not data.items().isdisjoint(Source(('match', '3')))
+            return seen
+            """, new List<object?> { "3", "3", "eq" });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

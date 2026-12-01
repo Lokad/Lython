@@ -164,6 +164,8 @@ internal static class AnnotationDiagnostics
                     foreach (var matchCase in matchStatement.Cases)
                     {
                         var caseBindings = bindings.Clone();
+                        if (matchCase.PreparedBindings is { } captures)
+                            foreach (var name in captures.Values) caseBindings.BindUnknown(name);
                         AnalyzeStatements(matchCase.Body, diagnostics, caseBindings, returnAnnotation, lastChecks, exportBindings: true);
                         if (merged is null) merged = caseBindings;
                         else merged.JoinBranch(caseBindings);
@@ -284,10 +286,16 @@ internal static class AnnotationDiagnostics
             NoneLiteralExpressionSyntax => SimpleType.None,
             ParenthesizedExpressionSyntax parenthesized => TryGetAnnotationType(parenthesized.Inner),
             SubscriptExpressionSyntax subscript => TryGetAnnotationType(subscript.Target),
-            BinaryExpressionSyntax binary when binary.Operator == BinaryOperatorSyntax.BitwiseOr
-                => TryGetAnnotationType(binary.Left) | TryGetAnnotationType(binary.Right),
+            BinaryExpressionSyntax binary when binary.Operator == BinaryOperatorSyntax.BitwiseOr => TryGetUnionType(binary),
             _ => SimpleType.Unknown
         };
+    }
+
+    private static SimpleType TryGetUnionType(BinaryExpressionSyntax union)
+    {
+        var left = TryGetAnnotationType(union.Left);
+        var right = TryGetAnnotationType(union.Right);
+        return left == SimpleType.Unknown || right == SimpleType.Unknown ? SimpleType.Unknown : left | right;
     }
 
     private static SimpleType TryGetValueType(ExpressionSyntax? value, AbstractState bindings)

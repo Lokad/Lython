@@ -22,11 +22,7 @@
     <ProjectReference Include="../Lokad.Lython.WorkerFixture/Lokad.Lython.WorkerFixture.csproj" ReferenceOutputAssembly="false" OutputItemType="WorkerFixtureOutput" />
   </ItemGroup>
 
-  <!--
-    Shared test-only host fixture, source-linked from the white-box harness
-    (R27). The mock host only uses the public embedding API, so both test
-    assemblies compile the same file without a friend assembly.
-  -->
+  <!-- Shared test fixtures and benchmark sources use the public embedding API. -->
   <ItemGroup>
     <Compile Include="..\Lokad.Lython.Tests\Harness\MockLythonHost.cs" Link="Harness\MockLythonHost.cs" />
     <Compile Include="..\Lokad.Lython.Tests\Harness\MockLythonHost.Files.cs" Link="Harness\MockLythonHost.Files.cs" />
@@ -35,11 +31,7 @@
     <Compile Include="..\Lokad.Lython.Tests\Harness\ObservedValueTask.cs" Link="Harness\ObservedValueTask.cs" />
     <Compile Include="..\Lokad.Lython.Tests\Harness\FixtureFiles.cs" Link="Harness\FixtureFiles.cs" />
     <Compile Include="..\Lokad.Lython.Tests\Harness\DelayedLythonHost.cs" Link="Harness\DelayedLythonHost.cs" />
-    <Compile Include="..\Lokad.Lython.Tests\Harness\FixtureLoader.cs" Link="Harness\FixtureLoader.cs" />
-    <Compile Include="..\Lokad.Lython.Tests\Harness\ProtectedLoopPrograms.cs" Link="Harness\ProtectedLoopPrograms.cs" />
     <Compile Include="..\Lokad.Lython.Tests\Harness\NativeOperationSources.cs" Link="Harness\NativeOperationSources.cs" />
-    <Compile Include="..\Lokad.Lython.Tests\Harness\FixtureAssertions.cs" Link="Harness\FixtureAssertions.cs" />
-    <Compile Include="..\Lokad.Lython.Tests\Harness\SubprocessProbeRunner.cs" Link="Harness\SubprocessProbeRunner.cs" />
     <Compile Include="..\..\benchmarks\Lokad.Lython.Benchmarks\Comparison\WorkloadCatalog.cs" Link="Benchmarks\WorkloadCatalog.cs" />
     <Compile Include="..\..\benchmarks\Lokad.Lython.Benchmarks\Comparison\ComparisonFileFixture.cs" Link="Benchmarks\ComparisonFileFixture.cs" />
     <Compile Include="..\..\benchmarks\Lokad.Lython.Benchmarks\Comparison\ComparisonFileHost.cs" Link="Benchmarks\ComparisonFileHost.cs" />

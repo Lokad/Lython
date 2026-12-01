@@ -11,7 +11,6 @@ internal static class FixtureLoader
             throw new DirectoryNotFoundException($"Fixture directory does not exist: {fixtureDirectory}.");
 
         return new LythonFixture(
-            fixtureDirectory,
             File.ReadAllText(Path.Combine(fixtureDirectory, "script.py")),
             LoadTree(Path.Combine(fixtureDirectory, "input")),
             LoadTree(Path.Combine(fixtureDirectory, "expected")),
@@ -48,7 +47,6 @@ internal static class FixtureLoader
 }
 
 internal sealed record LythonFixture(
-    string Directory,
     string Script,
     IReadOnlyDictionary<string, string> InputFiles,
     IReadOnlyDictionary<string, string> ExpectedFiles,

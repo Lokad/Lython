@@ -165,6 +165,8 @@ return "|".join(vals)
     public async Task DictViewIsDisjoint_MatchesPythonShapes()
     {
         const string source = """
+from collections import namedtuple
+
 d = {"a": 1, "b": 2}
 vals = []
 vals.append(str(d.keys().isdisjoint(["c"])))
@@ -175,14 +177,19 @@ vals.append(str(d.items().isdisjoint([("c", 3)])))
 vals.append(str(d.items().isdisjoint([("a", 1)])))
 vals.append(str(d.items().isdisjoint([("a", 9)])))
 vals.append(str(d.items().isdisjoint([["a", 1]])))
+Pair = namedtuple("Pair", "key value")
+vals.append(str(d.items().isdisjoint([Pair("a", 1)])))
 vals.append(str({}.keys().isdisjoint([])))
 vals.append(str({}.items().isdisjoint([])))
 vals.append(str(d.keys().isdisjoint(d.keys())))
 vals.append(str(d.items().isdisjoint(d.items())))
+keys, values, items = d.keys(), d.values(), d.items()
+d["c"] = 3
+vals.append(str((keys.__len__(), values.__len__(), items.__len__())))
 return "|".join(vals)
 """;
 
-        const string expected = "True|False|False|True|True|False|True|True|True|True|False|False";
+        const string expected = "True|False|False|True|True|False|True|True|False|True|True|False|False|(3, 3, 3)";
 
         var sync = new LythonEngine(Utf8RegexProvider.Instance).Run(source, new MockLythonHost());
         Assert.True(sync.Success, sync.Failure?.Message);

@@ -172,7 +172,7 @@ internal static partial class StaticContracts
             Add("pop", 0, 1, "LA3123", "list.pop([index]) expects zero or one argument.", StaticReturnShape.ListElement, StaticMutationKind.MutatesReceiver, "index");
             Add("reverse", 0, 0, "LA3123", "list.reverse() expects no arguments.", StaticReturnShape.None, StaticMutationKind.MutatesReceiver);
             entries.Add("sort", (new StaticCallableContract(AbstractValueKind.List, "sort",
-                "LA3123", "list.sort(*, key=None, reverse=False) expects optional key/reverse keyword arguments.",
+                "LA3123", "list.sort(*, key=None, reverse=False) expects keyword-only arguments.",
                 StaticMutationKind.MutatesReceiver, new StaticCallShapeContract(LythonRuntime.ListMembers.ListSortSignature)), StaticReturnShape.None));
             Add("copy", 0, 0, "LA3124", "list.copy() expects no arguments.", StaticReturnShape.ListSame, StaticMutationKind.None);
             Add("__iter__", 0, 0, "LA3124", "list.__iter__() expects no arguments.", null, StaticMutationKind.None);

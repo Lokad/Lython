@@ -13,6 +13,15 @@ public sealed class JsonIntegerEmissionTests
         await AssertBoth(source, string.Concat(Enumerable.Repeat(expected + "\n", 3)) + string.Concat(Enumerable.Repeat(key + "\n", 3)));
     }
 
+    [Fact]
+    public async Task LargeIntegerKeysAndValuesCrossTheNativeCopyWindow()
+        => await AssertBoth("""
+            import json
+            value = 10 ** 4096
+            digits = '1' + '0' * 4096
+            print(json.dumps({-value: value}, separators=(',', ':')) == '{"-' + digits + '":' + digits + '}')
+            """, "True\n");
+
     public static TheoryData<string, string> Controls => new()
     {
         { "mapping={10:'ten',2:'two'}\noptions={'sort_keys':True}", "{\"2\": \"two\", \"10\": \"ten\"}" },

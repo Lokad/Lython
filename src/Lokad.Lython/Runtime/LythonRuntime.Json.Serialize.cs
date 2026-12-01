@@ -202,6 +202,7 @@ internal sealed partial class LythonRuntime
             // its scratch and text coexist with admitted native output capacity.
             using var scratch = context.MemoryGovernor.ReserveTemporary(
                 RuntimeMemoryEstimates.EstimateIntegerRenderingWorkingBytes(value), span);
+            context.CheckExecution(span);
             var rendered = value.ToString(CultureInfo.InvariantCulture);
             context.CheckExecution(span);
             if (quoted) builder.Append((byte)'"');
@@ -215,8 +216,9 @@ internal sealed partial class LythonRuntime
             {
                 context.CheckExecution(span);
                 var count = Math.Min(rendered.Length - offset, 4096);
-                var output = builder.GetWriteWindow(count).Span;
-                for (var i = 0; i < count; i++) output[i] = (byte)rendered[offset + i];
+                var output = builder.GetWriteWindow(count, context.State.CancellationToken).Span;
+                if (System.Text.Ascii.FromUtf16(rendered.AsSpan(offset, count), output, out _) != OperationStatus.Done)
+                    throw new InvalidOperationException("Invariant integer formatting produced non-ASCII text.");
                 builder.Advance(count);
                 offset += count;
             }

@@ -105,6 +105,49 @@ __lython_file.close()
     }
 
     [Fact]
+    public async Task AnnotationDiagnosticsRetainUnknownUnionAlternatives()
+    {
+        var engine = new LythonEngine();
+        using var valid = engine.Compile("""
+            Word = str
+            value: int | Word = "ok"
+
+            def choose(default: int | Word = "default") -> int | Word:
+                return "picked"
+
+            print(value, choose())
+            """);
+        Assert.True(valid.IsValid);
+        using var result = await valid.RunAsync(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("ok picked\n", result.StandardOutput);
+
+        using var invalid = engine.Compile("value: int | str = []");
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA1080");
+    }
+
+    [Fact]
+    public async Task AnnotationDiagnosticsDoNotReuseValuesShadowedByMatchCaptures()
+    {
+        using var script = new LythonEngine().Compile("""
+            value = 1
+            match "ok":
+                case value:
+                    text: str = value
+                    print(text)
+            """);
+        Assert.True(script.IsValid);
+        using var sync = script.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("ok\n", sync.StandardOutput);
+
+        using var asyncResult = await script.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+    }
+
+    [Fact]
     public void AnnotationDiagnostics_ReportHighConfidenceLiteralMismatches()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
