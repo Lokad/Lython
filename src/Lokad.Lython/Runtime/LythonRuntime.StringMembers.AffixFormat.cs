@@ -12,8 +12,8 @@ internal sealed partial class LythonRuntime
         private sealed class StringAffixFormatMemberProvider : IStringMemberProvider
         {
             // N17: hot fixed signatures hoisted per family.
-        private static readonly LythonCallableSignature StrPartitionSignature = LythonCallableSignature.Create("str.partition", ["sep"], requiredCount: 1, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.None, positionalOnlyCount: 1);
-        private static readonly LythonCallableSignature StrRpartitionSignature = LythonCallableSignature.Create("str.rpartition", ["sep"], requiredCount: 1, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.None, positionalOnlyCount: 1);
+            private static readonly LythonCallableSignature StrPartitionSignature = LythonCallableSignature.Create("str.partition", ["sep"], requiredCount: 1, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.None, positionalOnlyCount: 1);
+            private static readonly LythonCallableSignature StrRpartitionSignature = LythonCallableSignature.Create("str.rpartition", ["sep"], requiredCount: 1, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.None, positionalOnlyCount: 1);
             private static readonly LythonCallableSignature StrRemovePrefixSignature = LythonCallableSignature.Create("str.removeprefix", ["prefix"]);
             private static readonly LythonCallableSignature StrRemoveSuffixSignature = LythonCallableSignature.Create("str.removesuffix", ["suffix"]);
             private static readonly LythonCallableSignature StrFormatMapSignature = LythonCallableSignature.Create("str.format_map", ["mapping"], requiredCount: 1, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.None, positionalOnlyCount: 1);
@@ -37,7 +37,7 @@ internal sealed partial class LythonRuntime
                             throw new LythonRuntimeException("TypeError", $"removeprefix() argument must be str, not {prefixType}", span);
                         }
 
-                        return prefix.Length != 0 && text.StartsWith(prefix)
+                        return prefix.ByteLength != 0 && text.StartsWith(prefix)
                             ? text.SliceByByteRange(prefix.ByteLength, text.ByteLength,
                                 text.OwnerMemoryGovernor ?? context.MemoryGovernor, span, context)
                             : text;
@@ -55,13 +55,13 @@ internal sealed partial class LythonRuntime
                             throw new LythonRuntimeException("TypeError", $"removesuffix() argument must be str, not {suffixType}", span);
                         }
 
-                        return suffix.Length != 0 && text.EndsWith(suffix)
+                        return suffix.ByteLength != 0 && text.EndsWith(suffix)
                             ? text.SliceByByteRange(0, text.ByteLength - suffix.ByteLength,
                                 text.OwnerMemoryGovernor ?? context.MemoryGovernor, span, context)
                             : text;
                     }, StrRemoveSuffixSignature),
-                    "partition" => CreatePartitionMethod("partition", PyStringOps.Partition, StrPartitionSignature),
-                    "rpartition" => CreatePartitionMethod("rpartition", PyStringOps.RPartition, StrRpartitionSignature),
+                    "partition" => CreatePartitionMethod(StrPartitionSignature, reverse: false),
+                    "rpartition" => CreatePartitionMethod(StrRpartitionSignature, reverse: true),
                     "format" => new MethodFormatCallable(text),
                     "format_map" => CreateFormatMappingMethod(),
                     _ => MissingMemberValue.Instance,
@@ -80,15 +80,12 @@ internal sealed partial class LythonRuntime
                             PrepareFormat(text, ref prepared, span, context, mapping: true)));
                 }
 
-                BoundCallable CreatePartitionMethod(
-                    string methodName,
-                    Func<PyString, PyString, MemoryGovernor, LythonSourceSpan?, PyTuple> operation,
-                    LythonCallableSignature signature)
+                BoundCallable CreatePartitionMethod(LythonCallableSignature signature, bool reverse)
                     => BoundCallable.Create((arguments, span, context) =>
                     {
                         if (arguments.Length != 1)
                         {
-                            throw new LythonRuntimeException("TypeError", $"str.{methodName}(sep) expects one string argument.", span);
+                            throw new LythonRuntimeException("TypeError", $"{signature.Name}(sep) expects one string argument.", span);
                         }
 
                         if (!PyStringOps.TryAsString(arguments[0], out var separator))
@@ -96,14 +93,7 @@ internal sealed partial class LythonRuntime
                             throw new LythonRuntimeException("TypeError", "must be str, not " + RuntimeErrors.OperandTypeName(arguments[0]), span);
                         }
 
-                        try
-                        {
-                            return operation(text, separator, context.MemoryGovernor, span);
-                        }
-                        catch (InvalidOperationException ex)
-                        {
-                            throw new LythonRuntimeException("ValueError", ex.Message, span);
-                        }
+                        return PyStringOps.Partition(text, separator, reverse, context, span);
                     }, signature);
             }
         }

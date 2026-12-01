@@ -87,7 +87,8 @@ internal sealed partial class ExecutableScript
         {
             // The eager caller or the retained generator frame already owns
             // the acquired outer iterator on this value stack.
-            var loops = new (int Head, int Exit)[clauses.Count];
+            var outerExit = -1;
+            var innermostHead = -1;
             for (var index = 0; index < clauses.Count; index++)
             {
                 var clause = clauses[index];
@@ -98,7 +99,9 @@ internal sealed partial class ExecutableScript
                 }
                 var head = CreateBlock();
                 var exit = CreateBlock();
-                loops[index] = (head, exit);
+                if (index == 0) outerExit = exit;
+                else AddInstruction(exit, ExecutableInstruction.Jump(innermostHead, span));
+                innermostHead = head;
                 AddInstruction(block, ExecutableInstruction.Jump(head, clause.Span));
                 AddInstruction(head, ExecutableInstruction.ForNext(exit, clause.Iterable.Span));
                 if (forwardsBinding)
@@ -137,10 +140,8 @@ internal sealed partial class ExecutableScript
                 EmitOperation(new ExecutableStoreDictionaryItem(false, clauses.Count), item.Span, block);
             }
             else EmitOperation(new ExecutableAppendDisplay(false, clauses.Count), item.Span, block);
-            AddInstruction(block, ExecutableInstruction.Jump(loops[^1].Head, span));
-            for (var index = clauses.Count - 2; index >= 0; index--)
-                AddInstruction(loops[index + 1].Exit, ExecutableInstruction.Jump(loops[index].Head, span));
-            return loops[0].Exit;
+            AddInstruction(block, ExecutableInstruction.Jump(innermostHead, span));
+            return outerExit;
         }
     }
 }

@@ -117,9 +117,9 @@ public sealed class SubprocessRunnerTests
         var python = SubprocessProbeRunner.ResolveCpython().Python;
         var run = SubprocessProbeRunner.Run(
             python,
-            ["-I", "-X", "utf8", "-c", "import sys; sys.stdout.write('o'*300000); sys.stderr.write('e'*300000)"]);
+            ["-I", "-X", "utf8", "-c", "import sys; sys.stdout.write('λ'+'o'*300000); sys.stderr.write('😀'+'e'*300000)"]);
         Assert.Equal(0, run.ExitCode);
-        Assert.Equal(300000, run.StandardOutput.Length);
-        Assert.Equal(300000, run.StandardError.Length);
+        Assert.Equal("λ" + new string('o', 300000), run.StandardOutput);
+        Assert.Equal("😀" + new string('e', 300000), run.StandardError);
     }
 }

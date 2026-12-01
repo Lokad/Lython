@@ -4,6 +4,37 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class StringMethodCompatibilityTests
 {
+    [Fact]
+    public async Task PartitionAndAffixRemovalPreserveUnicodeBoundariesAndAliases()
+    {
+        using var script = new LythonEngine().Compile("""
+            separator = ''.join(['Ω', 'é'])
+            value = ''.join(['π', separator, '米', separator, '🍎'])
+            first = value.partition(separator)
+            last = value.rpartition(separator)
+            assert first == ('π', 'Ωé', '米Ωé🍎') and first[1] is separator
+            assert last == ('πΩé米', 'Ωé', '🍎') and last[1] is separator
+            assert value.partition('missing')[0] is value
+            assert value.rpartition('missing')[2] is value
+            assert separator.partition(separator) == ('', separator, '')
+            assert separator.rpartition(separator) == ('', separator, '')
+            assert value.removeprefix('πΩ') == 'é米Ωé🍎'
+            assert value.removesuffix('é🍎') == 'πΩé米Ω'
+            assert value.removeprefix('') is value and value.removesuffix('missing') is value
+            try:
+                value.rpartition('')
+            except ValueError as error:
+                return str(error)
+            """);
+        Assert.True(script.IsValid);
+        foreach (var asynchronous in new[] { false, true })
+        {
+            using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("empty separator", result.ReturnValue);
+        }
+    }
+
     [Theory]
     [InlineData("\"banana\".replace(\"na\", \"X\", 1)", "baXna")]
     [InlineData("\"banana\".replace(\"na\", \"X\", 0)", "banana")]

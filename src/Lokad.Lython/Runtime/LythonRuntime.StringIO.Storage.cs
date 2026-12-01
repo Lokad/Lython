@@ -77,24 +77,33 @@ internal sealed partial class LythonRuntime
             long count = 0, translated = 0;
             var seen = 0;
             var previousCr = false;
-            for (var bytes = text.Utf8Span; !bytes.IsEmpty;)
+            if (_newline == "\n")
             {
-                Rune.DecodeFromUtf8(bytes, out var rune, out var consumed);
-                bytes = bytes[consumed..];
-                if ((count & 1023) == 0) _services.CheckExecution(span);
-                count++;
-                var scalar = rune.Value;
-                // History describes the input, even when storage translates it.
-                if (trackNewlines)
-                {
-                    if (previousCr) seen |= scalar == '\n' ? 4 : 1;
-                    else if (scalar == '\n') seen |= 2;
-                }
-                if (translateUniversal && previousCr && scalar == '\n') { previousCr = false; continue; }
-                translated += expandLineFeed && scalar == '\n' ? 2 : 1;
-                previousCr = scalar == '\r';
+                // This policy preserves every scalar and records no history.
+                _services.CheckExecution(span);
+                count = translated = text.GetCharacterCount(_services.CancellationToken, span);
             }
-            if (trackNewlines && previousCr) seen |= 1;
+            else
+            {
+                for (var bytes = text.Utf8Span; !bytes.IsEmpty;)
+                {
+                    Rune.DecodeFromUtf8(bytes, out var rune, out var consumed);
+                    bytes = bytes[consumed..];
+                    if ((count & 1023) == 0) _services.CheckExecution(span);
+                    count++;
+                    var scalar = rune.Value;
+                    // History describes the input, even when storage translates it.
+                    if (trackNewlines)
+                    {
+                        if (previousCr) seen |= scalar == '\n' ? 4 : 1;
+                        else if (scalar == '\n') seen |= 2;
+                    }
+                    if (translateUniversal && previousCr && scalar == '\n') { previousCr = false; continue; }
+                    translated += expandLineFeed && scalar == '\n' ? 2 : 1;
+                    previousCr = scalar == '\r';
+                }
+                if (trackNewlines && previousCr) seen |= 1;
+            }
             if (translated == 0) return BigInteger.Zero;
             if (_position > int.MaxValue - translated)
                 throw RuntimeErrors.Memory("StringIO buffer exceeds supported storage size", span);

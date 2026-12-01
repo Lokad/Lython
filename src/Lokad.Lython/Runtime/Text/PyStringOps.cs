@@ -141,44 +141,26 @@ internal static partial class PyStringOps
     public static bool EndsWith(PyString value, PyString suffix, int startByte, int endByte)
         => value.Utf8Span[startByte..endByte].EndsWith(suffix.Utf8Span);
 
-    public static PyTuple Partition(PyString value, PyString separator, MemoryGovernor? governor, LythonSourceSpan? span)
+    internal static PyTuple Partition(PyString value, PyString separator, bool reverse,
+        LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
-        if (separator.Length == 0)
-        {
-            throw new InvalidOperationException("empty separator");
-        }
+        if (separator.ByteLength == 0)
+            throw RuntimeErrors.Value("empty separator", span);
 
-        var index = PyString.IndexOfBytes(value.Utf8Span, separator.Utf8Span);
-        // Slice items through the call governor like split does: the value-owned
-        // helper below would leave literal-receiver partitions ungoverned.
-        return index < 0
-            ? CreateTuple([value, PyString.Empty, PyString.Empty], governor, span)
-            : CreateTuple([
-                SliceUtf8(value, 0, index, governor, span),
-                separator,
-                SliceUtf8(value, index + separator.ByteLength, value.ByteLength, governor, span)
-            ], governor, span);
+        context.CheckExecution(span);
+        var index = reverse ? value.Utf8Span.LastIndexOf(separator.Utf8Span) : value.Utf8Span.IndexOf(separator.Utf8Span);
+        context.CheckExecution(span);
+        var governor = context.MemoryGovernor;
+        if (index < 0)
+            return new PyTuple(reverse ? [PyString.Empty, PyString.Empty, value] : [value, PyString.Empty, PyString.Empty],
+                governor, span, context);
+
+        return new PyTuple([
+            value.SliceByByteRange(0, index, governor, span, context),
+            separator,
+            value.SliceByByteRange(index + separator.ByteLength, value.ByteLength, governor, span, context)
+        ], governor, span, context);
     }
-
-    public static PyTuple RPartition(PyString value, PyString separator, MemoryGovernor? governor, LythonSourceSpan? span)
-    {
-        if (separator.Length == 0)
-        {
-            throw new InvalidOperationException("empty separator");
-        }
-
-        var index = value.Utf8Span.LastIndexOf(separator.Utf8Span);
-        return index < 0
-            ? CreateTuple([PyString.Empty, PyString.Empty, value], governor, span)
-            : CreateTuple([
-                SliceUtf8(value, 0, index, governor, span),
-                separator,
-                SliceUtf8(value, index + separator.ByteLength, value.ByteLength, governor, span)
-            ], governor, span);
-    }
-
-    private static PyTuple CreateTuple(IEnumerable<object> items, MemoryGovernor? governor, LythonSourceSpan? span)
-        => governor is null ? new PyTuple(items) : new PyTuple(items, governor, span);
 
     internal static PyString Center(PyString value, int width, PyString? fillChar,
         MemoryGovernor governor, LythonSourceSpan span, CancellationToken cancellationToken)
