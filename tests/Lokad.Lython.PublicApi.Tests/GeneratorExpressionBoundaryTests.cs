@@ -4,10 +4,39 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class GeneratorExpressionBoundaryTests
 {
+    [Fact]
+    public void FirstIterableStillReadsLocalsAtConstruction()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            def f():
+                gen = (value for value in source)
+                source = [1]
+                return gen
+            """);
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal("LA3146", Assert.Single(compiled.Diagnostics).Code);
+    }
+
     // Independent CPython 3.13.2 expectations.
     public static TheoryData<string, string, string> Programs => new()
     {
         { "partial-consumption", "g=(i*i for i in range(3))\nprint(next(g),list(g))", "0 [1, 4]\n" },
+        { "capture-assigned-after-creation", """
+            def item():
+                gen = (value + offset for value in [1])
+                offset = 2
+                return list(gen)
+            def condition():
+                gen = (value for value in [1] if enabled)
+                enabled = True
+                return list(gen)
+            def later_iterable():
+                gen = (value for _ in [1] for value in source)
+                source = [2]
+                return list(gen)
+            print(item(), condition(), later_iterable())
+            """, "[3] [1] [2]\n" },
         { "function-late-capture", "def make():\n offset=10\n g=(i+offset for i in range(3))\n offset=20\n return g\nprint(list(make()))", "[20, 21, 22]\n" },
         { "module-late-binding", "offset=10\ng=(i+offset for i in range(3))\noffset=20\nprint(list(g))", "[20, 21, 22]\n" },
         { "outer-iter-acquired-once", "class Source:\n def __iter__(self):\n  print('iter')\n  return iter((1,2))\nsource=Source()\ng=(i*2 for i in source)\nprint('created')\nsource=[]\nprint(list(g))", "iter\ncreated\n[2, 4]\n" },

@@ -71,6 +71,34 @@ public sealed class FunctoolsAsyncCompositionTests
     }
 
     [Fact]
+    public async Task ReduceNeedsItsCombinerOnlyAfterPullingAnAdditionalValue()
+    {
+        await AssertAsyncMatchesSync("""
+            from functools import reduce
+            observed = []
+            def source(count):
+                observed.append('iter')
+                with open('/r.txt') as stream:
+                    for index in range(count):
+                        value = int(stream.readline())
+                        observed.append(value)
+                        yield value
+            seed = reduce(None, source(0), 42)
+            first = reduce(None, source(1))
+            failures = []
+            for count in (0, 3):
+                try: reduce(None, source(count))
+                except TypeError as error: failures.append(str(error))
+            return [seed, first, failures, observed]
+            """, new List<object?>
+        {
+            new BigInteger(42), new BigInteger(3),
+            new List<object?> { "reduce() of empty iterable with no initial value", "'NoneType' object is not callable" },
+            new List<object?> { "iter", "iter", new BigInteger(3), "iter", "iter", new BigInteger(3), BigInteger.One },
+        });
+    }
+
+    [Fact]
     public async Task CachedSuspendingTargetComposes()
     {
         await AssertAsyncMatchesSync(

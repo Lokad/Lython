@@ -92,10 +92,10 @@ internal sealed partial class LythonRuntime
         private static async ValueTask<object> FromIterableCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
             ExecutionContext context, bool asynchronous)
         {
-            var positional = PositionalOnly(arguments, "itertools.chain.from_iterable", span);
-            if (positional.Length != 1)
+            ValidatePositionalOnly(arguments, "itertools.chain.from_iterable", span);
+            if (arguments.Length != 1)
                 throw new LythonRuntimeException("TypeError", "itertools.chain.from_iterable(iterable) expects one iterable argument.", span);
-            return await PyChainIterator.FromIterableAsync(positional[0], span, context, asynchronous).ConfigureAwait(false);
+            return await PyChainIterator.FromIterableAsync(arguments[0].Value, span, context, asynchronous).ConfigureAwait(false);
         }
     }
 
@@ -179,12 +179,12 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<object> CycleCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
         ExecutionContext context, bool asynchronous)
     {
-        var positional = PositionalOnly(arguments, "itertools.cycle", span);
-        if (positional.Length != 1) throw new LythonRuntimeException("TypeError", "itertools.cycle(iterable) expects one iterable argument.", span);
+        ValidatePositionalOnly(arguments, "itertools.cycle", span);
+        if (arguments.Length != 1) throw new LythonRuntimeException("TypeError", "itertools.cycle(iterable) expects one iterable argument.", span);
         context = GetGlobalContext(context);
         using var storage = context.MemoryGovernor.ReserveTemporary(288, span);
-        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(positional[0], span, context).ConfigureAwait(false)
-            : PyIteration.Cursor.Create(positional[0], span, context);
+        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(arguments[0].Value, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(arguments[0].Value, span, context);
         var result = new PyCycleIterator(source, context.MemoryGovernor, context, span);
         storage.Commit(288);
         return result;
@@ -197,19 +197,19 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<object> IsliceCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
         ExecutionContext context, bool asynchronous)
     {
-        var positional = PositionalOnly(arguments, "itertools.islice", span);
-        if (positional.Length is < 2 or > 4)
+        ValidatePositionalOnly(arguments, "itertools.islice", span);
+        if (arguments.Length is < 2 or > 4)
             throw new LythonRuntimeException("TypeError", "itertools.islice(iterable, stop) or itertools.islice(iterable, start, stop[, step]) is required.", span);
-        var start = positional.Length == 2 ? 0 : await CoerceIsliceBoundAsync(positional[1],
+        var start = arguments.Length == 2 ? 0 : await CoerceIsliceBoundAsync(arguments[1].Value,
             "Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.", BigInteger.Zero, context, span, asynchronous).ConfigureAwait(false) ?? 0;
-        var stop = await CoerceIsliceBoundAsync(positional[positional.Length == 2 ? 1 : 2],
+        var stop = await CoerceIsliceBoundAsync(arguments[arguments.Length == 2 ? 1 : 2].Value,
             "Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.", BigInteger.Zero, context, span, asynchronous).ConfigureAwait(false);
-        var step = positional.Length < 4 ? 1 : await CoerceIsliceBoundAsync(positional[3],
+        var step = arguments.Length < 4 ? 1 : await CoerceIsliceBoundAsync(arguments[3].Value,
             "Step for islice() must be a positive integer or None.", BigInteger.One, context, span, asynchronous).ConfigureAwait(false) ?? 1;
         context = GetGlobalContext(context);
         using var storage = context.MemoryGovernor.ReserveTemporary(288, span);
-        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(positional[0], span, context).ConfigureAwait(false)
-            : PyIteration.Cursor.Create(positional[0], span, context);
+        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(arguments[0].Value, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(arguments[0].Value, span, context);
         var result = new PyIsliceIterator(source, start, stop, step);
         storage.Commit(288);
         return result;
@@ -476,13 +476,13 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<object> FilterFalseCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
         ExecutionContext context, bool asynchronous)
     {
-        var positional = PositionalOnly(arguments, "itertools.filterfalse", span);
-        if (positional.Length != 2) throw new LythonRuntimeException("TypeError", "itertools.filterfalse(function, iterable) expects two positional arguments.", span);
-        var predicate = positional[0] is PyNone ? null : positional[0];
+        ValidatePositionalOnly(arguments, "itertools.filterfalse", span);
+        if (arguments.Length != 2) throw new LythonRuntimeException("TypeError", "itertools.filterfalse(function, iterable) expects two positional arguments.", span);
+        var predicate = arguments[0].Value is PyNone ? null : arguments[0].Value;
         context = GetGlobalContext(context);
         using var storage = context.MemoryGovernor.ReserveTemporary(288, span);
-        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(positional[1], span, context).ConfigureAwait(false)
-            : PyIteration.Cursor.Create(positional[1], span, context);
+        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(arguments[1].Value, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(arguments[1].Value, span, context);
         var result = new PyPredicateIterator(predicate, source, PyPredicateIteratorMode.FilterFalse, context, span);
         storage.Commit(288);
         return result;
@@ -529,14 +529,15 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<object> StarmapCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
         ExecutionContext context, bool asynchronous)
     {
-        var positional = PositionalOnly(arguments, "itertools.starmap", span);
-        if (positional.Length != 2) throw new LythonRuntimeException("TypeError", "itertools.starmap(function, iterable) expects two arguments.", span);
+        ValidatePositionalOnly(arguments, "itertools.starmap", span);
+        if (arguments.Length != 2) throw new LythonRuntimeException("TypeError", "itertools.starmap(function, iterable) expects two arguments.", span);
         context = GetGlobalContext(context);
         using var storage = context.MemoryGovernor.ReserveTemporary(288, span);
-        var borrowStorage = positional[0] is PyExecutableFunction function && function.CanBorrowIterationStorage(context, span);
-        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(positional[1], span, context).ConfigureAwait(false)
-            : PyIteration.Cursor.Create(positional[1], span, context);
-        var result = new PyStarmapIterator(positional[0], source, context, span, borrowStorage);
+        var callable = arguments[0].Value;
+        var borrowStorage = callable is PyExecutableFunction function && function.CanBorrowIterationStorage(context, span);
+        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(arguments[1].Value, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(arguments[1].Value, span, context);
+        var result = new PyStarmapIterator(callable, source, context, span, borrowStorage);
         storage.Commit(288);
         return result;
     }
@@ -548,12 +549,12 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<object> PairwiseCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
         ExecutionContext context, bool asynchronous)
     {
-        var positional = PositionalOnly(arguments, "itertools.pairwise", span);
-        if (positional.Length != 1) throw new LythonRuntimeException("TypeError", "itertools.pairwise(iterable) expects one iterable argument.", span);
+        ValidatePositionalOnly(arguments, "itertools.pairwise", span);
+        if (arguments.Length != 1) throw new LythonRuntimeException("TypeError", "itertools.pairwise(iterable) expects one iterable argument.", span);
         context = GetGlobalContext(context);
         using var storage = context.MemoryGovernor.ReserveTemporary(288, span);
-        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(positional[0], span, context).ConfigureAwait(false)
-            : PyIteration.Cursor.Create(positional[0], span, context);
+        var source = asynchronous ? await PyIteration.Cursor.CreateAsync(arguments[0].Value, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(arguments[0].Value, span, context);
         var result = new PyPairwiseIterator(source, context.MemoryGovernor, span, context);
         storage.Commit(288);
         return result;
@@ -625,31 +626,26 @@ internal sealed partial class LythonRuntime
         return await PyBatchedIterator.CreateAsync(bound.Values[0], size, strict, context.MemoryGovernor, span, context, asynchronous).ConfigureAwait(false);
     }
 
-    private static object[] PositionalOnly(CallArgumentValue[] arguments, string owner, LythonSourceSpan span)
+    private static void ValidatePositionalOnly(CallArgumentValue[] arguments, string owner, LythonSourceSpan span)
     {
-        var positional = new object[arguments.Length];
-        for (var i = 0; i < arguments.Length; i++)
+        foreach (var argument in arguments)
         {
-            if (arguments[i].IsKeyword)
+            if (argument.IsKeyword)
             {
                 throw new LythonRuntimeException("TypeError", $"{owner}(...) does not accept keyword arguments in this form.", span);
             }
-
-            positional[i] = arguments[i].Value;
         }
-
-        return positional;
     }
 
     private static PredicateIteratorBinding BindPredicateIterator(CallArgumentValue[] arguments, string owner, LythonSourceSpan span)
     {
-        var positional = PositionalOnly(arguments, owner, span);
-        if (positional.Length != 2)
+        ValidatePositionalOnly(arguments, owner, span);
+        if (arguments.Length != 2)
         {
             throw new LythonRuntimeException("TypeError", $"{owner}(predicate, iterable) expects a callable and an iterable.", span);
         }
 
-        return new PredicateIteratorBinding(positional[0], positional[1]);
+        return new PredicateIteratorBinding(arguments[0].Value, arguments[1].Value);
     }
 
     private static BoundBuiltinArguments BindArguments(

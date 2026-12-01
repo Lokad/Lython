@@ -5,6 +5,29 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class JsonRoundTripScenarioTests
 {
     [Fact]
+    public async Task JsonDumps_StringEscapesAcrossScanBoundary()
+    {
+        using var script = new LythonEngine().Compile("""
+            import json
+            text = 'a' * 4095 + '😀"' + chr(127) + '\\' + '\n'
+            print(json.dumps(text))
+            print(json.dumps(text, ensure_ascii=False))
+            """);
+        Assert.True(script.IsValid);
+        var prefix = new string('a', 4095);
+        var escaped = prefix + "\\ud83d\\ude00\\\"\\u007f\\\\\\n";
+        var literal = prefix + "😀\\\"\u007f\\\\\\n";
+        var expected = $"\"{escaped}\"\n\"{literal}\"\n";
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(expected, result.StandardOutput);
+        }
+    }
+
+    [Fact]
     public void JsonDumps_CheckCircularFalse_RemainsRecursionBounded()
     {
         var result = new LythonEngine(Utf8RegexProvider.Instance).Run(

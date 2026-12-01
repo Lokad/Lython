@@ -247,11 +247,13 @@ internal sealed partial class LythonRuntime
 
     private static object Reduce(object[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        if (arguments.Length is < 2 or > 3 || arguments[0] is not ICallable callable)
+        if (arguments.Length is < 2 or > 3)
         {
             throw new LythonRuntimeException("TypeError", "functools.reduce(function, iterable[, initializer]) expects a callable, an iterable, and an optional initializer.", span);
         }
 
+        // The combiner is only needed when the source provides another value.
+        var callable = arguments[0];
         using var cursor = PyIteration.Cursor.Create(arguments[1], span, context);
         object accumulator;
         if (arguments.Length == 3)
@@ -286,11 +288,12 @@ internal sealed partial class LythonRuntime
 
     private static async ValueTask<object> ReduceAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        if (arguments.Length is < 2 or > 3 || arguments[0] is not ICallable callable)
+        if (arguments.Length is < 2 or > 3)
         {
             throw new LythonRuntimeException("TypeError", "functools.reduce(function, iterable[, initializer]) expects a callable, an iterable, and an optional initializer.", span);
         }
 
+        var callable = arguments[0];
         await using var cursor = await PyIteration.Cursor.CreateAsync(arguments[1], span, context).ConfigureAwait(false);
         object accumulator;
         if (arguments.Length == 3)

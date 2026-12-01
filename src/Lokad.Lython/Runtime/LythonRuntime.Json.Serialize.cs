@@ -11,6 +11,19 @@ internal sealed partial class LythonRuntime
 {
     private sealed partial class JsonModule : PyModule
     {
+        private static readonly SearchValues<byte> UnescapedJsonAscii = CreateUnescapedJsonAscii();
+
+        private static SearchValues<byte> CreateUnescapedJsonAscii()
+        {
+            Span<byte> values = stackalloc byte[93];
+            var count = 0;
+            for (var value = 0x20; value <= 0x7e; value++)
+            {
+                if (value is not ('"' or '\\')) values[count++] = (byte)value;
+            }
+            return SearchValues.Create(values[..count]);
+        }
+
         // Callers fund the retained reference pairs before entering. CPython
         // sorts original item pairs before applying skipkeys or key validation.
         internal static List<(object OriginalKey, object Value)> CollectSortedJsonEntries(
@@ -71,6 +84,7 @@ internal sealed partial class LythonRuntime
         {
             if (indentUnit is null) return;
             builder.Append((byte)'\n');
+            if (indentUnit.ByteLength == 0) return;
             for (var i = 0; i < depth; i++)
                 AppendSeparator(builder, indentUnit, context, span);
         }
@@ -108,6 +122,16 @@ internal sealed partial class LythonRuntime
                     checkpoint = position > int.MaxValue - 4096 ? int.MaxValue : position + 4096;
                 }
 
+                // Printable ASCII needs no escaping in either mode, and a
+                // non-ASCII lead byte still reaches the UTF-8 validation below.
+                var blockEnd = Math.Min(bytes.Length, checkpoint);
+                var ordinary = bytes[position..blockEnd].IndexOfAnyExcept(UnescapedJsonAscii);
+                if (ordinary < 0)
+                {
+                    position = blockEnd;
+                    continue;
+                }
+                position += ordinary;
                 var scalar = (int)bytes[position];
                 var consumed = 1;
                 if (scalar >= 0x80)

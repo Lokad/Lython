@@ -282,8 +282,9 @@ internal static class StaticNameBindingDiagnostics
                 return;
 
             case GeneratorExpressionSyntax generator:
-                AnalyzeComprehension(expression, generator.Clauses, generator.ItemExpression, null,
-                    context, maybeAssigned);
+                // Only the first iterable runs when the generator is created.
+                AnalyzeExpression(generator.Clauses[0].Iterable, context, maybeAssigned);
+                ScopeDirectiveFactsCollector.CollectExpressionBindings(expression, maybeAssigned, static (facts, name) => facts.Add(name));
                 return;
 
             case SetComprehensionExpressionSyntax setComprehension:
