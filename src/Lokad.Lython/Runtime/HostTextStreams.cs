@@ -111,43 +111,31 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
 
 internal sealed class HostTextOutputHandle : IPyRenderableValue
 {
-    // Captured bytes belong to the persistent run builder, not guest children.
-
-    private readonly OutputDestination _destination;
+    // The run owns the capture, and the host owns its optional output stream.
+    private readonly GovernedByteBuilder _capture;
+    private readonly ILythonTextOutput? _output;
     private readonly string _name;
     private readonly ExecutionState _state;
 
-    public HostTextOutputHandle(ILythonTextOutput output, string name, ExecutionState state)
-        : this(new HostOnlyOutputDestination(output), name, state)
-    {
-    }
-
     public HostTextOutputHandle(ILythonTextOutput? output, GovernedByteBuilder capture, string name, ExecutionState state)
-        : this(new CapturedOutputDestination(capture, output), name, state)
     {
-    }
-
-    private HostTextOutputHandle(OutputDestination destination, string name, ExecutionState state)
-    {
-        _destination = destination;
+        _output = output;
+        _capture = capture;
         _name = name;
         _state = state;
     }
 
     public BigInteger Write(PyString text, LythonSourceSpan? span)
     {
-        if (_destination.Output is { } output)
+        if (_output is { } output)
         {
             HostOperation.RequireSynchronousCapability(output, _name + ".write", span);
             _state.CheckExecution(span);
         }
 
-        if (_destination.Capture is { } capture)
-        {
-            capture.Append(text);
-        }
+        _capture.Append(text);
 
-        if (_destination.Output is { } hostOutput)
+        if (_output is { } hostOutput)
         {
             HostOperation.Await(hostOutput, () => hostOutput.WriteUtf8Async(text.Utf8Bytes, _state.CancellationToken), _name + ".write", span, _state.MemoryGovernor);
         }
@@ -157,12 +145,9 @@ internal sealed class HostTextOutputHandle : IPyRenderableValue
 
     public async ValueTask<BigInteger> WriteAsync(PyString text, LythonSourceSpan? span)
     {
-        if (_destination.Capture is { } capture)
-        {
-            capture.Append(text);
-        }
+        _capture.Append(text);
 
-        if (_destination.Output is { } output)
+        if (_output is { } output)
         {
             _state.CheckExecution(span);
             await HostOperation.AwaitAsync(() => output.WriteUtf8Async(text.Utf8Bytes, _state.CancellationToken), _name + ".write", span, _state.MemoryGovernor).ConfigureAwait(false);
@@ -173,7 +158,7 @@ internal sealed class HostTextOutputHandle : IPyRenderableValue
 
     public object Flush(LythonSourceSpan? span)
     {
-        if (_destination.Output is not { } output)
+        if (_output is not { } output)
         {
             return PyNone.Instance;
         }
@@ -185,7 +170,7 @@ internal sealed class HostTextOutputHandle : IPyRenderableValue
 
     public async ValueTask<object> FlushAsync(LythonSourceSpan? span)
     {
-        if (_destination.Output is not { } output)
+        if (_output is not { } output)
         {
             return PyNone.Instance;
         }
@@ -198,39 +183,6 @@ internal sealed class HostTextOutputHandle : IPyRenderableValue
     public PyString RenderPython(PyRenderingContext context) => PyString.FromString(_name);
 
     public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
-
-    private abstract record OutputDestination
-    {
-        /// <summary>
-        /// Gets the governed capture sink, or null for host-only handles. The
-        /// builder is owned by its creator (ExecutionState for standard streams,
-        /// released with the run); the handle only appends and never releases it.
-        /// </summary>
-        public abstract GovernedByteBuilder? Capture { get; }
-
-        /// <summary>
-        /// Gets the host-owned text stream, or null when the host supplies none.
-        /// The handle registers host calls but never disposes the stream.
-        /// </summary>
-        public abstract ILythonTextOutput? Output { get; }
-    }
-
-    private sealed record CapturedOutputDestination(
-        GovernedByteBuilder CapturedBytes,
-        ILythonTextOutput? HostOutput) : OutputDestination
-    {
-        public override GovernedByteBuilder Capture => CapturedBytes;
-
-        public override ILythonTextOutput? Output => HostOutput;
-    }
-
-    private sealed record HostOnlyOutputDestination(ILythonTextOutput HostOutput) : OutputDestination
-    {
-        public override GovernedByteBuilder? Capture => null;
-
-        public override ILythonTextOutput Output => HostOutput;
-    }
-
 }
 
 internal sealed class PyCompletedProcess : IPyRenderableValue

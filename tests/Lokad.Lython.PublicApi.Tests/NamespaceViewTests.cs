@@ -82,6 +82,28 @@ public sealed class NamespaceViewTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ReverseClassNamespaceUsesLiveDictionaryOrder(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            class Record:
+                first = 1
+                second = 2
+            view = Record.__dict__
+            print(list(reversed(view)) == list(view)[::-1], list(view.__reversed__()) == list(view)[::-1])
+            iterator = reversed(view)
+            next(iterator)
+            Record.extra = 3
+            try: next(iterator)
+            except RuntimeError: print('changed')
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("True True\nchanged\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task FreshClassProxiesShareLiveStorageAndMutationVersion(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

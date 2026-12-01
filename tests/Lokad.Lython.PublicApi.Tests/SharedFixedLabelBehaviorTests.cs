@@ -1002,6 +1002,24 @@ public sealed class SharedFixedLabelBehaviorTests
     }
 
     [Fact]
+    public void TryElseRequiresAnExceptClauseEvenWithFinally()
+    {
+        var script = new LythonEngine(Utf8RegexProvider.Instance).Compile("""
+            try:
+                pass
+            else:
+                pass
+            finally:
+                pass
+            """);
+        Assert.False(script.IsValid);
+        var diagnostic = Assert.Single(script.Diagnostics, d => d.Code == "LA1050");
+        Assert.NotNull(diagnostic.Span);
+        Assert.Equal(3, diagnostic.Span.Line);
+        Assert.Equal(1, diagnostic.Span.Column);
+    }
+
+    [Fact]
     public void MisplacedBareExceptIsRejected()
     {
         // A default except clause before the last one is rejected like

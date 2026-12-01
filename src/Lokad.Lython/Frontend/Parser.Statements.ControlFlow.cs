@@ -263,6 +263,13 @@ internal sealed partial class Parser
             }
         }
 
+        if (exceptClauses.Count == 0 && CurrentToken != Token.Finally)
+        {
+            AddDiagnostic("LA1050", "Expected 'except' or 'finally' after 'try'.",
+                CurrentToken == Token.Else ? _position : tryToken);
+            return null;
+        }
+
         if (CurrentToken == Token.Else)
         {
             elseBody = ParseTrailingSuite(
@@ -291,12 +298,6 @@ internal sealed partial class Parser
             }
 
             span = Merge(span, finallyBody[^1].Span);
-        }
-
-        if (exceptClauses.Count == 0 && finallyBody is null)
-        {
-            AddDiagnostic("LA1050", "Expected 'except' or 'finally' after 'try'.", tryToken);
-            return null;
         }
 
         return new TryStatementSyntax(

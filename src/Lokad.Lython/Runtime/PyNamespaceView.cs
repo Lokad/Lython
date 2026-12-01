@@ -143,7 +143,8 @@ internal sealed class PyMappingProxy : IPySubscriptableValue, IPyIterableValue, 
     public bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)
     {
         value = null;
-        return name is "keys" or "values" or "items" or "get" or "copy" && LythonRuntime.DictMembers.TryGetMember(Dictionary, name, out value);
+        return name is "keys" or "values" or "items" or "get" or "copy" or "__reversed__"
+            && LythonRuntime.DictMembers.TryGetMember(Dictionary, name, out value);
     }
     public PyString RenderPython(PyRenderingContext context)
     {
