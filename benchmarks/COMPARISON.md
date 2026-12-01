@@ -81,6 +81,8 @@ and `KillMode=control-group`.
 and verify the catalog before collection. Use the `representative` catalog for
 `scripts.*` file jobs. Supply absolute paths for both frozen worker DLLs, the
 verified catalog and the CPython worker script.
+Choose a new output directory for each observation. The launcher creates it
+after acquiring the lease and rejects existing directories to preserve receipts.
 
 ```text
 run-micro-linux.sh <dotnet> <python> <baseline-worker.dll> <candidate-worker.dll>
@@ -385,10 +387,10 @@ the same corrupt source, only an independent expected output catches it.
 The .NET entry point `--compare worker --catalog <catalog.json>` and the maintained
 `cpython-worker.py --catalog <catalog.json>` implement the same persistent protocol.
 Launch Python explicitly with `-I -S`. These are internal supervised worker entry
-points for trusted fixtures; an external process watchdog is required. They do
-not yet constitute a qualification command or a fresh-process measurement lane.
+points for trusted fixtures. Use the supervisor commands below to enforce
+deadlines and collect correctness or timing evidence.
 
-Protocol version 1 uses a four-byte big-endian byte length followed by strict
+Protocol version 2 uses a four-byte big-endian byte length followed by strict
 UTF-8 JSON, capped at 4 MiB per frame. Catalog files are capped at 64 MiB and
 256 cases. Startup validates every source/fixture/golden digest and emits a Ready
 frame with the catalog hash and actual runtime/binary/clock identities. Requests
@@ -404,10 +406,10 @@ have increasing positive 32-bit IDs, a protocol version and an operation:
   sample.
 - `quit`: acknowledge Closed and exit. Clean EOF differs from a truncated frame.
 
-The internal 60-second batch ceiling is checked between jobs. A stuck individual
-job or stalled pipe still requires the external watchdog, which will be provided
-by the driver. Loop/count/deadline checks are included in batch time and visible
-through invocation controls. Python's adapter bounds each captured stream at
+The internal 60-second batch ceiling is checked between jobs. The supervisor's
+external watchdog also covers stuck jobs and stalled pipes. Loop/count/deadline
+checks are included in batch time and visible through invocation controls.
+Python's adapter bounds each captured stream at
 16 MiB; this capture cap does not provide a guest memory/work governor. Neither
 adapter disables GC. Worker startup provenance hashing is outside all persistent
 timed lanes.
@@ -433,8 +435,8 @@ batches in the warm, compile-run and compile lanes. It validates the catalog,
 loaded adapter/library/runtime digests, CPython executable/helper digests, normal
 GC/GIL mode, reply sequence, case/input/output hashes, counts and clocks. It checks
 complete clean shutdown and writes an atomic receipt after each case and on
-failure/interruption. Receipts always have `performanceQualified: false`; there
-is no warmup, quietness gate, sampling qualification or speedup report yet.
+failure/interruption. Receipts always have `performanceQualified: false`. Use
+`qualify` to collect warmup, quietness gates and qualified timing samples.
 
 One 10-minute campaign deadline contains common 30-second startup, 65-second
 request, 5-second shutdown and 5-minute case deadlines. Writes, reads and validation share each

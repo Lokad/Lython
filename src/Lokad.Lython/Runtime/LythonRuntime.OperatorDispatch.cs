@@ -348,6 +348,11 @@ internal sealed partial class LythonRuntime
         ExecutionContext context,
         LythonSourceSpan span)
     {
+        if (target is PySet left && argument is PySet right && method is "__eq__" or "__ne__")
+        {
+            var equal = await left.SetEqualsAsync(right, context, span).ConfigureAwait(false);
+            return SpecialMethodInvocation.Invoked(RuntimeValue(method == "__eq__" ? equal : !equal));
+        }
         if (target is not PyInstance instance ||
             !instance.Type.TryLookupInMro(method, 0, out var raw, out _))
             return SpecialMethodInvocation.Missing;

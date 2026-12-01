@@ -22,11 +22,8 @@ internal static class StaticCollectionContractFamily
             case "dict":
                 AnalyzeDictCall(arguments, diagnostics, bindings);
                 return true;
-            case "sum":
-                AnalyzeFirstIterableArgument(arguments, diagnostics, bindings);
-                return true;
-            case "sorted":
-                AnalyzeSortedCall(arguments, diagnostics, bindings);
+            case "sum" or "sorted":
+                AnalyzeIterableArgument(arguments, "LA3031", "Object is not iterable.", diagnostics, bindings);
                 return true;
         }
 
@@ -64,36 +61,27 @@ internal static class StaticCollectionContractFamily
             return;
         }
 
-        if (!arguments.TryGetValue(0, "iterable", out var iterableExpression))
-        {
-            return;
-        }
-
-        AnalyzeIterableExpression(iterableExpression, diagnostics, bindings);
+        AnalyzeIterableArgument(arguments, "LA3031", "Object is not iterable.", diagnostics, bindings);
     }
 
-    private static void AnalyzeFirstIterableArgument(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
+    private static void AnalyzeIterableArgument(ConcreteCallArguments arguments, LythonDiagnosticCode code, string message,
+        List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(0, "iterable", out var iterableExpression))
+        if (!arguments.TryResolveValue(0, "iterable", bindings, out var expression, out var value))
         {
             return;
         }
 
-        AnalyzeIterableExpression(iterableExpression, diagnostics, bindings);
-    }
-
-    private static void AnalyzeIterableExpression(ExpressionSyntax iterableExpression, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        if (StaticAbstractFacts.IsDefinitelyKnownNonIterable(iterableExpression, bindings))
+        if (StaticAbstractFacts.IsDefinitelyNonIterable(value))
         {
-            AddDiagnostic(diagnostics, "LA3031", "Object is not iterable.", iterableExpression.Span);
+            AddDiagnostic(diagnostics, code, message, expression.Span);
             return;
         }
 
-        if (StaticAbstractValueResolver.TryResolveKnownTextFileHandle(iterableExpression, bindings, out var mode) &&
-            mode is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
+        if (value.Kind == AbstractValueKind.TextFileHandle &&
+            value.RequireTextFileMode() is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
         {
-            AddDiagnostic(diagnostics, "LA3109", "file is not open for reading.", iterableExpression.Span);
+            AddDiagnostic(diagnostics, "LA3109", "file is not open for reading.", expression.Span);
         }
     }
 
@@ -149,32 +137,12 @@ internal static class StaticCollectionContractFamily
         }
     }
 
-    private static void AnalyzeSortedCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        if (arguments.TryGetValue(0, "iterable", out var iterableExpression) &&
-            StaticAbstractFacts.IsDefinitelyKnownNonIterable(iterableExpression, bindings))
-        {
-            AddDiagnostic(diagnostics, "LA3031", "Object is not iterable.", iterableExpression.Span);
-        }
-
-        if (arguments.TryGetValue(0, "iterable", out iterableExpression) &&
-            StaticAbstractValueResolver.TryResolveKnownTextFileHandle(iterableExpression, bindings, out var mode) &&
-            mode is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
-        {
-            AddDiagnostic(diagnostics, "LA3109", "file is not open for reading.", iterableExpression.Span);
-        }
-
-        // R13: no static key-callable check here. An invalid key only fails when it
-        // would actually be called, so empty input with a bad key succeeds.
-
-    }
-
     private static void AnalyzeListMemberCall(string memberName, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
         switch (memberName)
         {
             case "extend":
-                AnalyzeListExtendCall(arguments, diagnostics, bindings);
+                AnalyzeIterableArgument(arguments, "LA3140", "list.extend(iterable) expects an iterable.", diagnostics, bindings);
                 break;
             case "index":
                 AnalyzeOptionalIntegerArgument(arguments, 1, "start", "list.index(value[, start[, stop]]) expects integer start/stop bounds.", diagnostics, bindings);
@@ -186,42 +154,7 @@ internal static class StaticCollectionContractFamily
             case "pop":
                 AnalyzeOptionalIntegerArgument(arguments, 0, "index", "list.pop([index]) expects an integer index.", diagnostics, bindings);
                 break;
-            case "sort":
-                AnalyzeListSortCall(arguments, diagnostics, bindings);
-                break;
         }
-    }
-
-    private static void AnalyzeListExtendCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        if (!arguments.TryGetValue(0, "iterable", out var iterableExpression))
-        {
-            return;
-        }
-
-        if (StaticAbstractFacts.IsDefinitelyKnownNonIterable(iterableExpression, bindings))
-        {
-            AddDiagnostic(diagnostics, "LA3140", "list.extend(iterable) expects an iterable.", iterableExpression.Span);
-            return;
-        }
-
-        if (StaticAbstractValueResolver.TryResolveKnownTextFileHandle(iterableExpression, bindings, out var mode) &&
-            mode is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
-        {
-            AddDiagnostic(diagnostics, "LA3109", "file is not open for reading.", iterableExpression.Span);
-        }
-    }
-
-    private static void AnalyzeListSortCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        if (arguments.PositionalCount > 0)
-        {
-            AddDiagnostic(diagnostics, "LA3123", "list.sort(*, key=None, reverse=False) expects keyword-only arguments.", arguments.GetPositional(0).Span);
-        }
-
-        // R13: no static key-callable check here; an invalid key only fails when
-        // the list is non-empty and the key would actually be called.
-
     }
 
     private static void AnalyzeOptionalIntegerArgument(

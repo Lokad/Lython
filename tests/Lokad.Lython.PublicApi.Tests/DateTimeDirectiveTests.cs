@@ -18,6 +18,9 @@ public sealed class DateTimeDirectiveTests
                 print(datetime.datetime.strptime(value,pattern).isoformat())
             print(datetime.datetime(2024,1,2,3,4,5,123456).strftime('%f'))
             print(format(datetime.date(2024,1,2),'🌍 %Y'))
+            prefix = 'x' * 1022 + '🌍'
+            print(datetime.date(2024,1,2).strftime(prefix + '%Y' + '%%' * 1025) == prefix + '2024' + '%' * 1025)
+            print(datetime.datetime.strptime('SePTeMbEr','%B').isoformat())
             print(time.strftime('%Y-%m-%d',(2024,1,2,3,4,5,1,2,-1)))
             for pattern in ['%f%f','%c%Y']:
                 try: datetime.datetime.strptime('1111',pattern)
@@ -29,7 +32,7 @@ public sealed class DateTimeDirectiveTests
                                         : script.Run(new MockLythonHost(), new LythonRunOptions { MemoryBudget = budget }))
         {
             Assert.True(result.Success, result.Failure?.Message);
-            Assert.Equal("1900-11-02T00:00:00\n2024-01-02T00:00:00\n2024-01-02T03:04:05\n1900-01-02T00:00:00\n2024-01-02T00:00:00+02:30\n1900-01-01T00:00:00\n1900-01-01T00:00:00\n1900-01-01T00:00:00\n123456\n🌍 2024\n2024-01-02\nPatternError\nPatternError\n", result.StandardOutput);
+            Assert.Equal("1900-11-02T00:00:00\n2024-01-02T00:00:00\n2024-01-02T03:04:05\n1900-01-02T00:00:00\n2024-01-02T00:00:00+02:30\n1900-01-01T00:00:00\n1900-01-01T00:00:00\n1900-01-01T00:00:00\n123456\n🌍 2024\nTrue\n1900-09-01T00:00:00\n2024-01-02\nPatternError\nPatternError\n", result.StandardOutput);
         }
         Assert.Equal(0, budget.ReservedBytes);
     }

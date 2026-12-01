@@ -115,11 +115,19 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
             if (_store.RemoveStoredHashKey(entry.Key, entry.Hash) || _store.AddSetKey(entry.Key, entry.Hash)) _version++;
         }
     }
-    public bool SetEquals(PySet other) => Count == other.Count && IsSubsetOf(other)
-        && (!_store.HasProtocolKeys && !other._store.HasProtocolKeys || other.IsSubsetOf(this));
+    public bool SetEquals(PySet other) => Count == other.Count && IsSubsetOf(other);
+
+    internal async ValueTask<bool> SetEqualsAsync(PySet other, Context context, LythonSourceSpan span)
+    {
+        if (Count != other.Count) return false;
+        using var guard = PyStructuralGuard.EnterPair(context.State.StructuralTraversal, this, other, span, context);
+        return await IsSubsetOfAsync(other, context, span).ConfigureAwait(false);
+    }
+
     public bool IsSubsetOf(PySet other)
     {
         if (Count > other.Count) return false;
+        if (Count == 0 || ReferenceEquals(this, other)) return true;
         var context = ActiveContext;
         var span = Span;
         if (!_store.HasProtocolKeys && !other._store.HasProtocolKeys)

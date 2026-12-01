@@ -16,8 +16,8 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 exec 9>"$lock"
 /usr/bin/flock -n 9 || { printf '%s\n' 'The VM comparison lease is held.' >&2; exit 5; }
-[[ ! -e "$notes/started.utc" ]] || { printf '%s\n' 'Preserve existing microbenchmark evidence.' >&2; exit 5; }
-mkdir -p "$notes"
+mkdir -p -- "$(dirname -- "$notes")"
+mkdir -- "$notes" || { printf '%s\n' 'Choose a new microbenchmark output directory.' >&2; exit 5; }
 date -u +%FT%TZ > "$notes/started.utc"
 trap 'result=$?; printf "%s\n" "$result" > "$notes/exit-code.txt"; date -u +%FT%TZ > "$notes/stopped.utc"' EXIT
 result=0

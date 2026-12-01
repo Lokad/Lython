@@ -10,6 +10,7 @@ public sealed class SetOrderingProtocolTests
     {
         var cases = new (string Name, string Source, string Expected)[]
         {
+            ("equality-keeps-stored-key-direction", "events=[]\nclass Key:\n def __init__(self,label):self.label=label\n def __hash__(self):return 1\n def __eq__(self,other):events.append(self.label+'/'+other.label);return self.label=='R'\nleft={Key('L')}\nright={Key('R')}\nprint(left==right,right==left,left.__ne__(right),right.__ne__(left))\nprint(events)", "True False False True\n['R/L', 'L/R', 'R/L', 'L/R']\n"),
             ("stored-hash-and-equality-direction", Keys + "left={Key(0,'L')}\nright={Key(0,'R'),Key(1,'extra')}\nevents.clear()\nprint(left<right,left<=right,right>left,right>=left)\nprint(events)", "True True True True\n['R/L', 'R/L', 'R/L', 'R/L']\n"),
             ("changed-hash-is-not-reinvoked", Keys + "key=Key(0,'L')\nleft={key}\nright={Key(0,'R'),Key(1,'extra')}\nkey.h=99\nevents.clear()\nprint(left<right,min([right,left]) is left,max([left,right]) is right)\nprint(events)", "True True True\n['R/L', 'R/L', 'R/L']\n"),
             ("count-and-identity-short-circuits", Keys + "left={Key(0,'L')}\nevents.clear()\nprint(left<=left,left<left,left>left,left<=set(),set()>=left)\nprint(events)", "True False False False False\n[]\n"),
@@ -39,6 +40,34 @@ public sealed class SetOrderingProtocolTests
             Assert.Equal(expected, result.StandardOutput);
         }
         Assert.Equal(baseline, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData("left==right", true)]
+    [InlineData("left.__ne__(right)", false)]
+    public async Task SetEqualityAwaitsTheStoredKeyProtocol(string expression, bool expected)
+    {
+        using var script = new LythonEngine().Compile("""
+            class Key:
+                def __hash__(self): return 1
+                def __eq__(self, other):
+                    with open('/match') as source:
+                        return source.read() == 'yes'
+            left = {Key()}
+            right = {Key()}
+            """ + "\nreturn " + expression);
+        Assert.True(script.IsValid);
+        var host = new DelayedLythonHost();
+        host.SeedFile("/match", "yes");
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using (var result = await script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget }))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(expected, result.ReturnValue);
+        }
+        Assert.Equal(1, host.ClosedFileCount);
+        Assert.True(host.CompletedAsynchronously > 0);
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     public static IEnumerable<object[]> HostCases()

@@ -237,11 +237,11 @@ internal static partial class PyDateTimeOps
             return 1;
         }
 
+        var format = CultureInfo.InvariantCulture.DateTimeFormat;
         for (var i = 1; i <= 12; i++)
         {
-            var date = new DateTime(2000, i, 1);
-            if (string.Equals(name, date.ToString("MMM", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(name, date.ToString("MMMM", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, format.GetAbbreviatedMonthName(i), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, format.GetMonthName(i), StringComparison.OrdinalIgnoreCase))
             {
                 return i;
             }

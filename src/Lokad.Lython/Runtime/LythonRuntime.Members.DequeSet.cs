@@ -847,7 +847,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     return set.SetEquals(other);
-                }, SetEqSignature),
+                }, SetEqSignature, (arguments, span, context) => CompareSetEqualityAsync(set, arguments[0], context, span, negate: false)),
                 "__ne__" => BoundCallable.Create((arguments, span, context) =>
                 {
                     using var _ambientScope = PyStructuralGuard.PushAmbient(context, span);
@@ -862,7 +862,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     return !set.SetEquals(other);
-                }, SetNeSignature),
+                }, SetNeSignature, (arguments, span, context) => CompareSetEqualityAsync(set, arguments[0], context, span, negate: true)),
                 "__lt__" => BoundCallable.Create((arguments, span, _) =>
                 {
                     if (arguments.Length != 1)
@@ -924,6 +924,13 @@ internal sealed partial class LythonRuntime
             };
 
             return !ReferenceEquals(value, MissingMemberValue.Instance);
+        }
+
+        private static async ValueTask<object> CompareSetEqualityAsync(PySet set, object candidate, ExecutionContext context,
+            LythonSourceSpan span, bool negate)
+        {
+            if (candidate is not PySet other) return PyNotImplemented.Instance;
+            return RuntimeValue(await set.SetEqualsAsync(other, context, span).ConfigureAwait(false) != negate);
         }
 
         // Fixed-shape member signatures as shared immutable facts: every call

@@ -98,22 +98,32 @@ internal static partial class PyDateTimeOps
         var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
         try
         {
-            for (var i = 0; i < input.Length; i++)
+            long nextCheck = 0;
+            for (var i = 0; i < input.Length;)
             {
-                if ((i & 1023) == 0) context.CheckExecution(span);
-                var ch = input[i];
-                if (ch != (byte)'%')
+                if (i >= nextCheck)
                 {
-                    builder.Append(ch);
+                    context.CheckExecution(span);
+                    nextCheck = (long)i + 1024;
+                }
+                var block = input.Slice(i, Math.Min(input.Length - i, (int)(nextCheck - i)));
+                var marker = block.IndexOf((byte)'%');
+                if (marker < 0)
+                {
+                    builder.Append(block);
+                    i += block.Length;
                     continue;
                 }
 
+                builder.Append(block[..marker]);
+                i += marker;
                 if (i + 1 >= input.Length)
                 {
                     throw new LythonRuntimeException("ValueError", "Invalid format string", span);
                 }
 
-                var directive = (char)input[++i];
+                var directive = (char)input[i + 1];
+                i += 2;
                 switch (directive)
                 {
                     case '%':

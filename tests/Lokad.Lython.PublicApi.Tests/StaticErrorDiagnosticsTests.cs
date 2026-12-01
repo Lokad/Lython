@@ -183,6 +183,31 @@ sorted(1)
     }
 
     [Fact]
+    public void ListSortUsesKeywordOnlyShape()
+    {
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var invalid = engine.Compile("items = []\nargs = (None,)\nitems.sort(*args)");
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA3123");
+
+        var valid = engine.Compile("items = []\nitems.sort(**{\"key\": 1, \"reverse\": True})");
+        Assert.True(valid.IsValid);
+        var result = valid.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+    }
+
+    [Theory]
+    [InlineData("sorted(*args)", "LA3031")]
+    [InlineData("sum(*args)", "LA3031")]
+    [InlineData("items = []\nitems.extend(*args)", "LA3140")]
+    public void CollectionCallChecksItsExpandedIterableValue(string call, string code)
+    {
+        var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile("args = (1,)\n" + call);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == code);
+    }
+
+    [Fact]
     public async Task DictConstructorChecksOnlyThePositionalSource()
     {
         var engine = new LythonEngine(Utf8RegexProvider.Instance);

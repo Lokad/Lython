@@ -39,7 +39,7 @@ internal sealed partial class LythonRuntime
         private static readonly LythonCallableSignature ListInsertSignature = LythonCallableSignature.Create("list.insert", ["index", "value"]);
         private static readonly LythonCallableSignature ListRemoveSignature = LythonCallableSignature.Create("list.remove", ["value"]);
         private static readonly LythonCallableSignature ListPopSignature = LythonCallableSignature.Create("list.pop", ["index"], 0);
-        private static readonly LythonCallableSignature ListSortSignature = LythonCallableSignature.Create("list.sort", ["key", "reverse"], requiredCount: 0, maximumPositionalArgumentCount: 0);
+        internal static readonly LythonCallableSignature ListSortSignature = LythonCallableSignature.Create("list.sort", ["key", "reverse"], requiredCount: 0, maximumPositionalArgumentCount: 0);
         private static readonly LythonCallableSignature ListContainsSignature = LythonCallableSignature.Create("list.__contains__", ["item"]);
         private static readonly LythonCallableSignature ListGetItemSignature = LythonCallableSignature.Create("list.__getitem__", ["index"]);
         private static readonly LythonCallableSignature ListSetItemSignature = LythonCallableSignature.Create("list.__setitem__", ["index", "value"]);
