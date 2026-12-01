@@ -417,7 +417,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-                    var listReversedResult = new PyReversedIterator(list.Length, list.GetIndex);
+                    var listReversedResult = new PyReversedIterator(list);
                     return listReversedResult;
                 }, ListReversedSignature),
                 _ => MissingMemberValue.Instance,

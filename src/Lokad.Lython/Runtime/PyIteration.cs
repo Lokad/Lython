@@ -4,7 +4,7 @@ namespace Lokad.Lython.Runtime;
 
 internal static partial class PyIteration
 {
-    internal static object AcquireGeneratorOuter(object value, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+    internal static object AcquireIterator(object value, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
     {
         if (value is PyInstance or IPyProtocolIterator)
             return PyUserIterator.Acquire(value, context, span);
@@ -18,10 +18,10 @@ internal static partial class PyIteration
         }
     }
 
-    internal static ValueTask<object> AcquireGeneratorOuterAsync(object value, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+    internal static ValueTask<object> AcquireIteratorAsync(object value, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
         => value is PyInstance or IPyProtocolIterator
             ? PyUserIterator.AcquireAsync(value, context, span)
-            : new(AcquireGeneratorOuter(value, span, context));
+            : new(AcquireIterator(value, span, context));
 
     // The lease keeps private backing funded through callbacks, suspension and
     // conversion. Dispose only after every user relinquishes the working list.

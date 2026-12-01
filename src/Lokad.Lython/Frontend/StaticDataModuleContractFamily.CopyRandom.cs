@@ -109,18 +109,17 @@ internal static partial class StaticDataModuleContractFamily
 
     internal static bool AnalyzeRandomKnownCallArgumentTypes(
         string targetName,
+        LythonSourceSpan callSpan,
         ConcreteCallArguments arguments,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
-        if (!targetName.StartsWith("random.", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
         var emitted = false;
         switch (targetName)
         {
+            case "random.SystemRandom":
+                AddDiagnostic(diagnostics, "LA3158", "random.SystemRandom(...) is unsupported by Lython because system entropy is not exposed.", callSpan);
+                return true;
             case "random.Random":
                 return AnalyzeRandomSeedArgument(arguments, 0, "a", diagnostics, bindings);
             case "random.seed":
@@ -183,13 +182,6 @@ internal static partial class StaticDataModuleContractFamily
                 return false;
         }
     }
-
-    private static void AnalyzeRandomMemberCall(
-        string memberName,
-        ConcreteCallArguments arguments,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings)
-        => AnalyzeRandomKnownCallArgumentTypes("random." + memberName, arguments, diagnostics, bindings);
 
     private static void AnalyzeRandomChoicesCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {

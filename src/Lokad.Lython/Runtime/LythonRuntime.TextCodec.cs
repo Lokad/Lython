@@ -434,33 +434,16 @@ internal sealed partial class LythonRuntime
         TextNewlineMode newline,
         ExecutionContext context,
         LythonSourceSpan? span,
-        bool outputAlreadyFunded = false, MemoryGovernor.TemporaryMemoryReservation? outputStorage = null)
-        => EncodeText(text, encoding, errors, newline, context.State, span, outputAlreadyFunded, outputStorage);
-
-    private static byte[] EncodeText(PyString text, TextEncodingMode encoding, TextErrorMode errors,
-        TextNewlineMode newline, ExecutionState context, LythonSourceSpan? span,
-        bool outputAlreadyFunded = false, MemoryGovernor.TemporaryMemoryReservation? outputStorage = null)
-        => EncodeText(text.Utf8Span, encoding, errors, newline, context, span, outputAlreadyFunded, outputStorage, text);
-
-    private static byte[] EncodeText(
-        ReadOnlySpan<byte> source,
-        TextEncodingMode encoding,
-        TextErrorMode errors,
-        TextNewlineMode newline,
-        ExecutionState context,
-        LythonSourceSpan? span,
-        bool outputAlreadyFunded = false, MemoryGovernor.TemporaryMemoryReservation? outputStorage = null, PyString? originalText = null)
+        MemoryGovernor.TemporaryMemoryReservation outputStorage)
     {
-        var length = EncodedTextByteCount(source, encoding, errors, newline, context, span, originalText);
+        var source = text.Utf8Span;
+        var length = EncodedTextByteCount(source, encoding, errors, newline, context.State, span, text);
         if (length > int.MaxValue) throw RuntimeErrors.Runtime("encoded text exceeds the supported buffer size", span);
         var byteCount = (int)length;
-        using var storage = outputAlreadyFunded || outputStorage is not null ? null
-            : context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(byteCount), span);
-        outputStorage?.Grow(PyBytes.EstimateApproximateBytes(byteCount), span);
+        outputStorage.Grow(PyBytes.EstimateApproximateBytes(byteCount), span);
         context.CheckExecution(span);
         var bytes = byteCount == 0 ? [] : new byte[byteCount];
-        WriteEncodedText(source, bytes, encoding, errors, newline, context, span);
-        storage?.Commit(PyBytes.EstimateApproximateBytes(byteCount));
+        WriteEncodedText(source, bytes, encoding, errors, newline, context.State, span);
         return bytes;
     }
 

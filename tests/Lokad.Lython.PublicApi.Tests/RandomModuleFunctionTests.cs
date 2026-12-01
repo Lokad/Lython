@@ -205,6 +205,32 @@ rng.missing()
             string.Join(" | ", invalid.Diagnostics.Select(d => d.Code + ":" + d.Message)));
     }
 
+    [Fact]
+    public void SystemRandomDiagnosticFollowsTheImportedCallable()
+    {
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var shadowed = engine.Compile("""
+            import random
+            class Model:
+                def SystemRandom(self):
+                    return 42
+            random = Model()
+            print(random.SystemRandom())
+            """);
+        Assert.True(shadowed.IsValid);
+        var result = shadowed.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("42\n", result.StandardOutput);
+
+        var moduleAlias = engine.Compile("import random as rng\nrng.SystemRandom()");
+        Assert.False(moduleAlias.IsValid);
+        Assert.Contains(moduleAlias.Diagnostics, d => d.Code == "LA3158" && d.Message.Contains("system entropy", StringComparison.Ordinal));
+
+        var callableAlias = engine.Compile("from random import SystemRandom as rng\nrng()");
+        Assert.False(callableAlias.IsValid);
+        Assert.Contains(callableAlias.Diagnostics, d => d.Code == "LA3158" && d.Message.Contains("system entropy", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(
         """

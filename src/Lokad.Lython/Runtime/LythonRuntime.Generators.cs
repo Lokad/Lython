@@ -73,8 +73,8 @@ internal sealed partial class LythonRuntime
                 initialized = frame;
                 var generator = privateFrame ? (object)frame : new PyGenerator(frame, span);
                 var outer = asynchronous
-                    ? await PyIteration.AcquireGeneratorOuterAsync(outerValue, outerSpan, context).ConfigureAwait(false)
-                    : PyIteration.AcquireGeneratorOuter(outerValue, outerSpan, context);
+                    ? await PyIteration.AcquireIteratorAsync(outerValue, outerSpan, context).ConfigureAwait(false)
+                    : PyIteration.AcquireIterator(outerValue, outerSpan, context);
                 // Invalid outer acquisition creates no escaping closure.
                 // Admit retention before publishing the borrowed iterator.
                 ChargeClosureRetention(context.FunctionClosureContext, governor, span);

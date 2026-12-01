@@ -57,7 +57,8 @@ internal sealed partial class LythonRuntime
             private bool TryStage(ReadOnlySpan<byte> source, PyString? original, out int inputLength)
             {
                 _services.CheckExecution(null);
-                inputLength = original?.GetCharacterCount(_services.CancellationToken, null) ?? CountScalars(source);
+                inputLength = original?.GetCharacterCount(_services.CancellationToken, null)
+                    ?? PyString.CountUtf8Units(source, utf16: false, _services.CancellationToken, null);
                 var encoding = EffectiveEncoding;
                 // Validate the whole write before publishing any buffered prefix,
                 // including an encoding failure near the end of a large input.
@@ -120,17 +121,6 @@ internal sealed partial class LythonRuntime
                 TextEncodingMode.Utf16 => TextEncodingMode.Utf16LittleEndian,
                 _ => _encoding,
             };
-
-            private int CountScalars(ReadOnlySpan<byte> source)
-            {
-                var count = 0;
-                for (var index = 0; index < source.Length; index++)
-                {
-                    if ((index & 1023) == 0) _services.CheckExecution(null);
-                    if ((source[index] & 0xc0) != 0x80) count++;
-                }
-                return count;
-            }
 
             internal void InitializePreamble(long position) => _bomWritten = position > 0;
 

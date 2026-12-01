@@ -50,7 +50,7 @@ function Convert-XmlText([string] $path, [string] $text) {
     return $text
 }
 
-function Copy-Entry([System.IO.Compression.ZipArchive] $source, [System.IO.Compression.ZipArchive] $target, [System.IO.Compression.ZipArchiveEntry] $entry) {
+function Copy-Entry([System.IO.Compression.ZipArchive] $target, [System.IO.Compression.ZipArchiveEntry] $entry) {
     $targetEntry = $target.CreateEntry($entry.FullName, [System.IO.Compression.CompressionLevel]::Optimal)
     if ($entry.FullName -like "*.xml" -or $entry.FullName -like "*.rels") {
         $reader = [System.IO.StreamReader]::new($entry.Open())
@@ -87,29 +87,39 @@ $inputs = @(Get-ChildItem -LiteralPath $caseRoot -Recurse -File |
     Where-Object { $_.Extension -in @(".xlsx", ".xlsm") } |
     Sort-Object FullName)
 foreach ($input in $inputs) {
-    $temporaryPath = $input.FullName + ".tmp"
-    if (Test-Path -LiteralPath $temporaryPath) {
-        Remove-Item -LiteralPath $temporaryPath -Force
-    }
-
-    $source = [System.IO.Compression.ZipFile]::OpenRead($input.FullName)
-    $target = [System.IO.Compression.ZipFile]::Open($temporaryPath, [System.IO.Compression.ZipArchiveMode]::Create)
-    try {
-        foreach ($entry in $source.Entries) {
-            Copy-Entry $source $target $entry
-        }
-    }
-    finally {
-        $target.Dispose()
-        $source.Dispose()
-    }
-
     if ($WhatIf) {
-        Remove-Item -LiteralPath $temporaryPath -Force
         Write-Host "Would sanitize $($input.FullName)"
         continue
     }
 
-    Move-Item -LiteralPath $temporaryPath -Destination $input.FullName -Force
+    $temporaryPath = $input.FullName + "." + [Guid]::NewGuid().ToString("N") + ".tmp"
+    $ownsTemporaryFile = $false
+    try {
+        $source = [System.IO.Compression.ZipFile]::OpenRead($input.FullName)
+        try {
+            $target = [System.IO.Compression.ZipFile]::Open($temporaryPath, [System.IO.Compression.ZipArchiveMode]::Create)
+            $ownsTemporaryFile = $true
+            try {
+                foreach ($entry in $source.Entries) {
+                    Copy-Entry $target $entry
+                }
+            }
+            finally {
+                $target.Dispose()
+            }
+        }
+        finally {
+            $source.Dispose()
+        }
+
+        Move-Item -LiteralPath $temporaryPath -Destination $input.FullName -Force
+        $ownsTemporaryFile = $false
+    }
+    finally {
+        if ($ownsTemporaryFile) {
+            [System.IO.File]::Delete($temporaryPath)
+        }
+    }
+
     Write-Host "Sanitized $($input.FullName)"
 }

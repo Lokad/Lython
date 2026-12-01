@@ -182,6 +182,23 @@ sorted(1)
         // R13: invalid sort keys fail only at runtime when actually called, so no LA3034 here.
     }
 
+    [Theory]
+    [InlineData("args = (str, 'ok')\nprint(cast(*args) + '!')")]
+    [InlineData("args = {'typ': str, 'val': 'ok'}\nprint(cast(**args) + '!')")]
+    public async Task TypingCastUsesTheExpandedValue(string call)
+    {
+        var script = new LythonEngine(Utf8RegexProvider.Instance).Compile("from typing import cast\n" + call);
+        Assert.True(script.IsValid);
+
+        var sync = script.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("ok!\n", sync.StandardOutput);
+
+        var asyncResult = await script.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+    }
+
     [Fact]
     public void ListSortUsesKeywordOnlyShape()
     {

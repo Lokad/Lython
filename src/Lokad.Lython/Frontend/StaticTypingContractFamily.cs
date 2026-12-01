@@ -12,11 +12,9 @@ internal static class StaticTypingContractFamily
         out AbstractValue value)
     {
         if (string.Equals(targetName, LythonKnownCallableSignatures.Typing.Cast.Name, StringComparison.Ordinal) &&
-            arguments.TryGetValue(1, "val", out var valueExpression))
+            arguments.TryResolveValue(1, "val", bindings, out var resolved))
         {
-            value = StaticAbstractValueResolver.TryResolve(valueExpression, bindings, out var resolved)
-                ? resolved.WithSpan(span)
-                : AbstractValue.Unknown(span);
+            value = resolved.WithSpan(span);
             return true;
         }
 

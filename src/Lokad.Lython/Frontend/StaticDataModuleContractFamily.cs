@@ -68,16 +68,6 @@ internal static partial class StaticDataModuleContractFamily
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
-        if (call.Target is MemberExpressionSyntax
-            {
-                Target: IdentifierExpressionSyntax { Name: "random" },
-                MemberName: "SystemRandom"
-            })
-        {
-            AddDiagnostic(diagnostics, "LA3158", "random.SystemRandom(...) is unsupported by Lython because system entropy is not exposed.", call.Span);
-            return true;
-        }
-
         if (call.Target is MemberExpressionSyntax { Target: var receiverExpression, MemberName: var memberName } &&
             StaticAbstractValueResolver.TryResolve(receiverExpression, bindings, out var receiver))
         {
@@ -116,7 +106,7 @@ internal static partial class StaticDataModuleContractFamily
 
             if (receiver.Kind == AbstractValueKind.Random)
             {
-                AnalyzeRandomMemberCall(memberName, arguments, diagnostics, bindings);
+                AnalyzeRandomKnownCallArgumentTypes("random." + memberName, call.Span, arguments, diagnostics, bindings);
                 return true;
             }
         }

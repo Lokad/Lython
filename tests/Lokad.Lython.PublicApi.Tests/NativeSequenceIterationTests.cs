@@ -5,6 +5,32 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class NativeSequenceIterationTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReversedListUsesLiveBoundsAndDoesNotReviveAfterExhaustion(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import operator
+            items = [1, 2, 3]
+            first = reversed(items)
+            items.pop()
+            print(operator.length_hint(first), next(first, 'end'))
+            items.append(9)
+            print(next(first, 'end'))
+            second = items.__reversed__()
+            items.pop()
+            print(operator.length_hint(second))
+            items.append(8)
+            print(next(second), operator.length_hint(second))
+            items[1] = 7
+            print(list(second))
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("0 end\nend\n0\n8 2\n[7, 1]\n", result.StandardOutput);
+    }
+
+    [Theory]
     [InlineData(false, false)] [InlineData(true, false)]
     [InlineData(false, true)] [InlineData(true, true)]
     public async Task RepeatedNestedLoopsPreserveControlFlowAndGeneratorValues(bool asynchronous, bool tuple)

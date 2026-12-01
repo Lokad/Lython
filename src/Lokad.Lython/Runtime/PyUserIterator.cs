@@ -25,12 +25,6 @@ internal sealed class PyUserIterator : IPyAsyncIteratorValue
         _span = span;
     }
 
-    /// <summary>
-    /// The object produced by <c>__iter__</c>; often the source instance itself,
-    /// which is why <c>iter(it) is it</c> holds for well-behaved iterators.
-    /// </summary>
-    public object Iterator => _iterator;
-
     private static object InvokeIter(object value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
         if (value is IPyProtocolIterator)

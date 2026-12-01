@@ -27,5 +27,7 @@ powershell -ExecutionPolicy Bypass -File tools/SanitizeOpenPyxlFixtures.ps1
 powershell -ExecutionPolicy Bypass -File tools/NewExcelOpenPyxlFixtures.ps1
 ```
 
+Run the sanitizer with `-WhatIf` to list affected workbooks without writing files.
+
 Excel COM generation and sanitization are test-preparation tools only. They must
 not become runtime dependencies of `src/Lokad.Lython`.

@@ -120,10 +120,18 @@ internal sealed class PyCallableSentinelIterator : PyIteratorBase, IPyAsyncItera
 
 internal sealed class PyReversedIterator : PyIteratorBase
 {
-    private readonly Func<int, object> _getIndex;
+    private readonly Func<int, object>? _getIndex;
+    private PyList? _list;
     private int _nextIndex;
 
-    internal int RemainingHint => Math.Max(0, _nextIndex + 1);
+    private bool HasNext => _nextIndex >= 0 && (_list is null || _nextIndex < _list.Count);
+    internal int RemainingHint => HasNext ? _nextIndex + 1 : 0;
+
+    public PyReversedIterator(PyList list)
+    {
+        _nextIndex = list.Count - 1;
+        _list = list;
+    }
 
     public PyReversedIterator(int length, Func<int, object> getIndex)
     {
@@ -133,15 +141,16 @@ internal sealed class PyReversedIterator : PyIteratorBase
 
     public override PyIterationResult TryMoveNext()
     {
-        object? value;
-        if (_nextIndex < 0)
+        if (!HasNext)
         {
+            _nextIndex = -1;
+            _list = null;
             return PyIterationResult.End;
         }
 
-        value = LythonRuntime.RuntimeValue(_getIndex(_nextIndex));
+        var value = LythonRuntime.RuntimeValue(_list is { } list ? list.GetIndex(_nextIndex) : _getIndex!(_nextIndex));
         _nextIndex--;
-        return PyIterationResult.Yield(value!);
+        return PyIterationResult.Yield(value);
     }
 
     public override PyString RenderPython(PyRenderingContext context)

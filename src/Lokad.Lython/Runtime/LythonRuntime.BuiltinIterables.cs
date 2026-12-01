@@ -323,22 +323,8 @@ internal sealed partial class LythonRuntime
     {
         if (arguments.Length == 1)
         {
-            if (arguments[0] is IPyIteratorValue iterator)
-            {
-                if (iterator is StringIOObject stream) stream.EnsureOpen(span);
-                return iterator;
-            }
-
-            // R08: iter() returns whatever __iter__ produces (often the instance
-            // itself), validated eagerly instead of wrapped sight unseen.
-            if (arguments[0] is PyInstance or IPyProtocolIterator)
-            {
-                return PyUserIterator.Create(arguments[0], context, span).Iterator;
-            }
-
-            PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-            var iterEnumerableResult = PyEnumerableIterator.Create(arguments[0], span, context);
-            return iterEnumerableResult;
+            if (arguments[0] is StringIOObject stream) stream.EnsureOpen(span);
+            return PyIteration.AcquireIterator(arguments[0], span, context);
         }
 
         if (arguments.Length == 2)
@@ -361,14 +347,11 @@ internal sealed partial class LythonRuntime
         // shape shares the synchronous implementation.
         if (arguments.Length == 1 && arguments[0] is PyInstance or IPyProtocolIterator)
         {
-            return ResolveIterAsync(arguments[0], span, context);
+            return PyIteration.AcquireIteratorAsync(arguments[0], span, context);
         }
 
         return new ValueTask<object>(Iter(arguments, span, context));
     }
-
-    private static async ValueTask<object> ResolveIterAsync(object instance, LythonSourceSpan span, ExecutionContext context)
-        => (await PyUserIterator.CreateAsync(instance, context, span).ConfigureAwait(false)).Iterator;
 
     private static object Reversed(object[] arguments, LythonSourceSpan span, ExecutionContext context)
     {

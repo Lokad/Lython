@@ -17,6 +17,29 @@ public sealed class IteratorValueAccountingTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedIterDoesNotLeaveAnIteratorCharge(bool asynchronous)
+    {
+        var budget = new LythonMemoryBudget(65536);
+        using var owner = budget.CreateScope();
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions { MemoryBudget = owner });
+        Assert.True(context.TryGetBuiltin("iter", out var builtin));
+        var iter = Assert.IsAssignableFrom<LythonRuntime.ICallable>(builtin);
+        var span = new LythonSourceSpan(0, 0, 0, 0);
+        CallArgumentValue[] arguments = [CallArgumentValue.Positional(1)];
+        var baseline = budget.ReservedBytes;
+        var error = await Assert.ThrowsAnyAsync<LythonRuntimeException>(async () =>
+        {
+            if (asynchronous) await iter.InvokeAsync(arguments, span, context);
+            else iter.Invoke(arguments, span, context);
+        });
+        Assert.Equal("TypeError", error.ExceptionType);
+        Assert.Equal(baseline, budget.ReservedBytes);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+    }
+
     [Fact]
     public async Task IteratorGraphsRemainFundedUntilTheirOwnerEnds()
     {

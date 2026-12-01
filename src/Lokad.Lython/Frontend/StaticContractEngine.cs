@@ -236,7 +236,7 @@ internal static class StaticContractEngine
                 => AnalyzeDefaultDictFactory(arguments, diagnostics, bindings),
             "functools" when call.Target is MemberExpressionSyntax { Target: IdentifierExpressionSyntax { Name: "functools" } }
                 => AnalyzeFunctoolsArgumentTypes(targetName, arguments, diagnostics, bindings),
-            "random" => StaticDataModuleContractFamily.AnalyzeRandomKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
+            "random" => StaticDataModuleContractFamily.AnalyzeRandomKnownCallArgumentTypes(targetName, call.Span, arguments, diagnostics, bindings),
             "difflib" => StaticDataModuleContractFamily.AnalyzeDifflibKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "pkgutil" => StaticDataModuleContractFamily.AnalyzePkgutilKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "re" => StaticRegexArgumentContracts.AnalyzeKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
