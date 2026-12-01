@@ -72,6 +72,37 @@ internal sealed partial class LythonRuntime
             return copy;
         }
 
+        private static async ValueTask<object> ExtendAsync(PyDeque deque, object[] arguments,
+            LythonSourceSpan span, ExecutionContext context, bool left, bool asynchronous)
+        {
+            if (arguments.Length != 1)
+            {
+                var name = left ? "extendleft" : "extend";
+                throw new LythonRuntimeException("TypeError", $"deque.{name}(iterable) expects one argument.", span);
+            }
+
+            deque.AttachMemoryGovernor(context.MemoryGovernor, span);
+            if (ReferenceEquals(arguments[0], deque))
+                deque.ExtendFromSelf(left, context, span);
+            else
+            {
+                await using var cursor = asynchronous
+                    ? await PyIteration.Cursor.CreateAsync(arguments[0], span, context).ConfigureAwait(false)
+                    : PyIteration.Cursor.Create(arguments[0], span, context);
+                while ((asynchronous
+                    ? await cursor.TryMoveNextAsync().ConfigureAwait(false)
+                    : cursor.TryMoveNext()) is { HasValue: true } item)
+                {
+                    context.CheckExecution(span);
+                    if (left) deque.AppendLeft(item.Value);
+                    else deque.Append(item.Value);
+                }
+            }
+
+            context.CheckExecution(span);
+            return PyNone.Instance;
+        }
+
         public static bool TryGetMember(PyDeque deque, string name, [MaybeNullWhen(false)] out object value)
         {
             value = name switch
@@ -124,54 +155,12 @@ internal sealed partial class LythonRuntime
                         throw new LythonRuntimeException("IndexError", ex.Message, span);
                     }
                 }),
-                "extend" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    if (arguments.Length != 1)
-                    {
-                        throw new LythonRuntimeException("TypeError", "deque.extend(iterable) expects one argument.", span);
-                    }
-
-                    deque.AttachMemoryGovernor(context.MemoryGovernor, span);
-                    deque.Extend(PyIteration.Cursor.Create(arguments[0], span, context));
-                    context.CheckExecution(span);
-                    return PyNone.Instance;
-                }, async (arguments, span, context) =>
-                {
-                    if (arguments.Length != 1)
-                    {
-                        throw new LythonRuntimeException("TypeError", "deque.extend(iterable) expects one argument.", span);
-                    }
-
-                    deque.AttachMemoryGovernor(context.MemoryGovernor, span);
-                    using var items = await PyIteration.MaterializeLeasedAsync(arguments[0], span, context).ConfigureAwait(false);
-                    deque.Extend(items.Items);
-                    context.CheckExecution(span);
-                    return PyNone.Instance;
-                }),
-                "extendleft" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    if (arguments.Length != 1)
-                    {
-                        throw new LythonRuntimeException("TypeError", "deque.extendleft(iterable) expects one argument.", span);
-                    }
-
-                    deque.AttachMemoryGovernor(context.MemoryGovernor, span);
-                    deque.ExtendLeft(PyIteration.Cursor.Create(arguments[0], span, context));
-                    context.CheckExecution(span);
-                    return PyNone.Instance;
-                }, async (arguments, span, context) =>
-                {
-                    if (arguments.Length != 1)
-                    {
-                        throw new LythonRuntimeException("TypeError", "deque.extendleft(iterable) expects one argument.", span);
-                    }
-
-                    deque.AttachMemoryGovernor(context.MemoryGovernor, span);
-                    using var items = await PyIteration.MaterializeLeasedAsync(arguments[0], span, context).ConfigureAwait(false);
-                    deque.ExtendLeft(items.Items);
-                    context.CheckExecution(span);
-                    return PyNone.Instance;
-                }),
+                "extend" => BoundCallable.Create(
+                    (arguments, span, context) => ExtendAsync(deque, arguments, span, context, left: false, asynchronous: false).GetAwaiter().GetResult(),
+                    (arguments, span, context) => ExtendAsync(deque, arguments, span, context, left: false, asynchronous: true)),
+                "extendleft" => BoundCallable.Create(
+                    (arguments, span, context) => ExtendAsync(deque, arguments, span, context, left: true, asynchronous: false).GetAwaiter().GetResult(),
+                    (arguments, span, context) => ExtendAsync(deque, arguments, span, context, left: true, asynchronous: true)),
                 "clear" => BoundCallable.CreateNoArguments(deque, "deque.clear", static (receiver, _, _) =>
                 {
                     receiver.Clear();

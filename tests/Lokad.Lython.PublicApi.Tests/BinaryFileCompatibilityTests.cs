@@ -68,6 +68,44 @@ public sealed class BinaryFileCompatibilityTests
         }
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task InvalidBinaryTextOptionsPrecedeUnsupportedUnbufferedOpen(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from pathlib import Path
+            class Zero:
+                def __index__(self):
+                    print('index')
+                    return 0
+            def builtin(mode, **options):
+                return open('target.bin',mode,**options)
+            def attempt(opener, options):
+                try:
+                    with opener('wb',**options): print('opened')
+                except Exception as error:
+                    print(type(error).__name__)
+            for opener in (builtin,Path('target.bin').open):
+                for options in [
+                    {'buffering':0,'encoding':'utf-8'},
+                    {'buffering':0,'errors':1},
+                    {'buffering':Zero(),'encoding':'utf-8','newline':1},
+                    {'buffering':Zero(),'newline':'\n'},
+                    {'buffering':2**31,'encoding':'utf-8'},
+                    {'buffering':0},
+                ]:
+                    attempt(opener,options)
+            """);
+        var host = new MockLythonHost();
+        host.SeedBytes("/target.bin", "original"u8.ToArray());
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        const string expected = "ValueError\nTypeError\nindex\nTypeError\nindex\nValueError\nOverflowError\nNotImplementedError\n";
+        Assert.Equal(expected + expected, result.StandardOutput);
+        Assert.Equal(0, host.OpenFileCount);
+        Assert.Equal("original"u8.ToArray(), host.ReadBytes("/target.bin"));
+    }
+
     public static IEnumerable<object[]> PythonControls()
     {
         yield return new object[] { "binary-text-option-type-priority", "def attempt(options):\n    try:\n        handle=open('source.bin','rb',**options)\n        handle.close(); print('opened')\n    except Exception as error: print(type(error).__name__)\nfor options in [{'encoding':1},{'errors':1},{'newline':1},{'encoding':'utf-8','errors':1},{'encoding':1,'errors':'strict'},{'buffering':'bad','encoding':'utf-8'}]:\n    attempt(options)\n", "TypeError\nTypeError\nTypeError\nTypeError\nTypeError\nTypeError\n", "00ff410d0a420a656e64", "00ff410d0a420a656e64", null! };

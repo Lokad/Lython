@@ -507,19 +507,32 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         return value;
     }
 
-    public void Extend(IEnumerable<object> values)
+    internal void ExtendFromSelf(bool left, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
-        foreach (var value in values)
-        {
-            Append(value);
-        }
-    }
+        context.CheckExecution(span);
+        var count = Count;
+        if (count == 0) return;
+        // The snapshot must retain the original value identities when append
+        // reuses a full deque's nodes. It owns headroom for those values.
+        using var storage = context.MemoryGovernor.ReserveTemporary(
+            checked(32L + (16L + RuntimeMemoryEstimates.ScalarStorageBytes) * count), span);
+        context.CheckExecution(span);
+        if (Count != count)
+            throw RuntimeErrors.Runtime("deque mutated during iteration", span);
 
-    public void ExtendLeft(IEnumerable<object> values)
-    {
-        foreach (var value in values)
+        var source = new object[count];
+        var index = 0;
+        foreach (var value in _items)
         {
-            AppendLeft(value);
+            if ((index & 1023) == 0) context.CheckExecution(span);
+            source[index++] = value;
+        }
+
+        foreach (var value in source)
+        {
+            context.CheckExecution(span);
+            if (left) AppendLeft(value);
+            else Append(value);
         }
     }
 

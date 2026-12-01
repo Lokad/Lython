@@ -27,13 +27,13 @@ internal sealed partial class LythonRuntime
         string owner, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
         var values = arguments.Values;
+        var unbuffered = false;
         if (arguments.Assigned[bufferingIndex])
         {
             var buffering = await CoerceIoIntegerAsync(values[bufferingIndex], span, context, asynchronous).ConfigureAwait(false);
             if (buffering is < int.MinValue or > int.MaxValue)
                 throw new LythonRuntimeException("OverflowError", "Python int too large to convert to C int", span);
-            if (buffering == 0)
-                throw new LythonRuntimeException("NotImplementedError", owner + " does not support unbuffered binary handles", span);
+            unbuffered = buffering == 0;
         }
         // Argument types are checked before binary-mode applicability, including
         // later invalid options. None in an omitted slot remains the default.
@@ -43,5 +43,7 @@ internal sealed partial class LythonRuntime
         for (var index = 0; index < BinaryTextOptionNames.Length; index++)
             if (values[bufferingIndex + 1 + index] is not PyNone)
                 throw new LythonRuntimeException("ValueError", "binary mode doesn't take a " + BinaryTextOptionNames[index] + " argument", span);
+        if (unbuffered)
+            throw new LythonRuntimeException("NotImplementedError", owner + " does not support unbuffered binary handles", span);
     }
 }
