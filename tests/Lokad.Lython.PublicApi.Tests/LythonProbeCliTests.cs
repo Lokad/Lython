@@ -38,6 +38,17 @@ public sealed class LythonProbeCliTests
         Assert.NotEmpty(run.StandardError);
     }
 
+    [Fact]
+    public void BatchRejectsNullSourcesBeforeRunningAnySnippet()
+    {
+        var probe = SubprocessProbeRunner.FindProbeDll();
+        var run = SubprocessProbeRunner.Run("dotnet", [probe, "--batch-json"],
+            standardInput: """["print(42)",null]""");
+        Assert.Equal(2, run.ExitCode);
+        Assert.Empty(run.StandardOutput);
+        Assert.Contains("Expected a JSON array of Python source strings.", run.StandardError);
+    }
+
     [Theory]
     [InlineData("banana")]
     [InlineData("0")]

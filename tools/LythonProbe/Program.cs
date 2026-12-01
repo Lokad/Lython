@@ -235,8 +235,10 @@ static string[] ReadSnippets(ParsedArguments arguments)
         return [input];
     }
 
-    return JsonSerializer.Deserialize<string[]>(input)
-        ?? throw new JsonException("Expected a JSON array of Python source strings.");
+    var snippets = JsonSerializer.Deserialize<string[]>(input);
+    if (snippets is null || Array.Exists(snippets, static source => source is null))
+        throw new JsonException("Expected a JSON array of Python source strings.");
+    return snippets;
 }
 
 static string TypesetSpan(LythonSourceSpan span) =>

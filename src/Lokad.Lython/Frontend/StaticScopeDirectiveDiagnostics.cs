@@ -56,11 +56,10 @@ internal static class StaticScopeDirectiveDiagnostics
 
                 case ClassDefinitionStatementSyntax classDefinition:
                     var classFacts = ScopeDirectiveFactsCollector.ForClass(classDefinition);
-                    AnalyzeDirectiveBindings(classFacts, classDefinition.Span, context, enclosingFunctions);
                     if (classFacts.GlobalNames.Count != 0 || classFacts.NonlocalNames.Count != 0)
                     {
-                        AnalyzeUseBeforeDirective(classDefinition.Body,
-                            new HashSet<string>(classFacts.GlobalNames.Concat(classFacts.NonlocalNames), StringComparer.Ordinal),
+                        AnalyzeDirectiveBindings(classFacts, classDefinition.Span, context, enclosingFunctions);
+                        AnalyzeUseBeforeDirective(classDefinition.Body, classFacts,
                             new HashSet<string>(StringComparer.Ordinal), context);
                     }
 
@@ -93,20 +92,22 @@ internal static class StaticScopeDirectiveDiagnostics
         EnclosingFunctionBindings enclosingFunctions)
     {
         var facts = ScopeDirectiveFactsCollector.ForFunction(functionDefinition);
-        AnalyzeDirectiveBindings(facts, functionDefinition.Span, context, enclosingFunctions);
-
-        var parameterNames = new HashSet<string>(
-            functionDefinition.Parameters.Select(static parameter => parameter.Name),
-            StringComparer.Ordinal);
-        foreach (var name in facts.GlobalNames.Concat(facts.NonlocalNames))
+        if (facts.GlobalNames.Count != 0 || facts.NonlocalNames.Count != 0)
         {
-            if (parameterNames.Contains(name))
+            AnalyzeDirectiveBindings(facts, functionDefinition.Span, context, enclosingFunctions);
+            var seen = new HashSet<string>(
+                functionDefinition.Parameters.Select(static parameter => parameter.Name),
+                StringComparer.Ordinal);
+            foreach (var name in facts.GlobalNames.Concat(facts.NonlocalNames))
             {
-                context.AddError("LA3204", $"Parameter '{name}' cannot also be declared global or nonlocal.", functionDefinition.Span);
+                if (seen.Contains(name))
+                {
+                    context.AddError("LA3204", $"Parameter '{name}' cannot also be declared global or nonlocal.", functionDefinition.Span);
+                }
             }
-        }
 
-        AnalyzeUseBeforeDirective(functionDefinition, facts, context);
+            AnalyzeUseBeforeDirective(functionDefinition.Body, facts, seen, context);
+        }
 
         enclosingFunctions.Enter(facts);
         try
@@ -147,53 +148,28 @@ internal static class StaticScopeDirectiveDiagnostics
     }
 
     private static void AnalyzeUseBeforeDirective(
-        FunctionDefinitionStatementSyntax functionDefinition,
-        ScopeDirectiveFacts facts,
-        StaticAnalysisContext context)
-    {
-        var directiveNames = new HashSet<string>(facts.GlobalNames.Concat(facts.NonlocalNames), StringComparer.Ordinal);
-        if (directiveNames.Count == 0)
-        {
-            return;
-        }
-
-        var seen = new HashSet<string>(
-            functionDefinition.Parameters.Select(static parameter => parameter.Name),
-            StringComparer.Ordinal);
-        AnalyzeUseBeforeDirective(functionDefinition.Body, directiveNames, seen, context);
-    }
-
-    private static void AnalyzeUseBeforeDirective(
         IReadOnlyList<StatementSyntax> statements,
-        HashSet<string> directiveNames,
+        ScopeDirectiveFacts facts,
         HashSet<string> seen,
         StaticAnalysisContext context)
     {
-        foreach (var statement in statements)
+        Action<ScopeDirectiveStatementSyntax> validateDirective = directive =>
         {
-            if (statement is ScopeDirectiveStatementSyntax directive)
+            foreach (var name in directive.Names)
             {
-                foreach (var name in directive.Names)
-                {
-                    if (directiveNames.Contains(name) && seen.Contains(name))
-                    {
-                        context.AddError("LA3206", $"Name '{name}' is used or assigned before its scope directive.", directive.Span);
-                    }
-                }
-                continue;
+                if (seen.Contains(name) && DeclaredOutside(name))
+                    context.AddError("LA3206", $"Name '{name}' is used or assigned before its scope directive.", directive.Span);
             }
+        };
+        Action<AnnotatedAssignmentStatementSyntax> validateAnnotation = annotated =>
+        {
+            if (annotated.Target is NameAssignmentTargetSyntax name && DeclaredOutside(name.Name))
+                context.AddError("LA3207", $"Declared global or nonlocal name '{name.Name}' cannot be annotated.", annotated.Span);
+        };
+        foreach (var statement in statements)
+            CollectSeenNames(statement, seen, validateDirective, validateAnnotation);
 
-            CollectSeenNames(statement, seen, directive =>
-            {
-                foreach (var name in directive.Names)
-                    if (directiveNames.Contains(name) && seen.Contains(name))
-                        context.AddError("LA3206", $"Name '{name}' is used or assigned before its scope directive.", directive.Span);
-            }, annotated =>
-            {
-                if (annotated.Target is NameAssignmentTargetSyntax name && directiveNames.Contains(name.Name))
-                    context.AddError("LA3207", $"Declared global or nonlocal name '{name.Name}' cannot be annotated.", annotated.Span);
-            });
-        }
+        bool DeclaredOutside(string name) => facts.IsGlobal(name) || facts.IsNonlocal(name);
     }
 
     private static void CollectSeenNames(StatementSyntax statement, HashSet<string> names,

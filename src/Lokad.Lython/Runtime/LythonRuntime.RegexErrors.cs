@@ -70,13 +70,12 @@ internal sealed partial class LythonRuntime
             finally { builder.Release(); }
         }
         CheckPatternErrorWork(governor, token, span);
-        // The CLR control error and guest args borrow this admitted summary.
+        // Guest args retain summary, and the native error retains its CLR rendering.
         var bytes = checked(32L + 2L * summary.ByteLength);
-        governor?.Reserve(bytes, span);
-        string rendered;
-        try { rendered = summary.AsString(); }
-        catch { governor?.ReleaseReserved(bytes); throw; }
-        governor?.Commit(bytes);
+        using var renderedStorage = governor?.ReserveTemporary(bytes, span);
+        CheckPatternErrorWork(governor, token, span);
+        var rendered = summary.AsString();
+        renderedStorage?.Commit(bytes);
         return new LythonRuntimeException(ModuleException("re", "PatternError"), rendered, span)
         {
             OriginalPythonException = PatternErrorValue(fields, summary, governor, span)
@@ -96,9 +95,15 @@ internal sealed partial class LythonRuntime
     {
         var text = pattern as PyString;
         var source = text is not null ? text.Utf8Span : ((PyBytes)pattern).Bytes;
-        var length = text?.Length ?? source.Length;
-        var end = position.Sign >= 0 ? position >= length ? length : (int)position
-            : position <= -length ? 0 : length + (int)position;
+        int end;
+        if (position.Sign >= 0)
+            end = position >= int.MaxValue ? int.MaxValue : (int)position;
+        else
+        {
+            CheckPatternErrorWork(governor, token, span);
+            var length = text?.GetCharacterCount(token, span) ?? source.Length;
+            end = position <= -length ? 0 : length + (int)position;
+        }
         long line = 1;
         var last = -1;
         var scalar = -1;

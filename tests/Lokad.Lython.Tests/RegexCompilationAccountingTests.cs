@@ -12,6 +12,35 @@ namespace Lokad.Lython.Tests;
 /// </summary>
 public sealed class RegexCompilationAccountingTests
 {
+    [Fact]
+    public void CancellationDuringNativeErrorMessageAdmissionRefundsItsReservation()
+    {
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var governor = new MemoryGovernor(hook);
+        using var cancellation = new CancellationTokenSource();
+        var message = new string('x', 721);
+        var renderedBytes = 32L + 2L * message.Length;
+        long admitted = 0;
+        hook.AfterGrowth = bytes =>
+        {
+            if (bytes != renderedBytes) return;
+            admitted = budget.ReservedBytes;
+            cancellation.Cancel();
+        };
+
+        var failure = Assert.Throws<LythonRuntimeException>(() => LythonRuntime.CreatePatternErrorFailure(
+            message, null, null, governor, cancellation.Token, null));
+
+        Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+        Assert.True(admitted > 0);
+        Assert.Equal(admitted - renderedBytes, budget.ReservedBytes);
+        Assert.Equal(0, governor.CurrentReservedBytes);
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
     [Theory]
     [InlineData("😀x尾", false)]
     [InlineData("😀x尾é漢字😀尾é", true)]
