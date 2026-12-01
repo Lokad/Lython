@@ -186,29 +186,23 @@ internal sealed partial class LythonRuntime
             }
 
             public PyString ReadLine(int size)
-                => ReadLineOwned(size, null);
-
-            public ValueTask<PyString> ReadLineAsync(int size)
-                => ReadLineOwnedAsync(size, null);
-
-            private PyString ReadLineOwned(int size, GovernedByteBuilder? destination)
             {
                 BeginRead();
                 var failed = true;
                 try
                 {
-                    var result = ReadLineCore(size, asynchronous: false, destination).GetAwaiter().GetResult();
+                    var result = ReadLineCore(size, asynchronous: false).GetAwaiter().GetResult();
                     failed = false;
                     return result;
                 }
                 finally { EndRead(failed); }
             }
 
-            private ValueTask<PyString> ReadLineOwnedAsync(int size, GovernedByteBuilder? destination)
+            public ValueTask<PyString> ReadLineAsync(int size)
             {
                 BeginRead();
                 ValueTask<PyString> pending;
-                try { pending = ReadLineCore(size, asynchronous: true, destination); }
+                try { pending = ReadLineCore(size, asynchronous: true); }
                 catch (Exception error) { pending = ValueTask.FromException<PyString>(error); }
                 return CompleteReadAsync(pending);
             }

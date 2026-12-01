@@ -694,6 +694,27 @@ with open("/repo/input.txt", "r") as reader:
     }
 
     [Fact]
+    public void TextFileReadContractsRejectKeywordsBeforeCheckingMode()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+with open("/repo/input.txt") as reader:
+    reader.read(size=1)
+    reader.readline(size=1)
+    reader.read(None)
+    reader.readline(1)
+    reader.readlines(None)
+with open("/repo/output.txt", "w") as writer:
+    writer.readlines(hint=1)
+    writer.read(1)
+""");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(3, compiled.Diagnostics.Count(diagnostic => diagnostic.Code == "LA3108"));
+        Assert.Equal(9, Assert.Single(compiled.Diagnostics, diagnostic => diagnostic.Code == "LA3109").Span?.Line);
+    }
+
+    [Fact]
     public void StaticCallableContracts_ReportKeywordShapeErrorsAtCompileTime()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

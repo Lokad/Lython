@@ -53,7 +53,8 @@ internal static class StaticTextIoContractFamily
         if (member.MemberName is "read" or "readline" or "readlines" &&
             StaticAbstractValueResolver.TryResolveKnownTextFileHandle(member.Target, bindings, out var readMode))
         {
-            AnalyzeTextFileReadCall(member.MemberName, readMode, arguments, diagnostics, call.Span);
+            if (readMode is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
+                AddDiagnostic(diagnostics, "LA3109", "file is not open for reading.", call.Span);
             return true;
         }
 
@@ -265,29 +266,6 @@ internal static class StaticTextIoContractFamily
             "Path.open() newline must be None, '', '\\n', '\\r', or '\\r\\n'.",
             diagnostics,
             bindings);
-    }
-
-    private static void AnalyzeTextFileReadCall(
-        string memberName,
-        AbstractTextFileMode mode,
-        ConcreteCallArguments arguments,
-        List<LythonDiagnostic> diagnostics,
-        LythonSourceSpan span)
-    {
-        if (arguments.PositionalCount + arguments.Keywords.Count > 1)
-        {
-            AddDiagnostic(diagnostics, "LA3108", $"file.{memberName}([size]) expects zero or one integer argument.", span);
-            return;
-        }
-
-        if (mode is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
-        {
-            AddDiagnostic(
-                diagnostics,
-                "LA3109",
-                "file is not open for reading.",
-                span);
-        }
     }
 
     private static void AnalyzeTextFileWriteCall(

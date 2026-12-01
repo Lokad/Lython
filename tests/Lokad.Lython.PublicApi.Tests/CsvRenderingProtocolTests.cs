@@ -11,6 +11,23 @@ public sealed class CsvRenderingProtocolTests
         yield return new object[] { "escape-quoted", "import csv,io\ns=io.StringIO()\ncsv.writer(s,escapechar='\\\\',quoting=csv.QUOTE_ALL,lineterminator='\\n').writerow(['a\\\\b'])\nprint(repr(s.getvalue()))", "'\"a\\\\\\\\b\"\\n'\n" };
         yield return new object[] { "custom-terminator", "import csv,io\ns=io.StringIO()\ncsv.writer(s,lineterminator=';').writerow(['a;b'])\nprint(repr(s.getvalue()))", "'\"a;b\";'\n" };
         yield return new object[] { "bool-nonnumeric", "import csv,io\ns=io.StringIO()\ncsv.writer(s,quoting=csv.QUOTE_NONNUMERIC,lineterminator='\\n').writerow([True,False])\nprint(repr(s.getvalue()))", "'True,False\\n'\n" };
+        yield return new object[]
+        {
+            "nonnumeric-before-str",
+            """
+            import csv, io
+            class Cell:
+                def as_index(self):
+                    raise AssertionError('numeric slot called')
+                def __str__(self):
+                    Cell.__index__ = Cell.as_index
+                    return 'cell'
+            s = io.StringIO()
+            csv.writer(s, quoting=csv.QUOTE_NONNUMERIC, lineterminator='\n').writerow([Cell(), Cell()])
+            print(repr(s.getvalue()))
+            """,
+            "'\"cell\",cell\\n'\n",
+        };
         yield return new object[] { "str-cell", "import csv,io\nclass Cell:\n def __str__(self):return 'cell'\ns=io.StringIO()\ncsv.writer(s,lineterminator='\\n').writerow([Cell()])\nprint(repr(s.getvalue()))", "'cell\\n'\n" };
         yield return new object[] { "bytes-cell", "import csv,io\ns=io.StringIO()\ncsv.writer(s,lineterminator='\\n').writerow([b'abc'])\nprint(repr(s.getvalue()))", "\"b'abc'\\n\"\n" };
         yield return new object[] { "none-cell-control", "import csv,io\ns=io.StringIO()\ncsv.writer(s,lineterminator='\\n').writerow([None,2,2.5])\nprint(repr(s.getvalue()))", "',2,2.5\\n'\n" };

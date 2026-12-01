@@ -71,7 +71,8 @@ internal sealed partial class LythonRuntime
                         var item = mapping is null ? next.Value
                             : await CsvDictWriterMembers.GetFieldAsync(mapping, row, next.Value, span, context, asynchronous).ConfigureAwait(false);
                         context.CheckExecution(span);
-                        var numeric = IsNumeric(item);
+                        // __str__ can change the class's numeric methods for later fields.
+                        var numeric = writer.Options.Quoting == CsvQuotingMode.NonNumeric && IsNumeric(item);
                         var text = item is PyNone ? PyString.Empty
                             : await FormatSuspendedFieldAsync(item, 's', null, context, span, asynchronous).ConfigureAwait(false);
                         if (count++ != 0) builder.Append(writer.Options.Delimiter);

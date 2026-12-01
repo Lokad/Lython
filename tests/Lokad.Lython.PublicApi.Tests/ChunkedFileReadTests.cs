@@ -20,6 +20,52 @@ public sealed class ChunkedFileReadTests
     };
 
     [Fact]
+    public async Task TextReadArgumentsArePositionalOnly()
+    {
+        using var script = new LythonEngine().Compile("""
+            events = []
+            class Index:
+                def __index__(self):
+                    events.append('index')
+                    return 1
+
+            def reject(method, *args, **kwargs):
+                try:
+                    method(*args, **kwargs)
+                except TypeError:
+                    return
+                raise AssertionError('argument accepted')
+
+            with open('/a.txt') as reader:
+                reject(reader.read, size=Index())
+                reject(reader.readline, size=Index())
+                reject(reader.readlines, hint=Index())
+                reject(reader.readline, None)
+                assert reader.tell() == 0
+                assert events == []
+                assert reader.read(Index()) == 'a'
+                assert reader.readline(Index()) == '\n'
+                assert reader.readlines(None) == ['b\n']
+                assert events == ['index', 'index']
+            with open('/a.txt') as reader:
+                assert reader.read(None) == 'a\nb\n'
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+
+        const string input = "a\nb\n";
+        var sync = new MockLythonHost();
+        sync.SeedFile("/a.txt", input);
+        using (var result = script.Run(sync))
+            Assert.True(result.Success, result.Failure?.Message);
+
+        var asynchronous = new DelayedLythonHost();
+        asynchronous.SeedFile("/a.txt", input);
+        using (var result = await script.RunAsync(asynchronous))
+            Assert.True(result.Success, result.Failure?.Message);
+        Assert.True(asynchronous.CompletedAsynchronously > 0);
+    }
+
+    [Fact]
     public async Task LineIterationMatchesExpectedLines()
     {
         var script = new LythonEngine(Utf8RegexProvider.Instance).Compile(

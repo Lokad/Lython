@@ -84,7 +84,8 @@ internal sealed partial class LythonRuntime
                 }, "file.seek", ["offset", "whence"], 1),
                 "read" or "readline" or "readlines" => BoundCallable.Create(
                     (arguments, span, context) => ReadAsync(handle, name, arguments, span, context, false).GetAwaiter().GetResult(),
-                    LythonCallableSignature.Create("file." + name, [name == "readlines" ? "hint" : "size"], 0),
+                    LythonCallableSignature.Create("file." + name, [name == "readlines" ? "hint" : "size"], 0, 1,
+                        LythonVariadicParameters.None, positionalOnlyCount: 1),
                     (arguments, span, context) => ReadAsync(handle, name, arguments, span, context, true)),
                 "write" => ReceiverMethods.TextWrite.Bind(handle),
                 "writelines" => BoundCallable.Create((arguments, span, context) =>
