@@ -1,4 +1,3 @@
-using System.Text;
 using Lokad.Lython.Runtime.Text;
 
 namespace Lokad.Lython.Runtime;
@@ -52,17 +51,28 @@ internal sealed partial class LythonRuntime
         {
             if (source.Length == 0) return EmptyBytes;
             var length = source.Length;
+            long nextCheck = 0;
             for (var i = 0; i < source.Length; i++)
             {
-                if ((i & 1023) == 0) context.CheckExecution(span);
+                if (i >= nextCheck)
+                {
+                    context.CheckExecution(span);
+                    nextCheck = (long)i + 1024;
+                }
                 if (IsEscape(source, i)) { length -= 2; i += 2; }
             }
             using var storage = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(length), span);
+            context.CheckExecution(span);
             var output = new byte[length];
             var offset = 0;
+            nextCheck = 0;
             for (var i = 0; i < source.Length; i++)
             {
-                if ((i & 1023) == 0) context.CheckExecution(span);
+                if (i >= nextCheck)
+                {
+                    context.CheckExecution(span);
+                    nextCheck = (long)i + 1024;
+                }
                 if (IsEscape(source, i))
                 {
                     output[offset++] = (byte)((Hex(source[i + 1]) << 4) | Hex(source[i + 2]));
@@ -70,6 +80,7 @@ internal sealed partial class LythonRuntime
                 }
                 else output[offset++] = plus && source[i] == (byte)'+' ? (byte)' ' : source[i];
             }
+            context.CheckExecution(span);
             return new PyBytes(output, context.MemoryGovernor, span, storage);
         }
 
@@ -99,23 +110,17 @@ internal sealed partial class LythonRuntime
                 {
                     context.CheckExecution(span);
                     var start = i;
-                    if (bytes[i] >= 128)
+                    var nonAscii = bytes[i] >= 128;
+                    // UTF-8 continuation bytes are never ASCII, so these runs
+                    // leave the original scalar bytes together without decoding.
+                    while (i < bytes.Length && (bytes[i] >= 128) == nonAscii)
                     {
-                        while (i < bytes.Length && bytes[i] >= 128)
-                        {
-                            if ((i & 1023) == 0) context.CheckExecution(span);
-                            _ = Rune.DecodeFromUtf8(bytes[i..], out _, out var consumed);
-                            i += consumed;
-                        }
-                        builder.Append(bytes[start..i]);
+                        if ((i & 1023) == 0) context.CheckExecution(span);
+                        i++;
                     }
+                    if (nonAscii) builder.Append(bytes[start..i]);
                     else
                     {
-                        while (i < bytes.Length && bytes[i] < 128)
-                        {
-                            if ((i & 1023) == 0) context.CheckExecution(span);
-                            i++;
-                        }
                         var unquoted = PercentDecodeBytes(bytes[start..i], context, span);
                         try
                         {

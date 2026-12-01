@@ -9,6 +9,8 @@ public sealed class DictionaryGetCallTests
     {
         { "d={'zero':0,'false':False,'none':None}\nprint(d.get('zero',9),d.get('false',9),d.get('none',9),d.get('missing'),d.get('missing',7))", "0 False None None 7\n" },
         { "d={1:'number',(2,3):'tuple'}\nprint(d.get(True),d.get((2,3)),d.get(4,9))", "number tuple 9\n" },
+        { "def f(key):\n    d={'present':'ok'}\n    return d.get(key).upper(),d.setdefault(key).upper()\nprint(f('present'))\nprint({(2,3):'tuple'}.get((2,3)).upper())", "('OK', 'OK')\nTUPLE\n" },
+        { "def f(key):\n    d={'present':1}\n    return d.pop(key,'miss').upper()\nprint(f('absent'))", "MISS\n" },
         { "d={}\ndef fallback():\n    print('default')\n    return 7\ntry: d.get([],fallback())\nexcept TypeError: print('unhashable')\nprint(d)", "default\nunhashable\n{}\n" },
         { "d={}\ndef argument():\n    print('argument')\n    return 'x'\ntry: d.get(key=argument())\nexcept TypeError: print('keyword')\ntry: d.get('x',default=7)\nexcept TypeError: print('keyword')\nprint(d)", "argument\nkeyword\nkeyword\n{}\n" },
         { "d={'x':7}\nmethod=d.get\nfor target in [method,dict.get.__get__(d,dict)]:\n    try: target(**{'key':'x'})\n    except TypeError: print('keyword')\ntry: dict.get(d,'x',default=9)\nexcept TypeError: print('keyword')\nprint(method('x'),dict.get(d,'x'))", "keyword\nkeyword\nkeyword\n7 7\n" },

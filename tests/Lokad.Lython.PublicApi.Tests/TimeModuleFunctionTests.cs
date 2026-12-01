@@ -75,6 +75,38 @@ return "|".join(values)
     }
 
     [Fact]
+    public async Task FractionalTimestampsFloorToWholeSecondsAndCtimeUsesLocalClock()
+    {
+        var host = new MockLythonHost
+        {
+            LocalNow = new DateTimeOffset(2024, 1, 2, 4, 4, 5, TimeSpan.FromHours(2)),
+        };
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using var script = new LythonEngine().Compile("""
+            import time
+            negative = time.gmtime(-0.000000001)
+            print(negative.tm_year, negative.tm_sec, time.gmtime(0.999999999).tm_sec)
+            local = time.localtime(86399.999999999)
+            print(local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)
+            print(time.ctime(86399.999999999))
+            print(time.ctime())
+            print(time.ctime(None))
+            """, budget);
+        Assert.True(script.IsValid);
+        var baseline = budget.ReservedBytes;
+        foreach (var asynchronous in new[] { false, true })
+        {
+            using (var result = asynchronous ? await script.RunAsync(host) : script.Run(host))
+            {
+                Assert.True(result.Success, Describe(result));
+                Assert.Equal("1969 59 0\n2 1 59 59\nFri Jan  2 01:59:59 1970\nTue Jan  2 04:04:05 2024\nTue Jan  2 04:04:05 2024\n",
+                    result.StandardOutput);
+            }
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+    }
+
+    [Fact]
     public void StructTimeIsTupleCompatibleWithNamedAndHiddenFields()
     {
         var result = new LythonEngine(Utf8RegexProvider.Instance).Run(

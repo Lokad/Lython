@@ -259,39 +259,33 @@ internal static class StaticContractEngine
             !StaticCallArguments.TryGetConcreteArguments(call, bindings, out var arguments) ||
             !StaticContracts.TryGetCallableContract(receiver, memberName, out var contract) ||
             !contract.AcceptsArgumentShape(arguments) ||
-            !arguments.TryGetValue(0, "key", out var keyExpression))
+            !arguments.TryResolveValue(0, "key", bindings, out var key))
         {
             value = default;
             return false;
         }
 
         var pairs = receiver.RequireDictionaryItems();
-        var fallback = TryGetDictionaryFallbackValue(memberName, arguments, bindings, call.Span, out var fallbackValue)
-            ? fallbackValue
-            : AbstractValue.Unknown(call.Span);
-
-        if (arguments.TryResolveValue(0, "key", bindings, out var key))
+        var hasFallback = arguments.TryResolveValue(1, "default", bindings, out var fallback);
+        if (!hasFallback && memberName != "pop")
         {
-            foreach (var pair in pairs)
-            {
-                if (AbstractValue.LiteralValuesEqual(pair.Key, key))
-                {
-                    value = pair.Value.WithSpan(call.Span);
-                    return true;
-                }
-            }
+            fallback = AbstractValue.None(call.Span);
+            hasFallback = true;
+        }
 
-            if (memberName is "get" or "setdefault")
+        if (StaticDictionaryFacts.TryFindKey(receiver, key, out var index))
+        {
+            if (index >= 0)
             {
-                value = fallback.WithSpan(call.Span);
+                value = pairs[index].Value.WithSpan(call.Span);
                 return true;
             }
 
-            value = default;
-            return false;
+            value = hasFallback ? fallback.WithSpan(call.Span) : default;
+            return hasFallback;
         }
 
-        if (memberName == "pop")
+        if (!hasFallback)
         {
             value = pairs.Count == 0 ? default : JoinDictValues(pairs, call.Span);
             return pairs.Count != 0;
@@ -300,25 +294,6 @@ internal static class StaticContractEngine
         value = pairs.Count == 0
             ? fallback.WithSpan(call.Span)
             : AbstractValue.Join(JoinDictValues(pairs, call.Span), fallback, call.Span);
-        return true;
-    }
-
-    private static bool TryGetDictionaryFallbackValue(
-        string memberName,
-        ConcreteCallArguments arguments,
-        AbstractState bindings,
-        LythonSourceSpan span,
-        out AbstractValue fallback)
-    {
-        if (memberName == "pop")
-        {
-            fallback = default;
-            return false;
-        }
-
-        fallback = arguments.TryGetValue(1, "default", out _)
-            ? arguments.TryResolveValue(1, "default", bindings, out var defaultValue) ? defaultValue : AbstractValue.Unknown(span)
-            : AbstractValue.None(span);
         return true;
     }
 

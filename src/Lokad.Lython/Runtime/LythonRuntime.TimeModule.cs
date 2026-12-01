@@ -282,34 +282,31 @@ internal sealed partial class LythonRuntime
 
         private static object Localtime(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            DateTimeOffset local;
-            TimeSpan offset;
-            context.CheckExecution(span);
-            var localNow = context.State.ReadHostLocalNow();
-            if (arguments.Length == 0 || arguments[0] is PyNone)
-            {
-                local = localNow;
-                offset = localNow.Offset;
-            }
-            else
-            {
-                offset = localNow.Offset;
-                local = TimestampToInstant(arguments[0], span, context).ToOffset(offset);
-            }
-
+            var local = ReadLocalInstant(arguments, span, context);
             return TimeStructTimeValue.FromDateTime(
-                DateTime.SpecifyKind(local.DateTime, DateTimeKind.Unspecified),
+                local.DateTime,
                 isDst: 0,
-                PyString.FromString(FixedZoneName(offset), context.MemoryGovernor, span),
-                new BigInteger((long)offset.TotalSeconds),
+                PyString.FromString(FixedZoneName(local.Offset), context.MemoryGovernor, span),
+                new BigInteger((long)local.Offset.TotalSeconds),
                 context,
                 span);
         }
 
+        private static DateTimeOffset ReadLocalInstant(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        {
+            context.CheckExecution(span);
+            var localNow = context.State.ReadHostLocalNow();
+            return arguments.Length == 0 || arguments[0] is PyNone
+                ? localNow
+                : TimestampToInstant(arguments[0], span, context).ToOffset(localNow.Offset);
+        }
+
         private static object Ctime(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            var local = (TimeStructTimeValue)Localtime(arguments, span, context);
-            return PyString.FromString(FormatAsctime(ReadTimeTuple(local, "time.ctime", span, context), span), context.MemoryGovernor, span);
+            var local = ReadLocalInstant(arguments, span, context).DateTime;
+            var fields = new TimeFields(local.Year, local.Month, local.Day, local.Hour, local.Minute, local.Second,
+                ((int)local.DayOfWeek + 6) % 7, local.DayOfYear, 0, PyNone.Instance, PyNone.Instance);
+            return PyString.FromString(FormatAsctime(fields, span), context.MemoryGovernor, span);
         }
 
         private static object Mktime(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -455,7 +452,7 @@ internal sealed partial class LythonRuntime
 
             try
             {
-                var ticks = checked((long)Math.Round(seconds * TimeSpan.TicksPerSecond, MidpointRounding.ToEven));
+                var ticks = checked((long)Math.Floor(seconds) * TimeSpan.TicksPerSecond);
                 return DateTimeOffset.UnixEpoch.AddTicks(ticks);
             }
             catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)

@@ -4,22 +4,30 @@ internal static class StaticDictionaryFacts
 {
     public static bool TryContainsKey(AbstractValue dictionary, AbstractValue key, out bool contains)
     {
-        contains = false;
+        var known = TryFindKey(dictionary, key, out var index);
+        contains = index >= 0;
+        return known;
+    }
+
+    public static bool TryFindKey(AbstractValue dictionary, AbstractValue key, out int index)
+    {
+        index = -1;
         if (dictionary.Kind != AbstractValueKind.Dict || !IsKnownHashableKey(key))
         {
             return false;
         }
 
         var uncertain = false;
-        foreach (var pair in dictionary.RequireDictionaryItems())
+        var entries = dictionary.RequireDictionaryItems();
+        for (var i = 0; i < entries.Count; i++)
         {
-            if (!TryKeysEqual(pair.Key, key, out var equal))
+            if (!TryKeysEqual(entries[i].Key, key, out var equal))
             {
                 uncertain = true;
             }
             else if (equal)
             {
-                contains = true;
+                index = i;
                 return true;
             }
         }
