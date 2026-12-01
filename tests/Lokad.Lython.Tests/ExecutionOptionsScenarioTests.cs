@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Lokad.Lython.Runtime;
+using Lokad.Lython.Runtime.Text;
 using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.Tests;
@@ -224,16 +225,20 @@ loop()
         Assert.Contains("reference cycles", result.Failure.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void HostByteGlobalAdmissionDenialDoesNotAllocateTheCopy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GlobalPayloadAdmissionDenialDoesNotAllocateTheCopy(bool text)
     {
-        _ = MeasureDeniedByteGlobal(new byte[1]);
-        var source = new byte[128 * 1024];
-        var allocated = MeasureDeniedByteGlobal(source);
-        Assert.True(allocated < source.Length / 2, $"Refused {source.Length}-byte input allocated {allocated} bytes.");
+        _ = MeasureDeniedGlobal(1);
+        const int length = 128 * 1024;
+        var allocated = MeasureDeniedGlobal(length);
+        Assert.True(allocated < length / 2, $"Refused {length}-byte input allocated {allocated} bytes.");
 
-        static long MeasureDeniedByteGlobal(byte[] source)
+        long MeasureDeniedGlobal(int length)
         {
+            object source = text ? PyString.FromString(new string('x', length)) : new byte[length];
+            var requested = text ? PyString.EstimateApproximateBytes(length) : PyBytes.EstimateApproximateBytes(length);
             var budget = new LythonMemoryBudget(0);
             using var scope = budget.CreateScope();
             var options = new LythonRunOptions
@@ -246,17 +251,20 @@ loop()
             var error = Assert.Throws<LythonRuntimeException>(() => new LythonRuntime.ExecutionContext(host, options));
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Assert.Equal(LythonFailureReason.SharedMemoryAllowance, error.Attribution?.Reason);
-            Assert.Equal(PyBytes.EstimateApproximateBytes(source.Length), error.Attribution?.Requested);
+            Assert.Equal(requested, error.Attribution?.Requested);
             Assert.Equal(0, budget.ReservedBytes);
             return allocated;
         }
     }
 
-    [Fact]
-    public void CancellationDuringByteGlobalAdmissionRefundsTheReservation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CancellationDuringGlobalPayloadAdmissionRefundsTheReservation(bool text)
     {
-        var source = new byte[128];
-        var bytes = PyBytes.EstimateApproximateBytes(source.Length);
+        const int length = 128;
+        object source = text ? PyString.FromString(new string('x', length)) : new byte[length];
+        var bytes = text ? PyString.EstimateApproximateBytes(length) : PyBytes.EstimateApproximateBytes(length);
         using var cancellation = new CancellationTokenSource();
         var budget = new LythonMemoryBudget(bytes);
         using var scope = budget.CreateScope();
@@ -304,6 +312,48 @@ loop()
                 Assert.Equal("payload"u8.ToArray(), copy.Bytes.ToArray());
                 Assert.Equal(bytes, targetBudget.ReservedBytes);
                 Assert.Equal(priorSourceBytes, sourceBudget.ReservedBytes);
+            }
+            finally { context.State.CloseResources(); }
+        }
+        Assert.Equal(0, targetBudget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData("é", false)]
+    [InlineData("é€😀tail", true)]
+    public void TextGlobalCopyKeepsUtf8ContentAndIndependentFunding(string value, bool window)
+    {
+        var sourceBudget = new LythonMemoryBudget();
+        using var sourceScope = sourceBudget.CreateScope();
+        var sourceGovernor = new MemoryGovernor(sourceScope);
+        var length = System.Text.Encoding.UTF8.GetByteCount(value);
+        var source = window
+            ? PyString.FromString("prefix:" + value + ":suffix", sourceGovernor)
+                .CopyOrBorrowUtf8Range(7, length, sourceGovernor, null)
+            : PyString.FromString(value, sourceGovernor);
+        var sourceCharge = sourceBudget.ReservedBytes;
+        var bytes = PyString.EstimateApproximateBytes(length);
+        var targetBudget = new LythonMemoryBudget(bytes);
+        using (var scope = targetBudget.CreateScope())
+        {
+            var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions
+            {
+                MemoryBudget = scope,
+                Globals = new Dictionary<string, object?> { ["payload"] = source }
+            });
+            try
+            {
+                var copy = Assert.IsType<PyString>(context.Variables["payload"]);
+                Assert.NotSame(source, copy);
+                Assert.Same(context.MemoryGovernor, copy.OwnerMemoryGovernor);
+                Assert.True(source.Utf8Span.SequenceEqual(copy.Utf8Span));
+                if (window) Assert.NotEqual(source.Utf8Bytes, copy.Utf8Bytes);
+                Assert.Equal(bytes, targetBudget.ReservedBytes);
+                Assert.Equal(sourceCharge, sourceBudget.ReservedBytes);
+                sourceScope.Dispose();
+                Assert.Equal(0, sourceBudget.ReservedBytes);
+                Assert.Equal(value, copy.AsString());
+                Assert.Equal(bytes, targetBudget.ReservedBytes);
             }
             finally { context.State.CloseResources(); }
         }

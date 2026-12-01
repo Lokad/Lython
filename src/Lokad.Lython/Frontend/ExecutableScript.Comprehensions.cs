@@ -9,7 +9,7 @@ internal sealed partial class ExecutableScript
             var expression = (LoweredGeneratorExpression)LoweredScript.LowerExpression(syntax);
             if (expression.PreparedCode is null)
             {
-                var builder = new Builder(_compilation, FunctionParameterLayout.Create([]), this, GeneratorFacts(expression),
+                var builder = new Builder(_compilation, FunctionParameterLayout.Create([]), this, expression.ScopeFacts,
                     completeLexicalParent: _completeLexicalParent, moduleCode: _moduleCode, generator: true);
                 expression.CompleteCompilation(builder.CompileCodeObject("<genexpr>", [], expression));
             }

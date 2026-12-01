@@ -564,7 +564,8 @@ internal sealed partial class LythonRuntime
                 case string text:
                     return CreateString(text, context, null);
                 case PyString text:
-                    return CreateString(text.AsString(), context, null);
+                    context.CheckExecution(null);
+                    return PyString.CopyFromUtf8(text.Utf8Span, context.MemoryGovernor, null, context);
                 case byte[] bytes:
                     return context.CopyGlobalBytes(bytes);
                 case PyBytes bytes:

@@ -40,7 +40,7 @@ internal sealed partial class ExecutableScript
                     var generator = generatorSyntax.PreparedCallable ?? (LoweredGeneratorExpression)LoweredScript.LowerExpression(generatorSyntax);
                     if (generator.PreparedCode is null)
                         generator.CompleteCompilation(new Builder(compilation, FunctionParameterLayout.Create([]), null,
-                                GeneratorFacts(generator), generator: true)
+                                generator.ScopeFacts, generator: true)
                             .CompileCodeObject("<genexpr>", [], generator));
                     break;
                 default: throw new InvalidOperationException("Unexpected prepared callable syntax.");
@@ -50,9 +50,6 @@ internal sealed partial class ExecutableScript
         return new ExecutableScript(entryPoint.ScopeFacts.ContainsVariableAnnotations
             ? script.Statements[0].Span : null, entryPoint);
     }
-
-    private static ScopeDirectiveFacts GeneratorFacts(LoweredGeneratorExpression expression)
-        => expression.ScopeFacts with { LocalNames = new HashSet<string>(expression.ScopeFacts.LocalNames, StringComparer.Ordinal) { ".0" } };
 
     private static ExecutableCreateFunction CompileNamespaceLambda(LambdaExpressionSyntax lambda, Compilation compilation,
         PyTuple? literalPositionalDefaults = null, PyTuple? literalKeywordDefaults = null)
