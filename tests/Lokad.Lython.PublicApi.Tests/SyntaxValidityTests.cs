@@ -5,6 +5,31 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class SyntaxValidityTests
 {
     [Theory]
+    [InlineData("def blocked[T](value: (x := 1)): pass", "Yield and assignment expressions are forbidden in annotation scopes.")]
+    [InlineData("def blocked[T]() -> (x := 1): pass", "Yield and assignment expressions are forbidden in annotation scopes.")]
+    [InlineData("def blocked(value: (x := 1)): pass", "Assignment expressions cannot be used within postponed annotations.")]
+    public void PostponedFunctionAnnotationsReportOneAssignmentExpressionError(string source, string message)
+    {
+        using var compiled = new LythonEngine().Compile("from __future__ import annotations\n" + source);
+        Assert.False(compiled.IsValid);
+        var error = Assert.Single(compiled.Diagnostics);
+        Assert.Equal("LA1100", error.Code);
+        Assert.Equal(message, error.Message);
+        Assert.NotNull(error.Span);
+        Assert.Equal(2, error.Span.Line);
+    }
+
+    [Fact]
+    public void PostponedGenericFunctionAnnotationsAllowAssignmentInLambdaBody()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            from __future__ import annotations
+            def allowed[T](value: (lambda: (x := 1))): pass
+            """);
+        Assert.True(compiled.IsValid);
+    }
+
+    [Theory]
     [InlineData("def f(x, x):\n    return x")]
     [InlineData("f = lambda x, x: x")]
     [InlineData("[x := x for x in range(3)]")]

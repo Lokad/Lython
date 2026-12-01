@@ -105,6 +105,25 @@ __lython_file.close()
     }
 
     [Fact]
+    public void AnnotationDiagnosticsRemainBeforeOrdinaryStaticDiagnostics()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            len(1)
+            first: int = "wrong"
+            len(False)
+            second: str = 1
+            """);
+        Assert.False(compiled.IsValid);
+        Assert.Equal(new[]
+        {
+            ("LA1080", 2),
+            ("LA1080", 4),
+            ("LA3032", 1),
+            ("LA3032", 3)
+        }, compiled.Diagnostics.Select(d => (d.Code, d.Span?.Line ?? 0)));
+    }
+
+    [Fact]
     public async Task AnnotationDiagnosticsRetainUnknownUnionAlternatives()
     {
         var engine = new LythonEngine();

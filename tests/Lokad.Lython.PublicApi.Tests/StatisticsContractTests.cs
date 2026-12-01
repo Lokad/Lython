@@ -86,6 +86,54 @@ public sealed class StatisticsContractTests
         Assert.Equal(0, budget.ReservedBytes);
     }
 
+    [Fact]
+    public async Task NormalDistCoercesValuesOnlyAfterCheckingTheOriginalSigma()
+    {
+        using var script = new LythonEngine().Compile("""
+            import statistics
+            seen = []
+
+            def read(label):
+                with open('/value') as stream:
+                    seen.append(label + stream.read())
+
+            class Mean:
+                def __float__(self):
+                    read('mean ')
+                    return 1.0
+            class Spread:
+                def __init__(self, negative):
+                    self.negative = negative
+                def __lt__(self, threshold):
+                    assert threshold == 0
+                    read('compare ')
+                    return self.negative
+                def __float__(self):
+                    read('spread ')
+                    return 2.0
+
+            try:
+                statistics.NormalDist(Mean(), Spread(True))
+            except statistics.StatisticsError:
+                assert seen == ['compare 3']
+            value = statistics.NormalDist(Mean(), Spread(False))
+            return str((value.mean, value.stdev, seen))
+            """);
+        Assert.True(script.IsValid);
+        var host = new MockLythonHost();
+        host.SeedFile("/value", "3");
+        var delayed = new DelayedLythonHost();
+        delayed.SeedFile("/value", "3");
+        using var sync = script.Run(host);
+        using var asyncResult = await script.RunAsync(delayed);
+        const string expected = "(1.0, 2.0, ['compare 3', 'compare 3', 'mean 3', 'spread 3'])";
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(expected, sync.ReturnValue);
+        Assert.Equal(expected, asyncResult.ReturnValue);
+        Assert.True(delayed.CompletedAsynchronously > 0);
+    }
+
     [Theory]
     [InlineData("float"), InlineData("index")]
     public async Task SuspendedConversionCancellationReturnsItsOwners(string protocol)

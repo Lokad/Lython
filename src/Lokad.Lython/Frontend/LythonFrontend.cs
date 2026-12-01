@@ -55,9 +55,8 @@ internal static class LythonFrontend
         using var analysis = new StaticAnalysisContext(parsed.Script, regexProvider, governor, cancellationToken, regexPrograms, statementFacts);
         try
         {
-            var diagnostics = AnnotationDiagnostics.Analyze(parsed.Script, annotationChecks, importsRegex, analysis)
-                .Concat(StaticAnalyzer.Analyze(analysis, hasScopeDirectives))
-                .ToArray();
+            AnnotationDiagnostics.Analyze(parsed.Script, annotationChecks, importsRegex, analysis);
+            var diagnostics = StaticAnalyzer.Analyze(analysis, hasScopeDirectives).ToArray();
             governor?.ThrowIfAdmissionFailed();
             PythonTokenization.CheckCancellation(cancellationToken, 0);
             return new FrontendResult(parsed.Script, diagnostics);

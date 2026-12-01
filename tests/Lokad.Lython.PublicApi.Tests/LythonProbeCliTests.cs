@@ -8,10 +8,17 @@ namespace Lokad.Lython.PublicApi.Tests;
 // process through the built probe DLL like the other subprocess scenarios.
 public sealed class LythonProbeCliTests
 {
+    private static readonly Lazy<string> ReferencePython = new(() => SubprocessProbeRunner.ResolveCpython().Python);
+
     private static SubprocessProbeRunner.RunResult RunProbe(params string[] arguments)
+        => RunProbeWithInput(null, arguments);
+
+    private static SubprocessProbeRunner.RunResult RunProbeWithInput(string? standardInput, params string[] arguments)
     {
         var probe = SubprocessProbeRunner.FindProbeDll();
-        return SubprocessProbeRunner.Run("dotnet", [probe, .. arguments], timeout: TimeSpan.FromMinutes(2));
+        if (arguments.Contains("--compare-python") && !arguments.Contains("--python"))
+            arguments = [.. arguments, "--python", ReferencePython.Value];
+        return SubprocessProbeRunner.Run("dotnet", [probe, .. arguments], standardInput, TimeSpan.FromMinutes(2));
     }
 
     private static JsonElement RunProbeJson(params string[] arguments)
@@ -50,9 +57,7 @@ public sealed class LythonProbeCliTests
     [Fact]
     public void BatchRejectsNullSourcesBeforeRunningAnySnippet()
     {
-        var probe = SubprocessProbeRunner.FindProbeDll();
-        var run = SubprocessProbeRunner.Run("dotnet", [probe, "--batch-json"],
-            standardInput: """["print(42)",null]""");
+        var run = RunProbeWithInput("""["print(42)",null]""", "--batch-json");
         Assert.Equal(2, run.ExitCode);
         Assert.Empty(run.StandardOutput);
         Assert.Contains("Expected a JSON array of Python source strings.", run.StandardError);
@@ -123,9 +128,7 @@ public sealed class LythonProbeCliTests
     [Fact]
     public void OutOfRangePythonExitStatusDoesNotInterruptBatch()
     {
-        var probe = SubprocessProbeRunner.FindProbeDll();
-        var run = SubprocessProbeRunner.Run("dotnet", [probe, "--batch-json", "--compare-python"],
-            standardInput: """["raise SystemExit(1<<40)","print(42)"]""");
+        var run = RunProbeWithInput("""["raise SystemExit(1<<40)","print(42)"]""", "--batch-json", "--compare-python");
         Assert.Equal(1, run.ExitCode);
         Assert.Empty(run.StandardError);
         var rows = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -161,8 +164,7 @@ public sealed class LythonProbeCliTests
             }
             else
             {
-                var probe = SubprocessProbeRunner.FindProbeDll();
-                run = SubprocessProbeRunner.Run("dotnet", [probe, "--json", "--compare-python"], standardInput: source);
+                run = RunProbeWithInput(source, "--json", "--compare-python");
             }
             Assert.Equal(repeated ? 1 : 0, run.ExitCode);
             Assert.Empty(run.StandardError);
@@ -188,10 +190,10 @@ public sealed class LythonProbeCliTests
         // Keep Unicode literal in the JSON too: an ASCII-escaped envelope
         // would hide a console decoding bug while both interpreters agree.
         var input = batch ? "[\"" + source.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n") + "\"]" : source;
-        var arguments = new List<string> { SubprocessProbeRunner.FindProbeDll(), "--json" };
+        var arguments = new List<string> { "--json" };
         if (batch) arguments.Add("--batch-json");
         if (asynchronous) arguments.Add("--async");
-        var run = SubprocessProbeRunner.Run("dotnet", arguments, standardInput: input);
+        var run = RunProbeWithInput(input, arguments.ToArray());
         Assert.Equal(0, run.ExitCode);
         Assert.Empty(run.StandardError);
         using var document = JsonDocument.Parse(run.StandardOutput);

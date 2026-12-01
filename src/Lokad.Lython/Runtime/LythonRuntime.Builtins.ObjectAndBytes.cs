@@ -31,20 +31,20 @@ internal sealed partial class LythonRuntime
             return 0.0;
         }
 
-        if (arguments[0] is PyInstance floatInstance)
+        return ConvertToFloat(arguments[0], context, span);
+    }
+
+    private static object ConvertToFloat(object value, ExecutionContext context, LythonSourceSpan span)
+    {
+        if (value is PyInstance floatInstance)
         {
             // CPython consults __float__, then __index__ (but neither
             // __int__ nor __trunc__). Every present hook is called like
             // CPython, so a non-callable hook raises the typed not-callable
             // error.
-            if (TryGetNumericConversionMember(floatInstance, "__float__", context, span, out var member))
+            if (TryInvokeUnarySpecialMethod(floatInstance, "__float__", context, span, out var converted))
             {
-                if (member is not ICallable callable)
-                {
-                    throw NotCallableError(member, context, span);
-                }
-
-                return ValidateFloatConversionResult(callable.Invoke([], span, context), floatInstance, context, span);
+                return ValidateFloatConversionResult(converted, floatInstance, context, span);
             }
 
             if (TryConvertIntegerIndex(floatInstance, context, span, out var indexed))
@@ -55,15 +55,14 @@ internal sealed partial class LythonRuntime
             throw FloatArgumentError(floatInstance, context, span);
         }
 
-        return arguments[0] switch
+        return value switch
         {
-            double => arguments[0],
-            _ when PyNumberOps.TryAsInteger(arguments[0], out var integer) => FloatFromInteger(integer, span),
+            double => value,
+            _ when PyNumberOps.TryAsInteger(value, out var integer) => FloatFromInteger(integer, span),
             PyDecimal decimalValue => (double)decimalValue.Value,
-            PyString or PyBytes => ParseOwnedFloatText(arguments[0], context, span),
-            _ => throw FloatArgumentError(arguments[0], context, span)
+            PyString or PyBytes => ParseOwnedFloatText(value, context, span),
+            _ => throw FloatArgumentError(value, context, span)
         };
-
     }
 
     private static double ParseOwnedFloatText(object source, ExecutionContext context, LythonSourceSpan span)

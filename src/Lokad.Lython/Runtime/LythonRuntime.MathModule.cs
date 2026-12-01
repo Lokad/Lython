@@ -8,9 +8,10 @@ internal sealed partial class LythonRuntime
     // These buffers contain only object slots or doubles. The caller retains
     // the reservation through the final consumer and pays for replacement overlap.
     private static List<T> CreateNumericBuffer<T>(int capacity,
-        MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span)
+        MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span, ExecutionContext? context = null)
     {
         scratch.Grow(32L + (capacity > 0 ? 32L + 8L * capacity : 0), span);
+        context?.CheckExecution(span);
         return new List<T>(capacity);
     }
 
@@ -207,7 +208,8 @@ internal sealed partial class LythonRuntime
             using var pCursor = PyIteration.Cursor.Create(arguments[0], span, context);
             using var qCursor = PyIteration.Cursor.Create(arguments[1], span, context);
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var differences = CreateNumericBuffer<double>(0, scratch, span);
+            var differences = CreateNumericBuffer<double>(
+                Math.Min(pCursor.KnownCount.GetValueOrDefault(), qCursor.KnownCount.GetValueOrDefault()), scratch, span, context);
             var max = 0.0;
             while (true)
             {
@@ -247,7 +249,8 @@ internal sealed partial class LythonRuntime
             await using var pCursor = await PyIteration.Cursor.CreateAsync(arguments[0], span, context).ConfigureAwait(false);
             await using var qCursor = await PyIteration.Cursor.CreateAsync(arguments[1], span, context).ConfigureAwait(false);
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var differences = CreateNumericBuffer<double>(0, scratch, span);
+            var differences = CreateNumericBuffer<double>(
+                Math.Min(pCursor.KnownCount.GetValueOrDefault(), qCursor.KnownCount.GetValueOrDefault()), scratch, span, context);
             var max = 0.0;
             while (true)
             {

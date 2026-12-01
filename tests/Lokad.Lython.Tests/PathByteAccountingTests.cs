@@ -11,6 +11,43 @@ public sealed class PathByteAccountingTests
     private static readonly LythonSourceSpan Span = new(0, 0, 0, 0);
 
     [Theory]
+    [InlineData(16384, 0)]
+    [InlineData(32768, 2)]
+    public void CancellationDuringWholeFileWindowAdmissionPrecedesAllocation(int capacity, int reads)
+    {
+        var host = new MockLythonHost();
+        host.SeedBytes("/blob", new byte[16385]);
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(host,
+            new LythonRunOptions { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        var baseline = budget.ReservedBytes;
+        long? allocatedAtCancellation = null;
+        long? allocatedBeforeRefund = null;
+        hook.AfterGrowth = bytes =>
+        {
+            if (bytes != capacity) return;
+            cancellation.Cancel();
+            allocatedAtCancellation = GC.GetAllocatedBytesForCurrentThread();
+        };
+        hook.AfterShrink = _ =>
+        {
+            if (allocatedAtCancellation is { } before)
+                allocatedBeforeRefund ??= GC.GetAllocatedBytesForCurrentThread() - before;
+        };
+
+        var failure = Assert.Throws<LythonRuntimeException>(() => LythonRuntime.ReadGovernedHostBytes("/blob", context, Span));
+
+        Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+        Assert.InRange(Assert.IsType<long>(allocatedBeforeRefund), 0, capacity / 2);
+        Assert.Equal(reads, host.RangedReadCount);
+        Assert.Equal(1, host.ClosedFileCount);
+        Assert.Equal(baseline, budget.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData(200)]
     public void DeniedReadsRefundAcquisitionAndFreshResult(long cap)
     {

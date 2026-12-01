@@ -208,7 +208,8 @@ internal sealed partial class LythonRuntime
             using var scratch=PathOps.ReserveWorking(path,context,span);
             var file = await ExecutionContext.TextFileHandle.OpenAsync(path.AsString(), FileOpenMode.Write,
                 context, encoding, errors, newline, asynchronous).ConfigureAwait(false);
-            try {file.Write(text);}
+            BigInteger written;
+            try { written = await file.WriteAsync(text, asynchronous).ConfigureAwait(false); }
             catch
             {
                 try{if(asynchronous)await file.ExitAsync().ConfigureAwait(false);else file.Exit();}
@@ -217,7 +218,7 @@ internal sealed partial class LythonRuntime
             }
             if(asynchronous)await file.ExitAsync().ConfigureAwait(false);else file.Exit();
             context.CheckExecution(span);
-            return new BigInteger(text.Length);
+            return written;
         }
     }
 }

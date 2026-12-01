@@ -18,7 +18,7 @@ internal static class AnnotationDiagnostics
         Set = 1 << 9,
     }
 
-    public static IReadOnlyList<LythonDiagnostic> Analyze(ScriptSyntax script,
+    public static void Analyze(ScriptSyntax script,
         IReadOnlyDictionary<IReadOnlyList<StatementSyntax>, int>? lastChecks, bool importsRegex,
         StaticAnalysisContext context)
     {
@@ -28,14 +28,12 @@ internal static class AnnotationDiagnostics
         // statement. Control-flow bodies still export their complete exit facts.
         // Only isolated scopes with actual checks need last-use facts.
         // Regex flow always consumes complete bodies.
-        if (lastChecks is null && !importsRegex) return [];
-        var diagnostics = new List<LythonDiagnostic>();
+        if (lastChecks is null && !importsRegex) return;
         // Constant regex analysis also consumes this conservative flow, even
         // in dead/deferred scopes. Retain it in full when regex bindings can
         // enter the script; aliases and rebinding need the original analysis.
-        AnalyzeStatements(script.Statements, diagnostics, new AbstractState(context), returnAnnotation: null,
+        AnalyzeStatements(script.Statements, context.DiagnosticList, new AbstractState(context), returnAnnotation: null,
             importsRegex ? null : lastChecks);
-        return diagnostics;
     }
 
     private static void AnalyzeStatements(

@@ -421,7 +421,7 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<PyString> CoercePathLikeAsync(object value, ExecutionContext context, LythonSourceSpan span, string owner)
     {
         if (value is not PyInstance instance) return CoercePathLike(value, context, span, owner);
-        var invocation = await InvokeNumericConversionProtocolAsync(instance, "__fspath__", context, span).ConfigureAwait(false);
+        var invocation = await InvokeUnarySpecialMethodAsync(instance, "__fspath__", context, span).ConfigureAwait(false);
         if (invocation.Kind != SpecialMethodInvocationKind.Invoked)
             throw RuntimeErrors.Type(owner + " expects a path-like object", span);
         return PyStringOps.TryAsString(invocation.Value, out var result) ? result

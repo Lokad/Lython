@@ -39,11 +39,11 @@ internal sealed partial class LythonRuntime
             if (asynchronous ? await IsTruthyAsync(comparison, context, span).ConfigureAwait(false) : IsTruthy(comparison, context, span))
                 throw StatisticsError("sigma must be non-negative", span);
             var mean = bound.Assigned[0] ? (double)(asynchronous
-                ? await FloatAsync([bound.Values[0]], span, context).ConfigureAwait(false)
-                : Float([bound.Values[0]], span, context)) : 0.0;
+                ? await ConvertToFloatAsync(bound.Values[0], context, span).ConfigureAwait(false)
+                : ConvertToFloat(bound.Values[0], context, span)) : 0.0;
             var stdev = bound.Assigned[1] ? (double)(asynchronous
-                ? await FloatAsync([bound.Values[1]], span, context).ConfigureAwait(false)
-                : Float([bound.Values[1]], span, context)) : 1.0;
+                ? await ConvertToFloatAsync(bound.Values[1], context, span).ConfigureAwait(false)
+                : ConvertToFloat(bound.Values[1], context, span)) : 1.0;
             return NewNormalDist(mean, stdev, context, span);
         }
 

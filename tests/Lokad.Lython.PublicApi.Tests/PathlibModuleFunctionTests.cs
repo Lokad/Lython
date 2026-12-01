@@ -5,6 +5,75 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class PathlibModuleFunctionTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LargeWriteTextAwaitsBatchesAndRetirement(bool cancel)
+    {
+        using var script = new LythonEngine().Compile("""
+            from pathlib import Path
+            return Path('/large.txt').write_text('é😀\n' * 12000, newline='\r\n')
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var host = new DelayedLythonHost();
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var entered = cancel ? host.PauseWriteUntilCancellation("/large.txt") : null;
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (cancel)
+        {
+            host.BeforeFileClose = async () =>
+            {
+                closing.TrySetResult();
+                await closeRelease.Task;
+            };
+        }
+
+        var run = script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget, CancellationToken = cancellation.Token });
+        LythonExecutionResult? result = null;
+        try
+        {
+            if (entered is not null)
+            {
+                Assert.Same(entered, await Task.WhenAny(entered, run).WaitAsync(cancellation.Token));
+                Assert.False(run.IsCompleted);
+                cancellation.Cancel();
+                await closing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.False(run.IsCompleted);
+                Assert.True(budget.ReservedBytes >= 64 * 1024);
+                Assert.Equal(0, host.ClosedFileCount);
+                closeRelease.TrySetResult();
+            }
+
+            result = await run;
+            if (cancel)
+            {
+                Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+                Assert.Empty(host.ReadBytes("/large.txt"));
+            }
+            else
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                Assert.Equal(new System.Numerics.BigInteger(36000), result.ReturnValue);
+                Assert.Equal(string.Concat(Enumerable.Repeat("é😀\r\n", 12000)), host.ReadText("/large.txt"));
+            }
+            Assert.Equal(1, host.ClosedFileCount);
+            Assert.True(host.CompletedAsynchronously > 0);
+        }
+        finally
+        {
+            closeRelease.TrySetResult();
+            if (result is null)
+            {
+                cancellation.Cancel();
+                result = await run;
+            }
+            result.Dispose();
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData("glob")]
     [InlineData("rglob")]
     public void GlobRejectsPositionalOptionsDuringCompilation(string method)

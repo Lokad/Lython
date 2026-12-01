@@ -95,6 +95,7 @@ internal sealed partial class LythonRuntime
         var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
         try
         {
+            var token = context.State.CancellationToken;
             var hint = file.LengthHint(span);
             var window = hint is >= 0 and < 16384 ? Math.Max(256, (int)hint.Value) : 16384;
             while (true)
@@ -104,10 +105,12 @@ internal sealed partial class LythonRuntime
                 if (available == 0 && builder.Length > 0)
                 {
                     if (await file.ReadAsync(probe, span, asynchronous).ConfigureAwait(false) == 0) break;
-                    builder.Append(probe);
+                    builder.GetWriteWindow(1, token).Span[0] = probe[0];
+                    builder.Advance(1);
                     available = builder.AvailableCapacity;
                 }
-                var count = await file.ReadAsync(builder.GetWriteWindow(available > 0 ? Math.Min(window, available) : window), span, asynchronous).ConfigureAwait(false);
+                var destination = builder.GetWriteWindow(available > 0 ? Math.Min(window, available) : window, token);
+                var count = await file.ReadAsync(destination, span, asynchronous).ConfigureAwait(false);
                 if (count == 0) break;
                 builder.Advance(count);
             }

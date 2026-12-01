@@ -811,14 +811,9 @@ internal sealed partial class LythonRuntime
         ExecutionContext context,
         LythonSourceSpan span)
     {
-        if (TryGetNumericConversionMember(instance, "__int__", context, span, out var intMember))
+        if (TryInvokeUnarySpecialMethod(instance, "__int__", context, span, out var converted))
         {
-            if (intMember is not ICallable intCallable)
-            {
-                throw NotCallableError(intMember, context, span);
-            }
-
-            return ValidateIntegerConversionResult(intCallable.Invoke([], span, context), "__int__", context, span);
+            return ValidateIntegerConversionResult(converted, "__int__", context, span);
         }
 
         if (TryConvertIntegerIndex(instance, context, span, out var indexedValue))
@@ -826,14 +821,8 @@ internal sealed partial class LythonRuntime
             return indexedValue;
         }
 
-        if (TryGetNumericConversionMember(instance, "__trunc__", context, span, out var truncMember))
+        if (TryInvokeUnarySpecialMethod(instance, "__trunc__", context, span, out var truncated))
         {
-            if (truncMember is not ICallable truncCallable)
-            {
-                throw NotCallableError(truncMember, context, span);
-            }
-
-            var truncated = truncCallable.Invoke([], span, context);
             TryConvertIntegerIndex(truncated, context, span, out var indexed);
             return ValidateTruncatedInteger(truncated, indexed, context, span);
         }
@@ -841,28 +830,13 @@ internal sealed partial class LythonRuntime
         throw IntegerConversionError(instance, context, span);
     }
 
-    private static bool TryGetNumericConversionMember(PyInstance instance, string name,
-        ExecutionContext context, LythonSourceSpan span, out object member)
-    {
-        if (instance.Type.TryLookupInMro(name, 0, out var raw, out _))
-        {
-            member = PyAttributeLookup.BindForInstance(instance, raw, context, span);
-            return true;
-        }
-
-        member = PyNone.Instance;
-        return false;
-    }
-
     private static bool TryConvertIntegerIndex(object value, ExecutionContext context,
         LythonSourceSpan span, out object converted)
     {
         converted = value;
-        if (value is not PyInstance instance ||
-            !TryGetNumericConversionMember(instance, "__index__", context, span, out var member))
+        if (!TryInvokeUnarySpecialMethod(value, "__index__", context, span, out var indexed))
             return false;
-        if (member is not ICallable callable) throw NotCallableError(member, context, span);
-        converted = ValidateIntegerConversionResult(callable.Invoke([], span, context), "__index__", context, span);
+        converted = ValidateIntegerConversionResult(indexed, "__index__", context, span);
         return true;
     }
 

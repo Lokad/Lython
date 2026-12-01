@@ -135,7 +135,8 @@ internal static class SyntaxValidityDiagnostics
             if (postponedAnnotations)
             {
                 if (statement is AnnotatedAssignmentStatementSyntax assignment) ValidateAnnotation(assignment.Annotation);
-                else if (statement is FunctionDefinitionStatementSyntax definition)
+                // Generic function annotations are covered by the modern-type validator.
+                else if (statement is FunctionDefinitionStatementSyntax { TypeParameters: null } definition)
                 {
                     foreach (var parameter in definition.Parameters)
                         if (parameter.Annotation is { } annotation) ValidateAnnotation(annotation);

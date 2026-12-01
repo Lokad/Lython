@@ -84,7 +84,7 @@ return str(math.expm1(1e-16) != 0.0) + "|" + str(math.log1p(1e-16) != 0.0) + "|"
         using var script = new LythonEngine().Compile(
             """
 import math
-print(math.dist([-3, 0, 0, 0, 0], [0, 0, 0, 0, 4]))
+print(math.dist((i for i in [-3, 0, 0, 0, 0]), (i for i in [0, 0, 0, 0, 4])))
 print(math.dist([], []))
 print(math.dist([math.inf, math.nan], [0, 0]))
 print(math.dist([math.nan, -math.inf], [0, 0]))
