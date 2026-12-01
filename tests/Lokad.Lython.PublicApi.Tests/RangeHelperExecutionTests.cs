@@ -47,6 +47,22 @@ public sealed class RangeHelperExecutionTests
         => ResultsAndOwnershipMatchBothApis($"def make():return range({arguments})\ntry:\n make()\nexcept {error}:print('caught')", "caught\n");
 
     [Fact]
+    public Task IndexAcceptsExactIntegralFloatsAndKeepsMissDiagnostics()
+        => ResultsAndOwnershipMatchBothApis("""
+            ascending = range(0, 8, 2)
+            descending = range(8, 0, -2)
+            print(4.0 in ascending, ascending.count(4.0), ascending.index(4.0), descending.index(4.0))
+            print(range(-4, 4, 2).index(-0.0))
+            for value in [3.0, 4.5, float('inf'), 3, True]:
+                try:
+                    ascending.index(value)
+                except ValueError as error:
+                    print(str(error))
+            """, "True 1 2 2\n2\n"
+            + "sequence.index(x): x not in sequence\nsequence.index(x): x not in sequence\nsequence.index(x): x not in sequence\n"
+            + "3 is not in range\nTrue is not in range\n");
+
+    [Fact]
     public Task SlicesExposeNormalizedEndpointsWithoutRounding()
         => ResultsAndOwnershipMatchBothApis("""
             values = range(10)

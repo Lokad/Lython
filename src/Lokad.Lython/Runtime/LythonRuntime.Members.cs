@@ -542,16 +542,20 @@ internal sealed partial class LythonRuntime
         return true;
     }
 
-    internal static bool RangeContains(PyRange range, object candidate)
+    private static bool TryAsIntegralRangeFloat(object candidate, out BigInteger number)
     {
-        if (!PyNumberOps.TryAsInteger(candidate, out var number))
+        if (candidate is double floating && double.IsFinite(floating) && floating == Math.Truncate(floating))
         {
-            if (candidate is not double floating || !double.IsFinite(floating) || floating != Math.Truncate(floating)) return false;
             number = new BigInteger(floating);
+            return true;
         }
-
-        return TryRangeIndex(range, number, out _);
+        number = default;
+        return false;
     }
+
+    internal static bool RangeContains(PyRange range, object candidate)
+        => (PyNumberOps.TryAsInteger(candidate, out var number) || TryAsIntegralRangeFloat(candidate, out number))
+            && TryRangeIndex(range, number, out _);
 
     internal static class TupleMembers
     {
@@ -1796,18 +1800,20 @@ internal sealed partial class LythonRuntime
                         throw new LythonRuntimeException("TypeError", "range.index() takes exactly one argument (" + arguments.Length + " given)", span);
                     }
 
-                    if (!PyNumberOps.TryAsInteger(arguments[0], out var candidate))
+                    var item = arguments[0];
+                    var isInteger = PyNumberOps.TryAsInteger(item, out var candidate);
+                    if ((isInteger || TryAsIntegralRangeFloat(item, out candidate)) && TryRangeIndex(range, candidate, out var position))
+                    {
+                        return position;
+                    }
+
+                    if (!isInteger)
                     {
                         throw new LythonRuntimeException("ValueError", "sequence.index(x): x not in sequence", span);
                     }
 
-                    if (!TryRangeIndex(range, candidate, out var position))
-                    {
-                        var rendered = arguments[0] is bool flag ? (flag ? "True" : "False") : candidate.ToString();
-                        throw new LythonRuntimeException("ValueError", rendered + " is not in range", span);
-                    }
-
-                    return position;
+                    var rendered = item is bool flag ? (flag ? "True" : "False") : candidate.ToString();
+                    throw new LythonRuntimeException("ValueError", rendered + " is not in range", span);
                 }, RangeIndexSignature),
                 "count" => BoundCallable.Create((arguments, span, _) =>
                 {

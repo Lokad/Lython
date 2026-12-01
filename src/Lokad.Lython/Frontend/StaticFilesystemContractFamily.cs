@@ -201,6 +201,7 @@ internal static class StaticFilesystemContractFamily
 
     internal static bool AnalyzeFnmatchKnownCallArgumentTypes(
         string targetName,
+        CallExpressionSyntax call,
         ConcreteCallArguments arguments,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
@@ -219,8 +220,23 @@ internal static class StaticFilesystemContractFamily
 
         if (string.Equals(targetName, LythonKnownCallableSignatures.Fnmatch.FnMatchFilter.Name, StringComparison.Ordinal))
         {
-            emitted |= AnalyzeIterableOfStringsArgument(arguments, 0, "names", "fnmatch.filter(names, pattern) expects an iterable of strings.", diagnostics, bindings);
-            emitted |= AnalyzeStringArgument(arguments, 1, "pattern", "fnmatch.filter(names, pattern) expects a string pattern.", diagnostics, bindings);
+            var direct = call.Target is MemberExpressionSyntax { Target: IdentifierExpressionSyntax { Name: "fnmatch" } };
+            var literalCode = direct ? (LythonDiagnosticCode?)LythonDiagnosticCode.Parse("LA3070") : null;
+            emitted |= AnalyzeIterableOfStringsArgument(arguments, 0, "names", "fnmatch.filter(names, pattern) expects an iterable of strings.",
+                diagnostics, bindings, rejectSingleString: false, requireNonEmpty: false, literalDiagnosticCode: literalCode);
+            if (TryGetArgument(arguments, 1, "pattern", bindings, out var expression, out var pattern))
+            {
+                if (direct && pattern.IsLiteralLike && !pattern.IsStringLike)
+                {
+                    AddDiagnostic(diagnostics, "LA3071", "fnmatch.filter(names, pattern) expects an iterable and a string pattern.", expression.Span);
+                    emitted = true;
+                }
+                else
+                {
+                    emitted |= AnalyzeKnownArgumentValue(expression, pattern, "fnmatch.filter(names, pattern) expects a string pattern.",
+                        diagnostics, static value => value.IsStringLike);
+                }
+            }
             return emitted;
         }
 

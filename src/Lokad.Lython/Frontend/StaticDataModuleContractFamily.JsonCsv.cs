@@ -308,28 +308,4 @@ internal static partial class StaticDataModuleContractFamily
         return false;
     }
 
-    private static void AnalyzeFnmatchFilterCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        if (arguments.TryGetValue(0, "names", out var namesExpression))
-        {
-            if (StaticAbstractValueResolver.TryResolveKnownSequenceItems(namesExpression, bindings, out var sequenceItems))
-            {
-                StaticContractChecks.AnalyzeIterableOfStringsLiteral(sequenceItems, "LA3070", "fnmatch.filter(names, pattern) expects an iterable of strings.", diagnostics);
-            }
-            else if (StaticAbstractFacts.IsDefinitelyKnownNonIterableLiteral(namesExpression, bindings))
-            {
-                AddDiagnostic(diagnostics, "LA3070", "fnmatch.filter(names, pattern) expects an iterable of strings.", namesExpression.Span);
-            }
-        }
-
-        StaticContractChecks.AnalyzeKnownStringArgument(
-            arguments,
-            1,
-            "pattern",
-            "LA3071",
-            "fnmatch.filter(names, pattern) expects an iterable and a string pattern.",
-            diagnostics,
-            bindings);
-    }
-
 }

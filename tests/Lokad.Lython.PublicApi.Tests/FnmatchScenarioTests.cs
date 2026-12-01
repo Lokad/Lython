@@ -5,6 +5,47 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class FnmatchScenarioTests
 {
     [Fact]
+    public async Task FilterDiagnosticsUseTheBoundCallableAndExpandedNames()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+import fnmatch
+
+args = [['a.txt', 'b.md'], '*.txt']
+print(fnmatch.filter(*args))
+
+class Matcher:
+    def filter(self, names, pattern):
+        return names + pattern
+
+fnmatch = Matcher()
+print(fnmatch.filter(1, 2))
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("['a.txt']\n3\n", result.StandardOutput);
+        }
+    }
+
+    [Theory]
+    [InlineData("import fnmatch\nfnmatch.filter(1, '*')", "LA3070")]
+    [InlineData("import fnmatch\nargs = [[1], '*']\nfnmatch.filter(*args)", "LA3070")]
+    [InlineData("import fnmatch\nfnmatch.filter(['a'], 1)", "LA3071")]
+    [InlineData("import fnmatch as alias\nalias.filter(1, '*')", "LA3158")]
+    public void FilterDiagnosticsKeepDirectAndAliasCodes(string source, string code)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(code, Assert.Single(compiled.Diagnostics).Code);
+    }
+
+    [Fact]
     public void FilterAndUppercaseFixture_RunsSuccessfully()
     {
         var fixture = FixtureLoader.Load(Path.Combine("Workflows", "Fnmatch", "FilterAndUppercase"));

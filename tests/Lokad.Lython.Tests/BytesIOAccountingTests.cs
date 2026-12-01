@@ -52,6 +52,29 @@ public sealed class BytesIOAccountingTests
     }
 
     [Fact]
+    public void CancellationDuringSnapshotAdmissionLeavesCursorIntact()
+    {
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        using var cancellation = new CancellationTokenSource();
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
+            new LythonRunOptions { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        var stream = new LythonRuntime.BytesIOObject(context.State, Span);
+        stream.Write(new PyBytes([1, 2, 3]), Span);
+        stream.Seek(1, 0, Span);
+        var before = budget.ReservedBytes;
+        hook.AfterGrowth = _ => cancellation.Cancel();
+
+        var failure = Assert.Throws<LythonRuntimeException>(() => stream.Read(-1, false, Span));
+
+        Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+        Assert.Equal(1, stream.Position);
+        Assert.Equal(before, budget.ReservedBytes);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+    }
+
+    [Fact]
     public void CloseReleasesBackingAndKeepsIndependentSnapshotsOwned()
     {
         var context = Context(100000);

@@ -246,7 +246,7 @@ internal static class StaticContractEngine
             "os" => StaticFilesystemContractFamily.AnalyzeOsKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "shutil" => StaticFilesystemContractFamily.AnalyzeShutilKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "glob" => StaticFilesystemContractFamily.AnalyzeGlobKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
-            "fnmatch" => StaticFilesystemContractFamily.AnalyzeFnmatchKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
+            "fnmatch" => StaticFilesystemContractFamily.AnalyzeFnmatchKnownCallArgumentTypes(targetName, call, arguments, diagnostics, bindings),
             "math" => StaticMathContractFamily.AnalyzeKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "statistics" => StaticStatisticsContractFamily.AnalyzeKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             _ => false,

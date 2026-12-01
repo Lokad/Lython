@@ -78,10 +78,13 @@ internal sealed partial class LythonRuntime
             var end = size < 0 || size >= _length - start ? _length : start + (int)size;
             if (line)
             {
-                for (var index = start; index < end; index++)
+                for (var index = start; index < end;)
                 {
-                    if ((index & 1023) == 0) _services.CheckExecution(span);
-                    if (_buffer[index] == (byte)'\n') { end = index + 1; break; }
+                    _services.CheckExecution(span);
+                    var width = Math.Min(1024, end - index);
+                    var newline = _buffer.AsSpan(index, width).IndexOf((byte)'\n');
+                    if (newline >= 0) { end = index + newline + 1; break; }
+                    index += width;
                 }
             }
             var result = CopyRange(start, end, span);
@@ -102,6 +105,7 @@ internal sealed partial class LythonRuntime
             // The factory adopts this exact array. Fund the final owner before
             // allocating the copy; failed construction refunds unused admission.
             using var storage = _services.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(length), span);
+            _services.CheckExecution(span);
             return new PyBytes(_buffer.AsSpan(start, length).ToArray(), _services.MemoryGovernor, span, storage);
         }
 

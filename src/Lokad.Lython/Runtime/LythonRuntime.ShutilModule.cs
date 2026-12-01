@@ -153,8 +153,10 @@ internal sealed partial class LythonRuntime
         object length = arguments.Length > 2 ? arguments[2] : BigInteger.Zero;
         var hasLength = asynchronous ? await IsTruthyAsync(length, context, span).ConfigureAwait(false) : IsTruthy(length, context, span);
         if (!hasLength) length = new BigInteger(64 * 1024);
-        var read = await GetCopyStreamCallableAsync(arguments[0], "read", context, span, asynchronous).ConfigureAwait(false);
-        var write = await GetCopyStreamCallableAsync(arguments[1], "write", context, span, asynchronous).ConfigureAwait(false);
+        var read = asynchronous ? await PyTextStream.ResolveMemberAsync(arguments[0], "read", span, context).ConfigureAwait(false)
+            : PyTextStream.ResolveMember(arguments[0], "read", span, context);
+        var write = asynchronous ? await PyTextStream.ResolveMemberAsync(arguments[1], "write", span, context).ConfigureAwait(false)
+            : PyTextStream.ResolveMember(arguments[1], "write", span, context);
         while (true)
         {
             context.CheckExecution(span);
@@ -188,13 +190,5 @@ internal sealed partial class LythonRuntime
         {
             throw new LythonRuntimeException("NotImplementedError", $"{owner}(..., copy_function=...) is not supported by Lython.", span);
         }
-    }
-
-    private static async ValueTask<ICallable> GetCopyStreamCallableAsync(object target, string memberName, ExecutionContext context, LythonSourceSpan span, bool asynchronous)
-    {
-        var member = asynchronous ? await TryResolveRuntimeMemberAsync(target, memberName, context, span).ConfigureAwait(false)
-            : TryResolveRuntimeMember(target, memberName, context, span, out var value) ? (true, value) : (false, (object)PyNone.Instance);
-        return member.Item1 && member.Item2 is ICallable callable ? callable
-            : throw new LythonRuntimeException("TypeError", $"shutil.copyfileobj() expects file-like objects with callable {memberName}().", span);
     }
 }

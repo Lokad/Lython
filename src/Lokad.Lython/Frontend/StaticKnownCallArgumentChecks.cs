@@ -134,7 +134,8 @@ internal static class StaticKnownCallArgumentChecks
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings,
         bool rejectSingleString,
-        bool requireNonEmpty)
+        bool requireNonEmpty,
+        LythonDiagnosticCode? literalDiagnosticCode = null)
     {
         if (!TryGetArgument(arguments, position, keyword, bindings, out var expression, out var value))
         {
@@ -165,7 +166,10 @@ internal static class StaticKnownCallArgumentChecks
             {
                 if (!item.IsStringLike && !IsUnknown(item))
                 {
-                    AddDiagnostic(diagnostics, "LA3158", message, DiagnosticSpan(expression, item));
+                    if (literalDiagnosticCode is { } itemCode && items.All(static entry => entry.IsLiteralLike))
+                        AddDiagnostic(diagnostics, itemCode, message, item.Span);
+                    else
+                        AddDiagnostic(diagnostics, "LA3158", message, DiagnosticSpan(expression, item));
                     return true;
                 }
             }
@@ -187,7 +191,9 @@ internal static class StaticKnownCallArgumentChecks
 
         if (StaticAbstractFacts.IsDefinitelyNonIterable(value))
         {
-            AddDiagnostic(diagnostics, "LA3158", message, expression.Span);
+            var code = literalDiagnosticCode is { } scalarCode && StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(value)
+                ? scalarCode : LythonDiagnosticCode.Parse("LA3158");
+            AddDiagnostic(diagnostics, code, message, expression.Span);
             return true;
         }
 

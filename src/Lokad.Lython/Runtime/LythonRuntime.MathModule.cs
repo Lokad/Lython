@@ -339,23 +339,8 @@ internal sealed partial class LythonRuntime
                 return new PyTuple([value, BigInteger.Zero], context.MemoryGovernor, span);
             }
 
-            var exponent = 0;
-            var mantissa = value;
-            var abs = Math.Abs(mantissa);
-            while (abs < 0.5)
-            {
-                mantissa *= 2.0;
-                exponent--;
-                abs *= 2.0;
-            }
-
-            while (abs >= 1.0)
-            {
-                mantissa *= 0.5;
-                exponent++;
-                abs *= 0.5;
-            }
-
+            var exponent = Math.ILogB(value) + 1;
+            var mantissa = Math.ScaleB(value, -exponent);
             return new PyTuple([mantissa, new BigInteger(exponent)], context.MemoryGovernor, span);
         }
 

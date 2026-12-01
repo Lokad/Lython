@@ -70,16 +70,6 @@ internal static partial class StaticDataModuleContractFamily
     {
         if (call.Target is MemberExpressionSyntax
             {
-                Target: IdentifierExpressionSyntax { Name: "fnmatch" },
-                MemberName: "filter"
-            })
-        {
-            AnalyzeFnmatchFilterCall(arguments, diagnostics, bindings);
-            return true;
-        }
-
-        if (call.Target is MemberExpressionSyntax
-            {
                 Target: IdentifierExpressionSyntax { Name: "random" },
                 MemberName: "SystemRandom"
             })

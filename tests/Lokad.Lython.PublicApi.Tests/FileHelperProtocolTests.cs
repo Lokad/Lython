@@ -8,6 +8,44 @@ public sealed class FileHelperProtocolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task CopyResolvesBothMembersButCallsWriterOnlyForTruthyChunks(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import shutil
+            class Source:
+                def __init__(self,value): self.value=value
+                @property
+                def read(self):
+                    print('read resolved')
+                    return self.pull
+                def pull(self,size):
+                    print('read',size)
+                    return self.value
+            class Target:
+                @property
+                def write(self):
+                    with open('/lookup') as marker:
+                        print(marker.read())
+                    return None
+            for source,target in [(Source(''),Target()),(Source('x'),Target()),(Source('x'),object()),(object(),Target())]:
+                try: print(shutil.copyfileobj(source,target,1))
+                except Exception as error: print(type(error).__name__)
+            """);
+        Assert.True(script.IsValid);
+        const string expected = "read resolved\nwrite resolved\nread 1\nNone\nread resolved\nwrite resolved\nread 1\nTypeError\nread resolved\nAttributeError\nAttributeError\n";
+        var immediate = new MockLythonHost();
+        var delayed = new DelayedLythonHost();
+        immediate.SeedFile("/lookup", "write resolved");
+        delayed.SeedFile("/lookup", "write resolved");
+        using var result = asynchronous ? await script.RunAsync(delayed) : script.Run(immediate);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(expected, result.StandardOutput);
+        if (asynchronous) Assert.True(delayed.CompletedAsynchronously >= 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task CopyDrainsPartialReadsAndSupportsNativeTextAndBytes(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""
