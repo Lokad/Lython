@@ -11,14 +11,8 @@ internal sealed partial class LythonRuntime
     private static PyString ToInterpolatedPyString(object value, ExecutionContext context)
         => PyRendering.ToInterpolatedPyString(value, new PyRenderingContext(context));
 
-    private static string ToInterpolatedString(object value, ExecutionContext context)
-        => PyRendering.ToInterpolatedString(value, new PyRenderingContext(context));
-
     private static PyString ToPythonPyString(object value, ExecutionContext context)
         => PyRendering.ToPythonPyString(value, new PyRenderingContext(context));
-
-    private static string ToPythonString(object value, ExecutionContext context)
-        => PyRendering.ToPythonString(value, new PyRenderingContext(context));
 
     private static PyString ToReprPyString(object value, ExecutionContext context)
         => PyRendering.ToReprPyString(value, new PyRenderingContext(context));

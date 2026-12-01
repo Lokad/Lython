@@ -14,6 +14,20 @@ internal static partial class StaticAbstractInterpreter
     {
         foreach (var statement in statements)
         {
+            if (statement is DeleteStatementSyntax deletion)
+            {
+                StatementSyntaxTraversal.VisitDeletionTargets(deletion.Target, (diagnostics, bindings),
+                    static (state, target) =>
+                    {
+                        if (target is IdentifierExpressionSyntax name)
+                            state.bindings.DeleteBinding(name.Name);
+                        else
+                            AnalyzeExpression(target, state.diagnostics, state.bindings);
+                    });
+                StaticBindingEngine.CompleteOrderedDeletion(deletion, bindings);
+                continue;
+            }
+
             AnalyzeStatement(statement, diagnostics, bindings);
             StaticBindingEngine.UpdateBindings(statement, bindings);
         }

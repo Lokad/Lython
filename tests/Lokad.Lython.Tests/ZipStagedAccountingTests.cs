@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Reflection;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -254,22 +253,6 @@ using         var asyncResult = await compiledAdmission4.RunAsync(asyncHost,opti
     }
 
 
-    private static object InvokeSerializeArchive(byte[] data, LythonRuntime.ExecutionContext context)
-    {
-        var writerType = typeof(LythonRuntime).Assembly.GetType("Lokad.Lython.Runtime.Zip.ZipRecordWriter")
-            ?? throw new InvalidOperationException("ZipRecordWriter not found.");
-        var entryType = writerType.GetNestedType("StagedEntry", BindingFlags.Public | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("StagedEntry not found.");
-        var ctor = Assert.Single(entryType.GetConstructors());
-        var entry = ctor.Invoke(["a", new byte[] { 97 }, (ushort)0, (ushort)0, (ushort)0, (ushort)8, 6, Array.Empty<byte>(), Array.Empty<byte>(), 0, 0u, data, null, false]);
-        var staged = Array.CreateInstance(entryType, 1);
-        staged.SetValue(entry, 0);
-        var method = writerType.GetMethod("SerializeArchive", BindingFlags.Public | BindingFlags.Static)
-            ?? throw new InvalidOperationException("SerializeArchive not found.");
-        return method.Invoke(null, [staged, Array.Empty<byte>(), true, context, null])
-            ?? throw new InvalidOperationException("SerializeArchive returned null.");
-    }
-
     [Fact]
     public void DeflatedSerializeTransientsStayCharged()
     {
@@ -283,9 +266,9 @@ using         var asyncResult = await compiledAdmission4.RunAsync(asyncHost,opti
         var budget = new LythonMemoryBudget(700000);
         using var owner = budget.CreateScope();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = owner },regexProvider:Utf8RegexProvider.Instance);
-        var failure = Assert.Throws<TargetInvocationException>(() => InvokeSerializeArchive(data, context));
-        Assert.Equal("LythonRuntimeException", failure.InnerException?.GetType().Name);
-        Assert.Contains("memory budget exceeded", failure.InnerException?.Message ?? string.Empty, StringComparison.Ordinal);
+        var entry = new ZipRecordWriter.StagedEntry("a", [(byte)'a'], 0, 0, 0, 8, 6, [], [], 0, 0, data, null, false);
+        var failure = Assert.Throws<LythonRuntimeException>(() => ZipRecordWriter.SerializeArchive([entry], [], true, context, null));
+        Assert.Contains("memory budget exceeded", failure.Message, StringComparison.Ordinal);
         Assert.True(budget.ReservedBytes > 0);
         owner.Dispose();
         Assert.Equal(0, budget.ReservedBytes);

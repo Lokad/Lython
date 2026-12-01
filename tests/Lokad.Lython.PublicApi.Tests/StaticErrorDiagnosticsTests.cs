@@ -2482,6 +2482,43 @@ exercise()
     }
 
     [Fact]
+    public async Task DeleteTypeChecksKeepLaterBindingsAndInvalidateCollectionAliases()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+dict = 1
+items = [5]
+del dict, items[((dict := lambda n: n), 0)[1]]
+
+values = [0, 'good']
+alias = values
+del alias[0]
+print(dict(7), values[0].upper())
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("7 GOOD\n", result.StandardOutput);
+        }
+    }
+
+    [Theory]
+    [InlineData("del dict")]
+    [InlineData("del items[((dict := lambda n: n), 0)[1]], dict")]
+    public void DeleteTypeChecksStillRestoreTheModuleBuiltinAfterDeletingTheBinding(string deletion)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            $"dict = 1\nitems = [5]\n{deletion}\ndict(7)\n");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal("LA3031", Assert.Single(compiled.Diagnostics).Code);
+    }
+
+    [Fact]
     public void PatternAndExceptionBindings_AreFunctionLocalsBeforeTheirStatementsRun()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

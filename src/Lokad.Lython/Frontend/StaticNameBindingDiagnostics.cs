@@ -80,28 +80,21 @@ internal static class StaticNameBindingDiagnostics
         };
         if (storeValue is not null) AnalyzeExpression(storeValue, context, maybeAssigned);
 
-        foreach (var expression in StatementSyntaxTraversal.EnumerateDirectExpressions(statement))
+        // Aliases are lazy. Try, delete and match check expressions in
+        // their own order, including case guards after the pattern binds.
+        if (statement is not (TypeAliasStatementSyntax or TryStatementSyntax or DeleteStatementSyntax or MatchStatementSyntax))
         {
-            if (ReferenceEquals(expression, storeValue)) continue;
-            if (statement is TryStatementSyntax or DeleteStatementSyntax) continue;
-            // Alias values and type-parameter bounds/defaults run lazily in
-            // their annotation scope, after the declaration has bound its name.
-            if (statement is TypeAliasStatementSyntax) continue;
-            if (statement is ChainedAssignmentStatementSyntax chain && !ReferenceEquals(expression, chain.Expression)) continue;
-            if (statement is UnpackingAssignmentStatementSyntax unpack && !ReferenceEquals(expression, unpack.Expression)) continue;
-            if (statement is ForStatementSyntax loop && !ReferenceEquals(expression, loop.Iterable)) continue;
-            if (statement is WithStatementSyntax manager && !ReferenceEquals(expression, manager.ContextExpression)) continue;
-            if (statement is MatchStatementSyntax matchGuardOwner &&
-                IsMatchCaseGuard(matchGuardOwner, expression))
+            foreach (var expression in StatementSyntaxTraversal.EnumerateDirectExpressions(statement))
             {
-                // Case guards run after their own pattern binds, so they are
-                // analyzed per case below with the pattern names in scope.
-                continue;
+                if (ReferenceEquals(expression, storeValue)) continue;
+                if (statement is ChainedAssignmentStatementSyntax chain && !ReferenceEquals(expression, chain.Expression)) continue;
+                if (statement is UnpackingAssignmentStatementSyntax unpack && !ReferenceEquals(expression, unpack.Expression)) continue;
+                if (statement is ForStatementSyntax loop && !ReferenceEquals(expression, loop.Iterable)) continue;
+                if (statement is WithStatementSyntax manager && !ReferenceEquals(expression, manager.ContextExpression)) continue;
+                if (statement is AnnotatedAssignmentStatementSyntax localAnnotation &&
+                    ReferenceEquals(expression, localAnnotation.Annotation)) continue;
+                AnalyzeExpression(expression, context, maybeAssigned);
             }
-
-            if (statement is AnnotatedAssignmentStatementSyntax localAnnotation &&
-                ReferenceEquals(expression, localAnnotation.Annotation)) continue;
-            AnalyzeExpression(expression, context, maybeAssigned);
         }
 
         switch (statement)
@@ -184,6 +177,7 @@ internal static class StaticNameBindingDiagnostics
 
             case MatchStatementSyntax matchStatement:
                 {
+                    AnalyzeExpression(matchStatement.Subject, context, maybeAssigned);
                     var savedBodies = maybeAssigned.SavedCount;
                     foreach (var matchCase in matchStatement.Cases)
                     {
@@ -374,19 +368,6 @@ internal static class StaticNameBindingDiagnostics
         foreach (var name in ScopeDirectiveFactsCollector.CollectLambdaLocalNames(lambda))
             localSlots.Add(name, localSlots.Count);
         return new AssignmentFacts(localSlots, null, lambda.Parameters, context);
-    }
-
-    private static bool IsMatchCaseGuard(MatchStatementSyntax matchStatement, ExpressionSyntax expression)
-    {
-        foreach (var matchCase in matchStatement.Cases)
-        {
-            if (matchCase.Guard is not null && ReferenceEquals(matchCase.Guard, expression))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static void AnalyzeLoopStores(LoopTargetSyntax target, StaticAnalysisContext context,

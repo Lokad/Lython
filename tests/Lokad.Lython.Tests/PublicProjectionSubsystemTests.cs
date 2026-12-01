@@ -211,7 +211,7 @@ return value
         Assert.Equal(emoji, PublicProjection.ProjectString(text, new ProjectionBudget(new LythonMemoryBudget(36))));
 
         var path = new PyPath(text);
-        Assert.Throws<ProjectionException>(() => PublicProjection.ProjectPath(path, new ProjectionBudget(new LythonMemoryBudget(34))));
-        Assert.Equal(emoji, PublicProjection.ProjectPath(path, new ProjectionBudget(new LythonMemoryBudget(36))));
+        Assert.Throws<ProjectionException>(() => PublicProjection.NormalizeValue(path, new ProjectionBudget(new LythonMemoryBudget(34))));
+        Assert.Equal(emoji, PublicProjection.NormalizeValue(path, new ProjectionBudget(new LythonMemoryBudget(36))));
     }
 }

@@ -1212,8 +1212,8 @@ internal sealed partial class LythonRuntime
             if (_mode == "a" && !_didModify && !_freshAppend) return;
             var prefix = _payload is { } original ? original.Memory[..checked((int)_directory.PrefixLength)] : default;
             using var archive = _preserved is null
-                ? ZipRecordWriter.SerializeArchive(_staged, _comment.Bytes.ToArray(), _allowZip64, _context, span)
-                : ZipRecordWriter.SerializeMerge(prefix, _preserved, _staged, _comment.Bytes.ToArray(), _allowZip64, _context, span);
+                ? ZipRecordWriter.SerializeArchive(_staged, _comment.Bytes, _allowZip64, _context, span)
+                : ZipRecordWriter.SerializeMerge(prefix, _preserved, _staged, _comment.Bytes, _allowZip64, _context, span);
             _context.CheckExecution(span);
             var firstStaged = _preserved?.Count ?? 0;
             for (var i = 0; i < _staged.Count; i++)

@@ -117,7 +117,7 @@ internal static class ZipRecordWriter
 
     public static SerializedArchive SerializeArchive(
         IReadOnlyList<StagedEntry> staged,
-        byte[] comment,
+        ReadOnlySpan<byte> comment,
         bool allowZip64,
         LythonRuntime.ExecutionContext context,
         LythonSourceSpan? span)
@@ -127,7 +127,7 @@ internal static class ZipRecordWriter
         ReadOnlyMemory<byte> prefix,
         IReadOnlyList<PreservedEntry> preserved,
         IReadOnlyList<StagedEntry> staged,
-        byte[] comment,
+        ReadOnlySpan<byte> comment,
         bool allowZip64,
         LythonRuntime.ExecutionContext context,
         LythonSourceSpan? span)
@@ -137,7 +137,7 @@ internal static class ZipRecordWriter
         ReadOnlyMemory<byte> prefix,
         IReadOnlyList<PreservedEntry> preserved,
         IReadOnlyList<StagedEntry> staged,
-        byte[] comment,
+        ReadOnlySpan<byte> comment,
         bool allowZip64,
         LythonRuntime.ExecutionContext context,
         LythonSourceSpan? span)
@@ -567,7 +567,8 @@ internal static class ZipRecordWriter
         output.Append(locator);
     }
 
-    private static void WriteEndRecord(GovernedByteBuilder output, int entryCount, int directorySize, ulong directoryOffset, byte[] comment, bool zip64)
+    private static void WriteEndRecord(GovernedByteBuilder output, int entryCount, int directorySize, ulong directoryOffset,
+        ReadOnlySpan<byte> comment, bool zip64)
     {
         var record = new byte[EndRecordLength];
         BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(0, 4), 0x06054B50);

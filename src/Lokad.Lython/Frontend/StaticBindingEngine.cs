@@ -5,19 +5,7 @@ internal static partial class StaticBindingEngine
 {
     public static void UpdateBindings(StatementSyntax statement, AbstractState bindings)
     {
-        var mutatedReceivers = CollectMutatedReceiverNames(statement, bindings);
-        // Class suites, construction hooks and assignments can mutate collection
-        // aliases without a direct call on the affected binding. Widen both kinds
-        // of facts in one pass before establishing new bindings.
-        if (statement is ClassDefinitionStatementSyntax || AssignmentMayMutateCollections(statement) ||
-            mutatedReceivers?.Any(bindings.IsKnownMutableSequence) == true)
-        {
-            bindings.InvalidateCollectionFacts();
-        }
-        else if (mutatedReceivers is not null)
-        {
-            bindings.InvalidateDictionaryFacts();
-        }
+        var mutatedReceivers = InvalidateCollectionBindings(statement, bindings);
 
         switch (statement)
         {
@@ -144,6 +132,28 @@ internal static partial class StaticBindingEngine
 
         }
 
+        ForgetMutatedReceiverBindings(mutatedReceivers, bindings);
+    }
+
+    // The abstract interpreter has already applied each name deletion in order.
+    internal static void CompleteOrderedDeletion(DeleteStatementSyntax statement, AbstractState bindings)
+        => ForgetMutatedReceiverBindings(InvalidateCollectionBindings(statement, bindings), bindings);
+
+    private static HashSet<string>? InvalidateCollectionBindings(StatementSyntax statement, AbstractState bindings)
+    {
+        var mutatedReceivers = CollectMutatedReceiverNames(statement, bindings);
+        // Class suites, construction hooks and assignments can mutate collection
+        // aliases without a direct call on the affected binding.
+        if (statement is ClassDefinitionStatementSyntax || AssignmentMayMutateCollections(statement) ||
+            mutatedReceivers?.Any(bindings.IsKnownMutableSequence) == true)
+            bindings.InvalidateCollectionFacts();
+        else if (mutatedReceivers is not null)
+            bindings.InvalidateDictionaryFacts();
+        return mutatedReceivers;
+    }
+
+    private static void ForgetMutatedReceiverBindings(HashSet<string>? mutatedReceivers, AbstractState bindings)
+    {
         if (mutatedReceivers is null) return;
         foreach (var receiver in mutatedReceivers)
         {

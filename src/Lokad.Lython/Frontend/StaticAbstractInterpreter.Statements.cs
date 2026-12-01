@@ -246,12 +246,6 @@ internal static partial class StaticAbstractInterpreter
                 break;
             }
 
-            case DeleteStatementSyntax deleteStatement:
-            {
-                AnalyzeExpression(deleteStatement.Target, diagnostics, bindings);
-                break;
-            }
-
             case ReturnStatementSyntax { Expression: not null } returnStatement:
             {
                 AnalyzeExpression(returnStatement.Expression, diagnostics, bindings);

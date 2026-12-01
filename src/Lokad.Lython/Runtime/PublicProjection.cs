@@ -41,7 +41,7 @@ internal static class PublicProjection
             byte[] bytes => ProjectByteArray(bytes, budget),
             PyString text => ProjectString(text, budget),
             PyBytes bytes => ProjectBytes(bytes, budget),
-            PyPath path => ProjectPath(path, budget),
+            PyPath path => ProjectString(path.Value, budget),
             PyDecimal decimalValue => ProjectDecimal(decimalValue),
             PyTimedelta delta => ProjectTimedelta(delta),
             PyDate date => ProjectDate(date),
@@ -127,13 +127,6 @@ internal static class PublicProjection
     {
         budget?.Reserve(32L + bytes.Length);
         return bytes.ToArray();
-    }
-
-    public static string ProjectPath(PyPath path, ProjectionBudget? budget)
-    {
-        budget?.CheckCancellation();
-        budget?.Reserve(32L + (2L * path.Value.GetUtf16CodeUnitCount(budget.CancellationToken)));
-        return path.Value.AsString();
     }
 
     public static decimal ProjectDecimal(PyDecimal decimalValue) => decimalValue.Value;

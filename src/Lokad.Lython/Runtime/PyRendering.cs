@@ -176,8 +176,6 @@ internal static class PyRendering
 
     public static string ToPythonString(object value, PyRenderingContext context) => ToPythonPyString(value, context).AsString();
 
-    public static string ToInterpolatedString(object value, PyRenderingContext context) => ToInterpolatedPyString(value, context).AsString();
-
     public static PyString ToReprPyString(object value, PyRenderingContext context)
         => ToReprPyStringCore(value, context, null);
 
