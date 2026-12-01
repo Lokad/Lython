@@ -244,10 +244,13 @@ internal sealed partial class LythonRuntime
 
             var target = await ResolveReadTargetAsync(arguments[0], span, asynchronous).ConfigureAwait(false);
             using var bytes = await ReadMemberAsync(target, password, context, span, asynchronous).ConfigureAwait(false);
-            return new PyZipMemberReader(
-                bytes.TakeValue(),
-                CreateString(target.Name, context, span),
-                context);
+            var name = CreateString(target.Name, context, span);
+            try
+            {
+                context.CheckExecution(span);
+                return new PyZipMemberReader(bytes.TakeValue(), name, context);
+            }
+            catch { context.MemoryGovernor.RefundUnpublishedValue(name); throw; }
         }
 
         private object OpenForWrite(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -385,8 +388,14 @@ internal sealed partial class LythonRuntime
             EnsureOpen(span);
             var request = await ParseExtractArgumentsAsync(arguments, context, span, "zipfile.ZipFile.extract()", asynchronous).ConfigureAwait(false);
             var plan = PlanExtraction(request.Target, request.Destination, span);
-            await ExtractPlannedAsync(plan, request.Password, context, span, asynchronous).ConfigureAwait(false);
-            return CreateString(plan.TargetPath, context, span);
+            var result = CreateString(plan.TargetPath, context, span);
+            try
+            {
+                context.CheckExecution(span);
+                await ExtractPlannedAsync(plan, request.Password, context, span, asynchronous).ConfigureAwait(false);
+                return result;
+            }
+            catch { context.MemoryGovernor.RefundUnpublishedValue(result); throw; }
         }
 
         private readonly record struct ZipExtractRequest(ResolvedMember Target, object Password, string Destination);

@@ -36,15 +36,16 @@ internal static partial class StaticAbstractInterpreter
     private static void AnalyzeAssignmentTarget(
         AssignmentTargetSyntax target,
         List<LythonDiagnostic> diagnostics,
-        AbstractState bindings)
+        AbstractState bindings,
+        bool bindUnknownNames = false)
     {
         switch (target)
         {
-            case NameAssignmentTargetSyntax:
-                // StaticBindingEngine owns its binding effect.
+            case NameAssignmentTargetSyntax name:
+                if (bindUnknownNames) bindings.BindUnknown(name.Name);
                 break;
             case UnpackingAssignmentTargetGroupSyntax unpacking:
-                foreach (var child in unpacking.Targets) AnalyzeAssignmentTarget(child, diagnostics, bindings);
+                foreach (var child in unpacking.Targets) AnalyzeAssignmentTarget(child, diagnostics, bindings, bindUnknownNames);
                 break;
             case SubscriptAssignmentTargetSyntax subscript:
                 AnalyzeExpression(subscript.Target, diagnostics, bindings);

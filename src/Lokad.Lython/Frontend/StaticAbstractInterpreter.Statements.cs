@@ -80,8 +80,8 @@ internal static partial class StaticAbstractInterpreter
                 // Read its incoming fact before binding any of the targets.
                 var contextValue = withStatement.VariableName is null ? default
                     : StaticAbstractValueResolver.ResolveOrUnknown(withStatement.ContextExpression, bindings);
-                foreach (var name in withStatement.BoundNames)
-                    bindings.BindUnknown(name);
+                if (withStatement.Target is { } target)
+                    AnalyzeAssignmentTarget(target, diagnostics, bindings, bindUnknownNames: true);
                 if (withStatement.VariableName is { } variable && contextValue.Kind is
                     AbstractValueKind.TextFileHandle or AbstractValueKind.BinaryFileHandle or AbstractValueKind.StringIO or AbstractValueKind.BytesIO)
                 {

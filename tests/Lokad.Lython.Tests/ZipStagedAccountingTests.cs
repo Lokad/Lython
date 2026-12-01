@@ -19,6 +19,72 @@ namespace Lokad.Lython.Tests;
 public sealed class ZipStagedAccountingTests
 {
     [Theory]
+    [InlineData("extract", false)]
+    [InlineData("extract", true)]
+    [InlineData("open", false)]
+    [InlineData("open", true)]
+    public async Task DeniedReturnedNameLeavesTheDestinationAndPrivatePayloadUntouched(string operation, bool asynchronous)
+    {
+        const string member = "retained-member-path.txt";
+        const string destination = "/out/retained-member-path.txt";
+        var host = new MockLythonHost("/out");
+        using var fixture = new LythonEngine().Run("""
+            import zipfile
+            with zipfile.ZipFile('/input.zip', 'w') as archive:
+                archive.writestr('retained-member-path.txt', b'contents')
+            """, host);
+        Assert.True(fixture.Success, fixture.Failure?.Message);
+        host.SeedFile(destination, "original");
+        var writes = 0;
+        host.OnFileWrite = () => writes++;
+
+        var budget = new LythonMemoryBudget();
+        using (var owner = budget.CreateScope())
+        {
+            var hook = new AdmissionHookMemoryBudget(owner);
+            var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = hook });
+            var span = new LythonSourceSpan(0, 0, 1, 1);
+            var module = LythonRuntime.ResolveBuiltinModule("zipfile", context);
+            Assert.NotNull(module);
+            Assert.True(module.TryGetMember("ZipFile", out var constructor));
+            var archive = Assert.IsAssignableFrom<IPyDynamicAttributes>(await Invoke(constructor, PyString.FromString("/input.zip")));
+            try
+            {
+                Assert.True(archive.TryGetMember("getinfo", out var getInfo));
+                var info = await Invoke(getInfo, PyString.FromString(member));
+                Assert.True(archive.TryGetMember(operation, out var method));
+                var baseline = budget.ReservedBytes;
+                var expectedCharge = PyString.EstimateApproximateBytes(operation == "extract" ? destination.Length : member.Length);
+                hook.RefuseGrowth = charge => charge == expectedCharge;
+
+                var failure = await Assert.ThrowsAsync<LythonRuntimeException>(async () => await Invoke(method, info));
+
+                Assert.Same(context.MemoryGovernor.AdmissionFailure, failure);
+                Assert.Equal(LythonFailureReason.SharedMemoryAllowance, failure.Attribution?.Reason);
+                Assert.Equal(expectedCharge, failure.Attribution?.Requested);
+                Assert.Equal(baseline, budget.ReservedBytes);
+                Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+                Assert.Equal(0, writes);
+                Assert.Equal("original", host.ReadText(destination));
+            }
+            finally
+            {
+                if (asynchronous)
+                    await ((IPyAsyncContextManager)archive).ExitAsync(PyNone.Instance, PyNone.Instance, PyNone.Instance);
+                else ((IPyContextManager)archive).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance);
+            }
+
+            ValueTask<object> Invoke(object? value, object argument)
+            {
+                var callable = Assert.IsAssignableFrom<LythonRuntime.ICallable>(value);
+                CallArgumentValue[] arguments = [CallArgumentValue.Positional(argument)];
+                return asynchronous ? callable.InvokeAsync(arguments, span, context) : new(callable.Invoke(arguments, span, context));
+            }
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData("read")]
     [InlineData("readline")]
     public void MemberReadAdmitsItsResultOnceAndAdvancesAfterPublication(string method)
@@ -43,6 +109,8 @@ public sealed class ZipStagedAccountingTests
         }
 
         var reader = Assert.IsAssignableFrom<IPyDynamicAttributes>(Invoke(archive, "open", CallArgumentValue.Positional(PyString.FromString("x"))));
+        Assert.True(reader.TryGetMember("name", out var name));
+        Assert.Same(context.MemoryGovernor, Assert.IsType<PyString>(name).OwnerMemoryGovernor);
         const int length = 509;
         var charge = PyBytes.EstimateApproximateBytes(length);
         var requests = 0;

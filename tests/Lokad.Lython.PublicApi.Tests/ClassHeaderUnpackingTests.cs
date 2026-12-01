@@ -5,6 +5,44 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class ClassHeaderUnpackingTests
 {
     [Fact]
+    public async Task SubclassHookBindingDistinguishesDeclaredAndLaterAssignedFunctions()
+    {
+        await AssertOutput("""
+            events = []
+            class Declared:
+                def __init_subclass__(cls, tag):
+                    events.append(('declared', cls.__name__, tag))
+            print(type(Declared.__dict__['__init_subclass__']).__name__)
+            class D(Declared, tag=1):
+                pass
+
+            class Assigned:
+                pass
+            def hook(*, tag):
+                events.append(('assigned', tag))
+            Assigned.__init_subclass__ = hook
+            class A(Assigned, tag=2):
+                pass
+
+            class Static:
+                @staticmethod
+                def __init_subclass__(tag):
+                    events.append(('static', tag))
+            class S(Static, tag=3):
+                pass
+
+            class Explicit:
+                @classmethod
+                def __init_subclass__(cls, tag):
+                    events.append(('explicit', cls.__name__, tag))
+            class E(Explicit, tag=4):
+                pass
+
+            print(events)
+            """, "classmethod\n[('declared', 'D', 1), ('assigned', 2), ('static', 3), ('explicit', 'E', 4)]\n");
+    }
+
+    [Fact]
     public async Task ExpandedBasesAndOptionsPreserveClassConstructionOrder()
     {
         await AssertOutput("""

@@ -4,6 +4,48 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class HeaderAssignmentScenarioTests
 {
+    [Fact]
+    public async Task WithTargetFactsFollowStoresInPythonOrder()
+    {
+        const string setup = """
+            class Manager:
+                def __init__(self, value): self.value = value
+                def __enter__(self): return self.value
+                def __exit__(self, kind, value, trace): return False
+            store = {}
+            """;
+        var engine = new LythonEngine();
+        using var valid = engine.Compile(setup + "\n" + """
+            key = 1
+            with Manager('item') as store[(key := 'changed')]:
+                print(key + '!')
+            print(store['changed'])
+
+            index = 1
+            with Manager(('first', 'stored')) as (index, store[index + '!']):
+                print(store[index + '!'])
+
+            with Manager(('another', 4)) as (store[(index := 'later')], index):
+                print(index + 1)
+            print(store['later'])
+            """);
+        Assert.True(valid.IsValid, string.Join(" | ", valid.Diagnostics.Select(d => d.Message)));
+        using var sync = valid.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("changed!\nitem\nstored\n5\nanother\n", sync.StandardOutput);
+        using var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        using var invalid = engine.Compile(setup + "\n" + """
+            key = 1
+            with Manager('item') as store[key + '!']:
+                pass
+            """);
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA3141");
+    }
+
     [Theory]
     [InlineData("for receiver()[index()] in [1, 2]:\n    pass\n")]
     [InlineData("[None for receiver()[index()] in [1, 2]]\n")]

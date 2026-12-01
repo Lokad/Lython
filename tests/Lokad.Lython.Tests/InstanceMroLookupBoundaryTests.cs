@@ -8,6 +8,26 @@ public sealed class InstanceMroLookupBoundaryTests
 {
     private static readonly LythonSourceSpan Span = new(23, 5, 4, 7);
 
+    [Fact]
+    public void TypeHierarchyTuplesOwnTheirBackingAndRetainTheirTypeAliases()
+    {
+        var context = Root();
+        var left = new PyType("Left", [], []);
+        var right = new PyType("Right", [], []);
+        var governor = context.MemoryGovernor;
+        var before = governor.CurrentCommittedBytes;
+        var child = new PyType("Child", [left, right], [], governor, Span);
+
+        Assert.Same(left, child.BasesTuple[0]);
+        Assert.Same(right, child.BasesTuple[1]);
+        Assert.Same(child, child.MroTuple[0]);
+        Assert.Same(left, child.MroTuple[1]);
+        Assert.Same(right, child.MroTuple[2]);
+        Assert.Equal(before + child.NameValue.CommittedOwnedBytes + child.BasesTuple.CommittedStorageBytes
+            + child.MroTuple.CommittedStorageBytes, governor.CurrentCommittedBytes);
+        AssertUnwound(context);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -1,21 +1,21 @@
 """Regenerate the contained-`zipfile` (Z0) fixture catalog.
 
 Usage (repository root):
-    python tools/NewZipFixtures.py
+    python -X utf8 tools/NewZipFixtures.py
 
-Uses the local CPython 3.13 interpreter to author small, synthetic, fully
+Uses the running Python interpreter to author small, synthetic, fully
 deterministic archives under tests/Fixtures/zipfile/cases/<id>/, each with an
 `input.zip` payload and a `case.json` manifest. Every entry carries an explicit
 `date_time`, so generation never consults the ambient clock; compressed bytes
-may vary with the zlib build (recorded in the manifest) but all asserted facts
-(names, sizes, CRCs, comments, behavior) are stable. Manifests capture trusted
-CPython observations (namelist, per-entry metadata, read/testzip outcomes,
-error categories) that later stages assert against.
+may vary with the zlib runtime (recorded in the manifest). Use CPython 3.13
+for the tracked reference observations. The manifests record the actual
+interpreter and its results for names, metadata, read/testzip and errors.
 """
 import binascii
 import io
 import json
 import os
+import platform
 import struct
 import sys
 import zlib
@@ -31,6 +31,7 @@ CASES_ROOT = os.path.join(
 )
 FIXED_TIME = (2024, 2, 29, 12, 34, 56)
 MAX_FIXTURE_BYTES = 32 * 1024
+PRODUCER = f"{platform.python_implementation()} {platform.python_version()}"
 
 
 def dos_datetime(date_time):
@@ -183,8 +184,8 @@ def write_case(case_id, payload, tags, notes=""):
         "id": case_id,
         "kind": "zip",
         "input": "input.zip",
-        "producer": "CPython %s" % sys.version.split()[0],
-        "producerZlib": zlib.ZLIB_VERSION,
+        "producer": PRODUCER,
+        "producerZlib": zlib.ZLIB_RUNTIME_VERSION,
         "createdByTool": "tools/NewZipFixtures.py",
         "tags": tags,
         "notes": notes,
@@ -201,6 +202,8 @@ def write_case(case_id, payload, tags, notes=""):
 
 
 def main():
+    if sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 13):
+        print(f"Generating with {PRODUCER}. The tracked fixtures use CPython 3.13.", file=sys.stderr)
     os.makedirs(CASES_ROOT, exist_ok=True)
 
     write_case("zip-stored", build_archive([

@@ -57,13 +57,8 @@ internal sealed class PyType : IPyRenderableValue, LythonRuntime.ICallable, IPyH
         _members = members;
         // Only the original class namespace receives Python's implicit
         // classmethod wrapper. Later assignments keep ordinary binding rules.
-        if (members.TryGetValue("__class_getitem__", out var subscription) && subscription is PyFunctionBase function)
-        {
-            governor?.Reserve(64, span);
-            var method = new PyClassMethod(function);
-            governor?.Commit(64);
-            members["__class_getitem__"] = method;
-        }
+        WrapDeclaredClassMethod("__class_getitem__");
+        WrapDeclaredClassMethod("__init_subclass__");
         // Python installs this slot at class creation. Assigning __eq__ later
         // does not revoke an existing hash, and inherited hashes do not prevent it.
         if (members.ContainsKey("__eq__") && !members.ContainsKey("__hash__"))
@@ -77,17 +72,40 @@ internal sealed class PyType : IPyRenderableValue, LythonRuntime.ICallable, IPyH
         BasesTuple = OwnTypeTuple(Bases, governor, span);
         MroTuple = OwnTypeTuple(Mro, governor, span);
         BindOwnedMembers();
+
+        void WrapDeclaredClassMethod(string memberName)
+        {
+            if (!members.TryGetValue(memberName, out var value) || value is not PyFunctionBase function) return;
+
+            const long bytes = 64;
+            governor?.Reserve(bytes, span);
+            try
+            {
+                var method = new PyClassMethod(function);
+                members[memberName] = method;
+            }
+            catch { governor?.ReleaseReserved(bytes); throw; }
+            governor?.Commit(bytes);
+        }
     }
 
     private static PyTuple OwnTypeTuple(IReadOnlyList<PyType> values, MemoryGovernor? governor, LythonSourceSpan? span)
     {
-        var items = new object[values.Count];
-        for (var i = 0; i < values.Count; i++)
+        var count = values.Count;
+        // The tuple contains only type references. Its backing and shell have
+        // a known size before allocation and need no scalar-storage scan.
+        var bytes = PyTuple.EstimateApproximateBytes(count);
+        governor?.Reserve(bytes, span);
+        try
         {
-            items[i] = values[i];
+            var items = new object[count];
+            for (var i = 0; i < count; i++) items[i] = values[i];
+            var tuple = governor is null ? PyTuple.FromOwnedArray(items)
+                : PyTuple.FromAdmittedOwnedArray(items, governor, span, bytes);
+            governor?.Commit(bytes);
+            return tuple;
         }
-
-        return governor is null ? PyTuple.FromOwnedArray(items) : PyTuple.FromOwnedArray(items, governor, span);
+        catch { governor?.ReleaseReserved(bytes); throw; }
     }
 
     public string Name { get; }

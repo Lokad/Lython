@@ -151,21 +151,20 @@ internal sealed partial class ExecutableScript
                     return _parameterLayout is null ? CompileModuleAnnotation(annotated, currentBlock) : currentBlock;
 
                 case AugmentedAssignmentStatementSyntax augmented:
-                    var augmentedTarget = LoweredStoreTarget.FromSyntax(augmented.Target);
-                    if (augmentedTarget is LoweredSliceStoreTarget augmentedSlice)
+                    if (augmented.Target is SliceAssignmentTargetSyntax augmentedSlice)
                     {
-                        currentBlock = CompileExpression(augmentedSlice.Receiver, currentBlock);
-                        currentBlock = CompileSliceStoreBounds(augmentedSlice.Start?.Syntax, augmentedSlice.End?.Syntax,
-                            augmentedSlice.Step?.Syntax, augmentedSlice.Span, currentBlock);
+                        currentBlock = CompileExpression(augmentedSlice.Target, currentBlock);
+                        currentBlock = CompileSliceStoreBounds(augmentedSlice.Start, augmentedSlice.End,
+                            augmentedSlice.Step, augmentedSlice.Span, currentBlock);
                         AddInstruction(currentBlock, ExecutableInstruction.ReadRetainedSlice(augmentedSlice.Span));
                         currentBlock = CompileExpression(augmented.Expression, currentBlock);
                         AddInstruction(currentBlock, ExecutableInstruction.Augmented(augmented.Operator, augmented.Span));
                         AddInstruction(currentBlock, ExecutableInstruction.StoreSlice(InternConstant(augmentedSlice.Span), augmented.Span, valueLast: true));
                         return currentBlock;
                     }
-                    if (augmentedTarget is LoweredSubscriptStoreTarget augmentedItem)
+                    if (augmented.Target is SubscriptAssignmentTargetSyntax augmentedItem)
                     {
-                        currentBlock = CompileExpression(augmentedItem.Receiver, currentBlock);
+                        currentBlock = CompileExpression(augmentedItem.Target, currentBlock);
                         currentBlock = CompileExpression(augmentedItem.Index, currentBlock);
                         AddInstruction(currentBlock, ExecutableInstruction.ReadRetainedSubscript(augmentedItem.Span));
                         currentBlock = CompileExpression(augmented.Expression, currentBlock);
@@ -173,18 +172,19 @@ internal sealed partial class ExecutableScript
                         AddInstruction(currentBlock, ExecutableInstruction.StoreSubscript(InternConstant(augmentedItem.Span), augmented.Span, valueLast: true));
                         return currentBlock;
                     }
-                    if (augmentedTarget is LoweredMemberStoreTarget augmentedMember)
+                    if (augmented.Target is MemberAssignmentTargetSyntax augmentedMember)
                     {
-                        currentBlock = CompileExpression(augmentedMember.Receiver, currentBlock);
+                        currentBlock = CompileExpression(augmentedMember.Target, currentBlock);
+                        var memberName = InternName(augmentedMember.MemberName);
                         AddInstruction(currentBlock, ExecutableInstruction.Dup(augmentedMember.Span));
-                        AddInstruction(currentBlock, ExecutableInstruction.LoadMember(InternName(augmentedMember.MemberName),
+                        AddInstruction(currentBlock, ExecutableInstruction.LoadMember(memberName,
                             AllocateLookupCache(), augmentedMember.Span));
                         currentBlock = CompileExpression(augmented.Expression, currentBlock);
                         AddInstruction(currentBlock, ExecutableInstruction.Augmented(augmented.Operator, augmented.Span));
-                        AddInstruction(currentBlock, ExecutableInstruction.StoreMember(InternName(augmentedMember.MemberName), InternConstant(augmentedMember.Span), augmented.Span, valueLast: true));
+                        AddInstruction(currentBlock, ExecutableInstruction.StoreMember(memberName, InternConstant(augmentedMember.Span), augmented.Span, valueLast: true));
                         return currentBlock;
                     }
-                    if (augmentedTarget is not LoweredNameStoreTarget augmentedName)
+                    if (augmented.Target is not NameAssignmentTargetSyntax augmentedName)
                         throw new InvalidOperationException("Unknown augmented assignment target.");
 
                     var targetBlock = currentBlock;

@@ -635,6 +635,30 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task InitSubclassAwaitsClassDescriptorBindingAndForwardsKeywords()
+    {
+        await AssertAsyncMatchesSync("""
+            seen = []
+
+            class Hook:
+                def __get__(self, instance, owner):
+                    assert instance is None
+                    with open('/r.txt') as stream:
+                        seen.append(owner.__name__ + ' ' + stream.readline().strip())
+                    def callback(*, tag):
+                        with open('/r.txt') as stream:
+                            seen.append(tag + ' ' + stream.readline().strip())
+                    return callback
+
+            class Base:
+                __init_subclass__ = Hook()
+            class Derived(Base, tag='blue'):
+                seen.append('body')
+            return seen
+            """, new List<object?> { "body", "Derived 3", "blue 3" });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

@@ -522,8 +522,7 @@ internal sealed partial class LythonRuntime
             if (type is PyType defined)
             {
                 await defined.InitializeClassMembersAsync(context, span, asynchronous).ConfigureAwait(false);
-                if (asynchronous) await InvokeInitSubclassAsync(defined, keywords, span, context).ConfigureAwait(false);
-                else InvokeInitSubclass(defined, keywords, span, context);
+                await InvokeInitSubclassAsync(defined, keywords, span, context, asynchronous).ConfigureAwait(false);
             }
             object decorated = type;
             // The enclosing instruction retains the evaluated decorators until
@@ -538,6 +537,23 @@ internal sealed partial class LythonRuntime
             StoreName(definition.Syntax.Name, decorated, context, span);
         }
         finally { context.LeaveInterpreterFrame(); }
+    }
+
+    private static async ValueTask InvokeInitSubclassAsync(PyType type, CallArgumentValue[] keywords,
+        LythonSourceSpan span, ExecutionContext context, bool asynchronous)
+    {
+        if (!type.TryLookupInMro("__init_subclass__", 1, out var raw, out _)) return;
+        var bound = asynchronous ? await PyAttributeLookup.BindForTypeAsync(type, raw, context, span).ConfigureAwait(false)
+            : PyAttributeLookup.BindForType(type, raw, context, span);
+        context.CheckExecution(span);
+        if (bound is not ICallable callable)
+            throw RuntimeErrors.Type("__init_subclass__ must be callable.", span);
+
+        if (asynchronous)
+            _ = await callable.InvokeAsync(keywords, span, context).ConfigureAwait(false);
+        else
+            _ = callable.Invoke(keywords, span, context);
+        context.CheckExecution(span);
     }
 
     private static async ValueTask<(object[] Bases, CallArgumentValue[] Keywords)> EvaluateClassHeaderArgumentsAsync(

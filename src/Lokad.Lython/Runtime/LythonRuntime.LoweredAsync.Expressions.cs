@@ -389,25 +389,4 @@ internal sealed partial class LythonRuntime
             .ConfigureAwait(false);
     }
 
-    private static async ValueTask InvokeInitSubclassAsync(PyType type, CallArgumentValue[] keywordArguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (!type.TryLookupInMro("__init_subclass__", 1, out var rawMethod, out _))
-        {
-            return;
-        }
-
-        object candidate = rawMethod switch
-        {
-            IPyBindableCallable bindable => bindable.Bind(type),
-            IPyDescriptor descriptor => descriptor.Get(type, type, context, span),
-            _ => rawMethod
-        };
-
-        if (candidate is not ICallable callable)
-        {
-            throw new LythonRuntimeException("TypeError", "__init_subclass__ must be callable.", span);
-        }
-
-        _ = await callable.InvokeAsync(keywordArguments, span, context).ConfigureAwait(false);
-    }
 }
