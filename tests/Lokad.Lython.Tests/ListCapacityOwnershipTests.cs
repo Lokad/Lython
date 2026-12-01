@@ -7,6 +7,27 @@ namespace Lokad.Lython.Tests;
 public sealed class ListCapacityOwnershipTests
 {
     [Fact]
+    public void ListExtensionRefundsItsSnapshotWhileRetainingAliases()
+    {
+        var budget = new LythonMemoryBudget(4096);
+        using var owner = budget.CreateScope();
+        var governor = new MemoryGovernor(owner);
+        var item = new object();
+        var source = new PyList([item, item], governor);
+        var target = new PyList(8, governor, null);
+        var retained = budget.ReservedBytes;
+
+        target.AddRange(source);
+        Assert.Equal(retained, budget.ReservedBytes);
+        target.AddRange(target);
+        Assert.Equal(retained, budget.ReservedBytes);
+        Assert.Equal(4, target.Count);
+        Assert.All(target, actual => Assert.Same(item, actual));
+        Assert.Equal(source.CommittedStorageBytes + target.CommittedStorageBytes, governor.CurrentCommittedBytes);
+        Assert.Equal(0, governor.CurrentReservedBytes);
+    }
+
+    [Fact]
     public void CapacityFundsMixedValuesWithoutClassifyingOrLosingAliases()
     {
         var governor = new MemoryGovernor(new LythonMemoryBudget(4096));

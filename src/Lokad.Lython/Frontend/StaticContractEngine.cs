@@ -22,7 +22,7 @@ internal static class StaticContractEngine
         if (IsSysStreamWriteCall(call, bindings))
         {
             if (arguments.TryResolveValue(0, "text", bindings, out var expression, out var value) && value.Kind == AbstractValueKind.Bytes)
-                AddDiagnostic(diagnostics, "LA3046", "Text-only host APIs do not accept bytes; Lython host boundaries are UTF-8 text-shaped only.", expression.Span);
+                AddDiagnostic(diagnostics, "LA3046", "Standard text streams expect str. Pass str instead of bytes.", expression.Span);
             return true;
         }
 

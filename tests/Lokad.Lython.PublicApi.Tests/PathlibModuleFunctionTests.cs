@@ -5,6 +5,58 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class PathlibModuleFunctionTests
 {
     [Theory]
+    [InlineData("glob")]
+    [InlineData("rglob")]
+    public void GlobRejectsPositionalOptionsDuringCompilation(string method)
+    {
+        using var script = new LythonEngine().Compile($"from pathlib import Path\nPath('.').{method}('*.txt', True)");
+        Assert.False(script.IsValid);
+        Assert.Contains(script.Diagnostics, diagnostic => diagnostic.Code == "LA3114");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DynamicGlobCallsRejectPositionalOptionsBeforeTheirProtocols(bool asynchronous)
+    {
+        using var script = new LythonEngine(Utf8RegexProvider.Instance).Compile("""
+            from pathlib import Path
+            class Flag:
+                def __bool__(self): raise AssertionError('must not evaluate option')
+            def invoke(method,args,kwargs):
+                return list(method(*args,**kwargs))
+            for name in ['glob','rglob']:
+                method = getattr(Path('/repo'),name)
+                try: invoke(method,['*.txt',Flag()],{})
+                except TypeError: print('keyword-only')
+                matches = invoke(method,[],{'pattern':'*.txt','case_sensitive':True,'recurse_symlinks':False})
+                print([path.name for path in matches])
+            """);
+        Assert.True(script.IsValid);
+        var host = new MockLythonHost("/repo");
+        host.SeedFile("/repo/input.txt", "text");
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("keyword-only\n['input.txt']\nkeyword-only\n['input.txt']\n", result.StandardOutput);
+    }
+
+    [Fact]
+    public void PurePathsReportMissingHostMethodsNormally()
+    {
+        using var script = new LythonEngine().Compile("""
+            from pathlib import PurePath
+            path = PurePath('file.txt')
+            for name in ['glob','read_bytes','write_bytes']:
+                try: getattr(path,name)
+                except AttributeError as error: print(name, 'has no attribute' in str(error))
+            """);
+        Assert.True(script.IsValid);
+        using var result = script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("glob True\nread_bytes True\nwrite_bytes True\n", result.StandardOutput);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task WriteTextBindsDataAndRejectsBadKeywordsBeforeWriting(bool asynchronous)

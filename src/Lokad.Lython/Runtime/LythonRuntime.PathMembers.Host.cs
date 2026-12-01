@@ -299,12 +299,10 @@ internal sealed partial class LythonRuntime
         private sealed class HostContentPathMemberProvider : IPathMemberProvider
         {
             // N17: hot fixed signatures hoisted per family.
-            private static readonly LythonCallableSignature PathGlobSignature = LythonCallableSignature.Create("Path.glob", ["pattern", "case_sensitive", "recurse_symlinks"], 1);
             private static readonly LythonCallableSignature PathReadTextSignature = LythonCallableSignature.Create("Path.read_text", ["encoding", "errors", "newline"], 0);
             private static readonly LythonCallableSignature PathWriteTextSignature = LythonCallableSignature.Create("Path.write_text", ["data", "encoding", "errors", "newline"], 1);
             private static readonly LythonCallableSignature PathReadBytesSignature = LythonCallableSignature.Create("Path.read_bytes", []);
             private static readonly LythonCallableSignature PathWriteBytesSignature = LythonCallableSignature.Create("Path.write_bytes", ["data"], 1);
-            private static readonly LythonCallableSignature PathRglobSignature = LythonCallableSignature.Create("Path.rglob", ["pattern", "case_sensitive", "recurse_symlinks"], 1);
             private static readonly LythonCallableSignature PathSamefileSignature = LythonCallableSignature.Create("Path.samefile", ["other_path"]);
             public static readonly HostContentPathMemberProvider Instance = new();
 
@@ -323,7 +321,7 @@ internal sealed partial class LythonRuntime
                     "open" => new PathOpenCallable(path.Value),
                     "glob" => BoundCallable.Create(
                         (arguments, span, context) => PathGlob(path, arguments, span, context, false, false).GetAwaiter().GetResult(),
-                        PathGlobSignature, (arguments, span, context) => PathGlob(path, arguments, span, context, true, false)),
+                        LythonKnownCallableSignatures.Pathlib.Glob, (arguments, span, context) => PathGlob(path, arguments, span, context, true, false)),
                     "iterdir" => BoundCallable.CreateNoArguments(path, "Path.iterdir",
                         (receiver, span, context) => PathGlob(receiver, [], span, context, false, false, true).GetAwaiter().GetResult(),
                         (receiver, span, context) => PathGlob(receiver, [], span, context, true, false, true)),
@@ -337,7 +335,7 @@ internal sealed partial class LythonRuntime
                         (arguments,span,context)=>WritePathTextAsync(path.Value,arguments,span,context,true)),
                     "rglob" => BoundCallable.Create(
                         (arguments, span, context) => PathGlob(path, arguments, span, context, false, true).GetAwaiter().GetResult(),
-                        PathRglobSignature, (arguments, span, context) => PathGlob(path, arguments, span, context, true, true)),
+                        LythonKnownCallableSignatures.Pathlib.Rglob, (arguments, span, context) => PathGlob(path, arguments, span, context, true, true)),
                     "samefile" => BoundCallable.Create(
                         (arguments, span, context) => PathSameFile(path, arguments[0], span, context, false).GetAwaiter().GetResult(),
                         PathSamefileSignature, (arguments, span, context) => PathSameFile(path, arguments[0], span, context, true)),

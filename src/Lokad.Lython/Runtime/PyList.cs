@@ -202,8 +202,12 @@ internal sealed partial class PyList : IMutablePySequenceValue, IMutablePyIndexa
         if (values is PyList sourceList)
         {
             // Snapshot the source (which may be this list) so extending appends
-            // the original elements; the copy itself is budget-checked.
-            AddRange(sourceList.ToArray(), context, span);
+            // the original elements. The copy only lives through this operation.
+            var sourceCount = sourceList._count;
+            var governor = context?.MemoryGovernor ?? _memoryGovernor ?? sourceList._memoryGovernor;
+            using var snapshot = governor?.ReserveTemporary(EstimateArrayBytes(sourceCount),
+                span ?? _allocationSpan ?? sourceList._allocationSpan);
+            AddRange(sourceList.CopyArray(sourceCount), context, span);
             return;
         }
 
@@ -485,9 +489,7 @@ internal sealed partial class PyList : IMutablePySequenceValue, IMutablePyIndexa
         governor?.Reserve(bytes, _allocationSpan);
         try
         {
-            CheckStorageAdmission(count);
-            var result = new object[count];
-            Array.Copy(_items, result, count);
+            var result = CopyArray(count);
             governor?.Commit(bytes);
             return result;
         }
@@ -497,6 +499,14 @@ internal sealed partial class PyList : IMutablePySequenceValue, IMutablePyIndexa
             governor?.ThrowIfAdmissionFailed();
             throw;
         }
+    }
+
+    private object[] CopyArray(int count)
+    {
+        CheckStorageAdmission(count);
+        var result = new object[count];
+        Array.Copy(_items, result, count);
+        return result;
     }
 
     public bool IsTruthy() => Count != 0;

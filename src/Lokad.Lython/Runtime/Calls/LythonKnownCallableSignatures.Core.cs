@@ -23,6 +23,10 @@ internal static partial class LythonKnownCallableSignatures
         public static readonly LythonCallableSignature PosixPath = LythonCallableSignature.Create("pathlib.PosixPath", requiredCount: 0);
         public static readonly LythonCallableSignature PureWindowsPath = LythonCallableSignature.Create("pathlib.PureWindowsPath", requiredCount: 0);
         public static readonly LythonCallableSignature WindowsPath = LythonCallableSignature.Create("pathlib.WindowsPath", requiredCount: 0);
+        public static readonly LythonCallableSignature Glob = LythonCallableSignature.Create("Path.glob",
+            ["pattern", "case_sensitive", "recurse_symlinks"], requiredCount: 1, maximumPositionalArgumentCount: 1);
+        public static readonly LythonCallableSignature Rglob = LythonCallableSignature.Create("Path.rglob",
+            ["pattern", "case_sensitive", "recurse_symlinks"], requiredCount: 1, maximumPositionalArgumentCount: 1);
     }
 
     internal static class Json

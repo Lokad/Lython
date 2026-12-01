@@ -660,16 +660,6 @@ internal static class PyMemberAccess
             : string.Empty;
         return target switch
         {
-            PyPath when memberName is "write_bytes" or "read_bytes"
-                => new LythonRuntimeException(
-                "AttributeError",
-                $"Path.{memberName}(...) is not supported by Lython. The host boundary is UTF-8 text-shaped only.",
-                span),
-            PyPath when memberName == "glob"
-                => new LythonRuntimeException(
-                "AttributeError",
-                "Path.glob(...) is not supported by Lython. Use Path.rglob(...) for the supported recursive form.",
-                span),
             PyModule module when operation == MissingMemberOperation.Read => new LythonRuntimeException(
                 "AttributeError",
                 $"module '{module.Name}' has no attribute '{memberName}'",

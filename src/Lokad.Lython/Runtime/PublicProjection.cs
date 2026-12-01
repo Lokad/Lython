@@ -171,12 +171,6 @@ internal static class PublicProjection
 
     public static TimeSpan ProjectTimezone(PyTimezone timezone) => timezone.Offset;
 
-    public static Dictionary<object, object?> ProjectDictionary(PyDict dict)
-        => ProjectDictionary(dict, null);
-
-    public static Dictionary<object, object?> ProjectDictionary(PyDict dict, ProjectionBudget? budget)
-        => ProjectDictionary(dict, budget, null);
-
     private static Dictionary<object, object?> ProjectDictionary(PyDict dict, ProjectionBudget? budget, HashSet<object>? active)
     {
         active = EnterContainer(dict, active);

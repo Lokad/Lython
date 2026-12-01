@@ -113,35 +113,22 @@ internal static class SubprocessProbeRunner
         }
     }
 
-    // Locates the probe built from this checkout, preferring the configuration
-    // the tests themselves were built with: a Debug test run must exercise the
-    // Debug probe (with its pairing asserts), not whichever was built first.
+    // Both the framework and build configuration must match the test assembly.
     public static string FindProbeDll()
     {
-        var matching = typeof(SubprocessProbeRunner).Assembly
-            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
-        var ordered = matching == "Release"
-            ? new[] { "Release", "Debug" }
-            : new[] { "Debug", "Release" };
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
+        var configuration = typeof(SubprocessProbeRunner).Assembly
+            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            foreach (var configuration in ordered)
-            {
-                var candidate = Path.Combine(
-                    directory.FullName, "tools", "LythonProbe", "bin", configuration, TargetFramework, "LythonProbe.dll");
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            directory = directory.Parent;
+            var candidate = Path.Combine(
+                directory.FullName, "tools", "LythonProbe", "bin", configuration, TargetFramework, "LythonProbe.dll");
+            if (File.Exists(candidate))
+                return candidate;
         }
 
         throw new InvalidOperationException(
-            "LythonProbe.dll was not found; build it first, e.g. `dotnet build tools/LythonProbe/LythonProbe.csproj -c "
-            + (matching ?? "Release") + "`.");
+            $"LythonProbe.dll was not found for {configuration} {TargetFramework}. " +
+            $"Run `dotnet build tools/LythonProbe/LythonProbe.csproj -c {configuration} -f {TargetFramework}`.");
     }
 
     // Asynchronous stdin delivery under the caller's deadline. A child may
