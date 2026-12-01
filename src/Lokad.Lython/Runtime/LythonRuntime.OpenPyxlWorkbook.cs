@@ -101,7 +101,8 @@ internal sealed partial class LythonRuntime
 
         public int ActiveIndex => _worksheets.Count == 0 ? 0 : Math.Clamp(_activeIndex, 0, _worksheets.Count - 1);
 
-        public bool HasFormulaCells => _worksheets.Any(worksheet => worksheet.Cells.Values.Any(cell => IsFormulaValue(cell.StoredValue)));
+        public bool HasFormulaCells => _worksheets.Any(worksheet => worksheet.Cells.Values.Any(cell =>
+            cell.DataType is { } type ? type == "f" : IsFormulaValue(cell.StoredValue)));
 
         // N17: hot fixed signatures hoisted per family.
         private static readonly LythonCallableSignature WorkbookAddNamedStyleSignature = LythonCallableSignature.Create("Workbook.add_named_style", ["style"]);

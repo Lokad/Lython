@@ -48,6 +48,28 @@ internal sealed partial class ExecutableScript
         private int CompileExpression(LoweredExpression expression, int currentBlock)
             => CompileExpression(expression.Syntax, currentBlock);
 
+        private int CompilePresentSliceBounds(ExpressionSyntax? start, ExpressionSyntax? end, ExpressionSyntax? step,
+            int block, out ExecutableSliceParts parts)
+        {
+            parts = ExecutableSliceParts.None;
+            if (start is not null)
+            {
+                block = CompileExpression(start, block);
+                parts |= ExecutableSliceParts.Start;
+            }
+            if (end is not null)
+            {
+                block = CompileExpression(end, block);
+                parts |= ExecutableSliceParts.End;
+            }
+            if (step is not null)
+            {
+                block = CompileExpression(step, block);
+                parts |= ExecutableSliceParts.Step;
+            }
+            return block;
+        }
+
         private int CompileExpression(ExpressionSyntax expression, int currentBlock)
         {
             switch (expression)
@@ -185,42 +207,12 @@ internal sealed partial class ExecutableScript
 
                 case SliceExpressionSyntax slice:
                     currentBlock = CompileExpression(slice.Target, currentBlock);
-                    var parts = ExecutableSliceParts.None;
-                    if (slice.Start is not null)
-                    {
-                        currentBlock = CompileExpression(slice.Start, currentBlock);
-                        parts |= ExecutableSliceParts.Start;
-                    }
-                    if (slice.End is not null)
-                    {
-                        currentBlock = CompileExpression(slice.End, currentBlock);
-                        parts |= ExecutableSliceParts.End;
-                    }
-                    if (slice.Step is not null)
-                    {
-                        currentBlock = CompileExpression(slice.Step, currentBlock);
-                        parts |= ExecutableSliceParts.Step;
-                    }
+                    currentBlock = CompilePresentSliceBounds(slice.Start, slice.End, slice.Step, currentBlock, out var parts);
                     AddInstruction(currentBlock, ExecutableInstruction.Slice(parts, slice.Span));
                     return currentBlock;
 
                 case SliceValueExpressionSyntax sliceValue:
-                    var valueParts = ExecutableSliceParts.None;
-                    if (sliceValue.Start is not null)
-                    {
-                        currentBlock = CompileExpression(sliceValue.Start, currentBlock);
-                        valueParts |= ExecutableSliceParts.Start;
-                    }
-                    if (sliceValue.End is not null)
-                    {
-                        currentBlock = CompileExpression(sliceValue.End, currentBlock);
-                        valueParts |= ExecutableSliceParts.End;
-                    }
-                    if (sliceValue.Step is not null)
-                    {
-                        currentBlock = CompileExpression(sliceValue.Step, currentBlock);
-                        valueParts |= ExecutableSliceParts.Step;
-                    }
+                    currentBlock = CompilePresentSliceBounds(sliceValue.Start, sliceValue.End, sliceValue.Step, currentBlock, out var valueParts);
                     AddInstruction(currentBlock, ExecutableInstruction.MakeSlice(valueParts, sliceValue.Span));
                     return currentBlock;
 

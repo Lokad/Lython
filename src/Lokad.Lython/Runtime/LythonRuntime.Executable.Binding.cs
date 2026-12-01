@@ -340,7 +340,7 @@ internal sealed partial class LythonRuntime
         int count, ExecutionContext context, LythonSourceSpan span)
     {
         context.CheckExecution(span);
-        var bytes = count <= 3 ? 0 : checked(32L + 32L * count);
+        var bytes = CallArgumentStorageBytes(count);
         context.MemoryGovernor.Reserve(bytes, span);
         try
         {

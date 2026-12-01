@@ -511,7 +511,7 @@ internal sealed partial class LythonRuntime
                         new XElement(XlsxMain + "v", rawText));
                 }
 
-                if (IsFormulaText(rawText))
+                if (dataType == "f")
                 {
                     var formulaText = rawText[1..];
                     return new XElement(
@@ -522,7 +522,7 @@ internal sealed partial class LythonRuntime
                 }
 
                 var textElement = new XElement(XlsxMain + "t", rawText);
-                if (rawText.Length != rawText.Trim().Length)
+                if (rawText.Length != rawText.AsSpan().Trim().Length)
                 {
                     textElement.SetAttributeValue(XmlNamespace + "space", "preserve");
                 }

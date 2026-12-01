@@ -155,11 +155,8 @@ internal sealed partial class ExecutableScript
                     if (augmentedTarget is LoweredSliceStoreTarget augmentedSlice)
                     {
                         currentBlock = CompileExpression(augmentedSlice.Receiver, currentBlock);
-                        foreach (var bound in new[] { augmentedSlice.Start, augmentedSlice.End, augmentedSlice.Step })
-                        {
-                            if (bound is null) AddInstruction(currentBlock, ExecutableInstruction.LoadConst(InternConstant(PyNone.Instance), augmentedSlice.Span));
-                            else currentBlock = CompileExpression(bound, currentBlock);
-                        }
+                        currentBlock = CompileSliceStoreBounds(augmentedSlice.Start?.Syntax, augmentedSlice.End?.Syntax,
+                            augmentedSlice.Step?.Syntax, augmentedSlice.Span, currentBlock);
                         AddInstruction(currentBlock, ExecutableInstruction.ReadRetainedSlice(augmentedSlice.Span));
                         currentBlock = CompileExpression(augmented.Expression, currentBlock);
                         AddInstruction(currentBlock, ExecutableInstruction.Augmented(augmented.Operator, augmented.Span));
@@ -249,15 +246,26 @@ internal sealed partial class ExecutableScript
                 case SliceAssignmentStatementSyntax slice:
                     currentBlock = CompileExpression(slice.Expression, currentBlock);
                     currentBlock = CompileExpression(slice.Target, currentBlock);
-                    foreach (var bound in new[] { slice.Start, slice.End, slice.Step })
-                    {
-                        if (bound is null) AddInstruction(currentBlock, ExecutableInstruction.LoadConst(InternConstant(PyNone.Instance), slice.Span));
-                        else currentBlock = CompileExpression(bound, currentBlock);
-                    }
+                    currentBlock = CompileSliceStoreBounds(slice.Start, slice.End, slice.Step, slice.Span, currentBlock);
                     AddInstruction(currentBlock, ExecutableInstruction.StoreSlice(InternConstant(slice.Span), slice.Span));
                     return currentBlock;
                 default:
                     throw new InvalidOperationException($"Unknown assignment syntax: {assignment.GetType().Name}.");
+            }
+        }
+
+        private int CompileSliceStoreBounds(ExpressionSyntax? start, ExpressionSyntax? end, ExpressionSyntax? step,
+            LythonSourceSpan span, int block)
+        {
+            block = CompileBound(start, block);
+            block = CompileBound(end, block);
+            return CompileBound(step, block);
+
+            int CompileBound(ExpressionSyntax? bound, int currentBlock)
+            {
+                if (bound is not null) return CompileExpression(bound, currentBlock);
+                AddInstruction(currentBlock, ExecutableInstruction.LoadConst(InternConstant(PyNone.Instance), span));
+                return currentBlock;
             }
         }
 
@@ -300,11 +308,7 @@ internal sealed partial class ExecutableScript
             if (target is LoweredSliceStoreTarget slice)
             {
                 block = CompileExpression(slice.Receiver, block);
-                foreach (var bound in new[] { slice.Start, slice.End, slice.Step })
-                {
-                    if (bound is null) AddInstruction(block, ExecutableInstruction.LoadConst(InternConstant(PyNone.Instance), span));
-                    else block = CompileExpression(bound, block);
-                }
+                block = CompileSliceStoreBounds(slice.Start?.Syntax, slice.End?.Syntax, slice.Step?.Syntax, span, block);
                 AddInstruction(block, ExecutableInstruction.StoreSlice(InternConstant(slice.Span), span));
                 return block;
             }

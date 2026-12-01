@@ -56,10 +56,12 @@ internal sealed partial class LythonRuntime
                 var styleId = ReadNonNegativeIntAttribute(cell, "s", span);
                 var cellStyle = ReadCellStyle(cell, cellStyles, span);
                 var format = cellStyle.NumberFormat;
-                var value = ReadCellValue(cell, sharedStrings, format, dateSystem, dataOnly, context.State.CancellationToken, span);
+                var formula = cell.Element(XlsxMain + "f");
+                var stored = ReadStoredCellValue(cell, sharedStrings, format, dateSystem, context.State.CancellationToken, span);
+                var value = formula is not null && !dataOnly ? PyString.FromString("=" + formula.Value) : stored;
                 worksheet.SetLoadedCellValue(address.Row, address.Column, value);
-                worksheet.SetLoadedFormulaCachedValue(address.Row, address.Column, ReadFormulaCachedCellValue(cell, sharedStrings, format, dateSystem, context.State.CancellationToken, span));
-                worksheet.SetLoadedFormulaXml(address.Row, address.Column, cell.Element(XlsxMain + "f"));
+                worksheet.SetLoadedFormulaCachedValue(address.Row, address.Column, formula is not null ? stored : PyNone.Instance);
+                worksheet.SetLoadedFormulaXml(address.Row, address.Column, formula);
                 worksheet.SetLoadedCellNumberFormat(address.Row, address.Column, format);
                 worksheet.SetLoadedCellStyleId(address.Row, address.Column, styleId);
                 worksheet.SetLoadedCellStyle(address.Row, address.Column, OpenPyxlCellStyleComponent.Font, cellStyle.Font);
@@ -68,7 +70,8 @@ internal sealed partial class LythonRuntime
                 worksheet.SetLoadedCellStyle(address.Row, address.Column, OpenPyxlCellStyleComponent.Alignment, cellStyle.Alignment);
                 worksheet.SetLoadedCellStyle(address.Row, address.Column, OpenPyxlCellStyleComponent.Protection, cellStyle.Protection);
                 worksheet.SetLoadedCellNamedStyle(address.Row, address.Column, cellStyle.NamedStyleName);
-                worksheet.SetLoadedCellDataType(address.Row, address.Column, (string?)cell.Attribute("t"));
+                worksheet.SetLoadedCellDataType(address.Row, address.Column,
+                    (string?)cell.Attribute("t"), isFormula: formula is not null && !dataOnly);
             }
 
             // The per-64 charging above leaves a final partial block uncharged;
@@ -604,35 +607,6 @@ internal sealed partial class LythonRuntime
                 context.MemoryGovernor.Commit(tailCharge);
             }
         }
-
-        private static object ReadCellValue(
-            XElement cell,
-            IReadOnlyList<string> sharedStrings,
-            string numberFormat,
-            ExcelDateSystem dateSystem,
-            bool dataOnly,
-            CancellationToken cancellationToken,
-            LythonSourceSpan span)
-        {
-            var formula = cell.Element(XlsxMain + "f");
-            if (formula is not null && !dataOnly)
-            {
-                return PyString.FromString("=" + formula.Value);
-            }
-
-            return ReadStoredCellValue(cell, sharedStrings, numberFormat, dateSystem, cancellationToken, span);
-        }
-
-        private static object ReadFormulaCachedCellValue(
-            XElement cell,
-            IReadOnlyList<string> sharedStrings,
-            string numberFormat,
-            ExcelDateSystem dateSystem,
-            CancellationToken cancellationToken,
-            LythonSourceSpan span)
-            => cell.Element(XlsxMain + "f") is null
-                ? PyNone.Instance
-                : ReadStoredCellValue(cell, sharedStrings, numberFormat, dateSystem, cancellationToken, span);
 
         private static object ReadStoredCellValue(
             XElement cell,

@@ -79,9 +79,10 @@ internal sealed partial class LythonRuntime
             cell.StoredValue = normalized;
             cell.FormulaCachedValue = PyNone.Instance;
             cell.FormulaXml = null;
-            cell.DataType = PyStringOps.TryAsString(normalized, out var text) && IsCellErrorText(text.AsString()) ? "e"
-                : IsDateLikeCellValue(normalized) ? "d" : null;
-            if (IsDateLikeCellValue(normalized) && cell.NumberFormat is null)
+            var dateLike = IsDateLikeCellValue(normalized);
+            cell.DataType = PyStringOps.TryAsString(normalized, out var text) && IsCellErrorText(text) ? "e"
+                : dateLike ? "d" : null;
+            if (dateLike && cell.NumberFormat is null)
                 cell.NumberFormat = normalized switch
                 {
                     PyDate => "yyyy-mm-dd", PyDateTime => "yyyy-mm-dd h:mm:ss", PyTime => "h:mm:ss", PyTimedelta => "[hh]:mm:ss", _ => null,
@@ -94,8 +95,11 @@ internal sealed partial class LythonRuntime
         internal void SetLoadedCellStyleId(int row, int column, int? value) => GetCellObject(row, column).LoadedStyleId = value ?? 0;
         internal void SetLoadedCellStyle(int row, int column, OpenPyxlCellStyleComponent component, OpenPyxlStyleValue? value)
         { if (value is not null) GetCellObject(row, column).AssignStyle(component, value); }
-        internal void SetLoadedCellDataType(int row, int column, string? value)
-        { if (value is "e" or "s" or "str" or "inlineStr") GetCellObject(row, column).DataType = value == "e" ? "e" : "s"; }
+        internal void SetLoadedCellDataType(int row, int column, string? value, bool isFormula)
+        {
+            if (isFormula) GetCellObject(row, column).DataType = "f";
+            else if (value is "e" or "s" or "str" or "inlineStr") GetCellObject(row, column).DataType = value == "e" ? "e" : "s";
+        }
         internal void SetLoadedCellNamedStyle(int row, int column, string? value)
         { if (value is not null && value != "Normal") GetCellObject(row, column).NamedStyle = value; }
         internal void SetLoadedHyperlink(CellRangeAddress range, string value)

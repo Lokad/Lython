@@ -64,22 +64,7 @@ internal sealed partial class ExecutableScript
                     break;
                 case SliceExpressionSyntax slice:
                     block = CompileExpression(slice.Target, block);
-                    var parts = ExecutableSliceParts.None;
-                    if (slice.Start is not null)
-                    {
-                        block = CompileExpression(slice.Start, block);
-                        parts |= ExecutableSliceParts.Start;
-                    }
-                    if (slice.End is not null)
-                    {
-                        block = CompileExpression(slice.End, block);
-                        parts |= ExecutableSliceParts.End;
-                    }
-                    if (slice.Step is not null)
-                    {
-                        block = CompileExpression(slice.Step, block);
-                        parts |= ExecutableSliceParts.Step;
-                    }
+                    block = CompilePresentSliceBounds(slice.Start, slice.End, slice.Step, block, out var parts);
                     AddInstruction(block, ExecutableInstruction.DeleteSlice(parts, expression.Span));
                     break;
                 default: throw new InvalidOperationException("Invalid delete target.");

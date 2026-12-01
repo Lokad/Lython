@@ -4,6 +4,31 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class OpenPyxlModuleFunctionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CellTextKindsSurviveSaveAndReload(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from openpyxl import Workbook, load_workbook
+            def describe(sheet):
+                return [(sheet.cell(row,1).value,sheet.cell(row,1).data_type) for row in range(1,6)]
+            workbook = Workbook()
+            sheet = workbook.active
+            for row,value in enumerate(['=','=1','#GETTING_DATA','#N/A',' padded é '],1):
+                sheet.cell(row,1,value)
+            print(describe(sheet))
+            workbook.save('/cells.xlsx')
+            print(describe(load_workbook('/cells.xlsx').active))
+            """);
+        Assert.True(script.IsValid);
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        const string expected = "[('=', 's'), ('=1', 'f'), ('#GETTING_DATA', 's'), ('#N/A', 'e'), (' padded é ', 's')]\n";
+        Assert.Equal(expected + expected, result.StandardOutput);
+    }
+
     [Fact]
     public void OpenPyxlWorkbook_CreatesSavesAndReloadsWithCellApi()
     {
@@ -233,20 +258,21 @@ __lython_file.close()
 import openpyxl
 
 wb = openpyxl.load_workbook("/formulas.xlsx", data_only=False)
-wb.active["D1"] = "touched"
+wb.active["E1"] = "touched"
 wb.save("/copy.xlsx")
 __lython_file = open("/out.txt", "w")
-__lython_file.write(wb.active["B1"].value + "|" + wb.active["B2"].value + "|" + wb.active["C1"].value)
+__lython_file.write(wb.active["B1"].value + "|" + wb.active["B2"].value + "|" + wb.active["C1"].value + "|" + wb.active["B2"].data_type + "|" + wb.active["D1"].data_type)
 __lython_file.close()
 """,
             host);
 
         Assert.True(result.Success, result.Failure?.Message ?? string.Join(Environment.NewLine, result.Diagnostics.Select(d => d.Message)));
-        Assert.Equal("=A1*2|=|=A1:A2*2", host.ReadText("/out.txt"));
+        Assert.Equal("=A1*2|=|=A1:A2*2|f|s", host.ReadText("/out.txt"));
         var worksheetXml = WorkbookPartText(host.ReadWorkbook("/copy.xlsx"), "xl/worksheets/sheet1.xml");
         Assert.Contains("<f t=\"shared\" ref=\"B1:B2\" si=\"0\">A1*2</f>", worksheetXml, StringComparison.Ordinal);
         Assert.Contains("<f t=\"shared\" si=\"0\" />", worksheetXml, StringComparison.Ordinal);
         Assert.Contains("<f t=\"array\" ref=\"C1:C2\">A1:A2*2</f>", worksheetXml, StringComparison.Ordinal);
+        Assert.Contains("<c r=\"D1\" t=\"inlineStr\"><is><t>=literal</t></is></c>", worksheetXml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -3885,7 +3911,7 @@ wb.save("/out.xlsx")
                 "xl/worksheets/sheet1.xml",
                 """
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:C2" /><sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1"><f t="shared" ref="B1:B2" si="0">A1*2</f><v>4</v></c><c r="C1"><f t="array" ref="C1:C2">A1:A2*2</f><v>4</v></c></row><row r="2"><c r="A2"><v>3</v></c><c r="B2"><f t="shared" si="0" /><v>6</v></c><c r="C2"><v>6</v></c></row></sheetData></worksheet>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:D2" /><sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1"><f t="shared" ref="B1:B2" si="0">A1*2</f><v>4</v></c><c r="C1"><f t="array" ref="C1:C2">A1:A2*2</f><v>4</v></c><c r="D1" t="inlineStr"><is><t>=literal</t></is></c></row><row r="2"><c r="A2"><v>3</v></c><c r="B2"><f t="shared" si="0" /><v>6</v></c><c r="C2"><v>6</v></c></row></sheetData></worksheet>
 """);
         }
 

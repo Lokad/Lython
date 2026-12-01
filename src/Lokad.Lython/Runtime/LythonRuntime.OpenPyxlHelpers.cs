@@ -80,13 +80,18 @@ internal sealed partial class LythonRuntime
         };
 
     private static bool IsFormulaValue(object value)
-        => PyStringOps.TryAsString(value, out var text) && IsFormulaText(text.AsString());
+        => PyStringOps.TryAsString(value, out var text) && IsFormulaText(text);
 
-    private static bool IsFormulaText(string text)
-        => text.StartsWith("=", StringComparison.Ordinal);
+    private static bool IsFormulaText(PyString text)
+        => text.ByteLength > 1 && text.Utf8Span[0] == (byte)'=';
 
-    private static bool IsCellErrorText(string text)
-        => text is "#NULL!" or "#DIV/0!" or "#VALUE!" or "#REF!" or "#NAME?" or "#NUM!" or "#N/A" or "#GETTING_DATA";
+    private static bool IsCellErrorText(PyString text)
+    {
+        var bytes = text.Utf8Span;
+        return bytes.SequenceEqual("#NULL!"u8) || bytes.SequenceEqual("#DIV/0!"u8) || bytes.SequenceEqual("#VALUE!"u8) ||
+            bytes.SequenceEqual("#REF!"u8) || bytes.SequenceEqual("#NAME?"u8) || bytes.SequenceEqual("#NUM!"u8) ||
+            bytes.SequenceEqual("#N/A"u8);
+    }
 
     private static bool IsDateLikeCellValue(object value)
         => value is PyDate or PyDateTime or PyTime or PyTimedelta;
@@ -732,13 +737,12 @@ internal sealed partial class LythonRuntime
 
         if (PyStringOps.TryAsString(value, out var text))
         {
-            var rawText = text.AsString();
-            if (IsCellErrorText(rawText))
+            if (IsCellErrorText(text))
             {
                 return "e";
             }
 
-            return rawText.StartsWith("=", StringComparison.Ordinal) ? "f" : "s";
+            return IsFormulaText(text) ? "f" : "s";
         }
 
         if (IsDateLikeCellValue(value))

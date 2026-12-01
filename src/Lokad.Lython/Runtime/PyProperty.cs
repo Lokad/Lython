@@ -116,11 +116,15 @@ internal sealed class PyProperty : IPyRenderableValue, IPyDescriptor, IPySettabl
         if (name is "fget" or "fset" or "fdel") throw new LythonRuntimeException("AttributeError", "readonly attribute", _span);
         if (name != "__doc__") return false;
         var bytes = RuntimeMemoryEstimates.EstimateScalarStorageBytes(value);
-        var delta = bytes - _docStorageBytes;
-        _governor.Reserve(delta, _span); // Denial precedes changing the visible metadata.
+        var previousBytes = _docStorageBytes;
+        var delta = bytes - previousBytes;
+        _governor.ThrowIfAdmissionFailed();
+        using var growth = delta > 0 ? _governor.ReserveTemporary(delta, _span) : null;
+        if (_docStorageBytes != previousBytes)
+            throw RuntimeErrors.Runtime("property documentation changed during memory admission.", _span);
         _doc = value;
         _docStorageBytes = bytes;
-        if (delta > 0) _governor.Commit(delta);
+        if (growth is not null) growth.Commit(delta);
         else if (delta < 0) _governor.Release(-delta);
         return true;
     }
