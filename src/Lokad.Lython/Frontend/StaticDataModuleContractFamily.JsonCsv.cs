@@ -96,13 +96,14 @@ internal static partial class StaticDataModuleContractFamily
 
     private static bool AnalyzeCsvInputArgument(ConcreteCallArguments arguments, int position, string keyword, string message, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(position, keyword, out var linesExpression))
+        if (!TryGetArgument(arguments, position, keyword, bindings, out var linesExpression, out var lines))
         {
             return false;
         }
 
-        if (StaticAbstractValueResolver.TryResolveKnownTextFileHandle(linesExpression, bindings, out var mode))
+        if (lines.Kind == AbstractValueKind.TextFileHandle)
         {
+            var mode = lines.RequireTextFileMode();
             if (mode is AbstractTextFileMode.Write or AbstractTextFileMode.Append)
             {
                 AddDiagnostic(diagnostics, "LA3109", "file is not open for reading.", linesExpression.Span);
@@ -112,16 +113,13 @@ internal static partial class StaticDataModuleContractFamily
             return false;
         }
 
-        if (arguments.TryGetValue(position, keyword, out linesExpression))
+        if (StaticAbstractValueResolver.TryGetKnownSequenceItems(lines, out var sequenceItems))
         {
-            if (StaticAbstractValueResolver.TryResolveKnownSequenceItems(linesExpression, bindings, out var sequenceItems))
-            {
-                StaticContractChecks.AnalyzeIterableOfStringsLiteral(sequenceItems, "LA3066", message, diagnostics);
-            }
-            else if (StaticAbstractFacts.IsDefinitelyKnownNonIterableLiteral(linesExpression, bindings))
-            {
-                AddDiagnostic(diagnostics, "LA3066", message, linesExpression.Span);
-            }
+            StaticContractChecks.AnalyzeIterableOfStringsLiteral(sequenceItems, "LA3066", message, diagnostics);
+        }
+        else if (StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(lines))
+        {
+            AddDiagnostic(diagnostics, "LA3066", message, linesExpression.Span);
         }
 
         return false;

@@ -1,3 +1,5 @@
+using static Lokad.Lython.Frontend.StaticKnownCallArgumentChecks;
+
 namespace Lokad.Lython.Frontend;
 
 internal static class StaticCollectionContractFamily
@@ -124,18 +126,18 @@ internal static class StaticCollectionContractFamily
             return;
         }
 
-        if (!arguments.TryGetValue(0, "iterable", out var iterableExpression))
+        if (!TryGetArgument(arguments, 0, "iterable", bindings, out var iterableExpression, out var iterable))
         {
             return;
         }
 
-        if (StaticAbstractFacts.IsDefinitelyKnownNonIterableLiteral(iterableExpression, bindings))
+        if (StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(iterable))
         {
             AddDiagnostic(diagnostics, "LA3031", "Object is not iterable.", iterableExpression.Span);
             return;
         }
 
-        if (!StaticAbstractValueResolver.TryResolveKnownSequenceItems(iterableExpression, bindings, out var items))
+        if (!StaticAbstractValueResolver.TryGetKnownSequenceItems(iterable, out var items))
         {
             return;
         }
@@ -233,13 +235,12 @@ internal static class StaticCollectionContractFamily
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
-        if (!arguments.TryGetValue(position, keyword, out var expression))
+        if (!TryGetArgument(arguments, position, keyword, bindings, out var expression, out var value))
         {
             return;
         }
 
-        if (StaticAbstractValueResolver.TryResolve(expression, bindings, out var value) &&
-            value.Kind != AbstractValueKind.Unknown &&
+        if (value.Kind != AbstractValueKind.Unknown &&
             !StaticAbstractFacts.IsIntegerLike(value))
         {
             AddDiagnostic(diagnostics, "LA3158", message, expression.Span);

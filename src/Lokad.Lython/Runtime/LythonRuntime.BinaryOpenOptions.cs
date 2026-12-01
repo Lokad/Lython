@@ -4,12 +4,14 @@ namespace Lokad.Lython.Runtime;
 
 internal sealed partial class LythonRuntime
 {
+    private static readonly string[] BinaryTextOptionNames = ["encoding", "errors", "newline"];
+
     private static (FileOpenMode Operation, bool Binary) ParseFileOpenMode(
         PyString mode, string owner, LythonSourceSpan span)
     {
         var text = mode.AsString();
         if (!text.Contains('b', StringComparison.Ordinal))
-            return (ParseTextOpenMode(mode, owner, span), false);
+            return (ParseTextOpenMode(text, owner, span), false);
         if (text.Contains('+', StringComparison.Ordinal))
             throw new LythonRuntimeException("NotImplementedError", owner + " does not support updating file modes", span);
         return text switch
@@ -33,14 +35,13 @@ internal sealed partial class LythonRuntime
             if (buffering == 0)
                 throw new LythonRuntimeException("NotImplementedError", owner + " does not support unbuffered binary handles", span);
         }
-        string[] options = ["encoding", "errors", "newline"];
         // Argument types are checked before binary-mode applicability, including
         // later invalid options. None in an omitted slot remains the default.
-        for (var index = 0; index < options.Length; index++)
+        for (var index = 0; index < BinaryTextOptionNames.Length; index++)
             if (values[bufferingIndex + 1 + index] is not PyNone and not PyString)
-                throw new LythonRuntimeException("TypeError", owner + " argument '" + options[index] + "' must be str or None", span);
-        for (var index = 0; index < options.Length; index++)
+                throw new LythonRuntimeException("TypeError", owner + " argument '" + BinaryTextOptionNames[index] + "' must be str or None", span);
+        for (var index = 0; index < BinaryTextOptionNames.Length; index++)
             if (values[bufferingIndex + 1 + index] is not PyNone)
-                throw new LythonRuntimeException("ValueError", "binary mode doesn't take a " + options[index] + " argument", span);
+                throw new LythonRuntimeException("ValueError", "binary mode doesn't take a " + BinaryTextOptionNames[index] + " argument", span);
     }
 }

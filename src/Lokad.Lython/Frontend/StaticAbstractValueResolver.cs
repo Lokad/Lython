@@ -77,9 +77,11 @@ internal static partial class StaticAbstractValueResolver
     }
 
     public static bool TryResolveKnownSequenceItems(ExpressionSyntax expression, AbstractState bindings, out IReadOnlyList<AbstractValue> items)
+        => TryGetKnownSequenceItems(ResolveOrUnknown(expression, bindings), out items);
+
+    public static bool TryGetKnownSequenceItems(AbstractValue value, out IReadOnlyList<AbstractValue> items)
     {
-        if (TryResolveKnownValue(expression, bindings, out var value) &&
-            value.Kind is AbstractValueKind.List or AbstractValueKind.Tuple or AbstractValueKind.Set)
+        if (value.Kind is AbstractValueKind.List or AbstractValueKind.Tuple or AbstractValueKind.Set)
         {
             var sequenceItems = value.RequireSequenceItems();
             if (sequenceItems.All(static item => item.IsLiteralLike))
@@ -113,8 +115,10 @@ internal static partial class StaticAbstractValueResolver
            value.Kind is not AbstractValueKind.Unknown and not AbstractValueKind.Never;
 
     public static bool IsDefinitelyKnownNonIterableLiteral(ExpressionSyntax expression, AbstractState bindings)
-        => TryResolveKnownValue(expression, bindings, out var value) &&
-           value.Kind is AbstractValueKind.Integer or AbstractValueKind.Float or AbstractValueKind.Boolean or AbstractValueKind.None;
+        => IsDefinitelyKnownNonIterableLiteral(ResolveOrUnknown(expression, bindings));
+
+    public static bool IsDefinitelyKnownNonIterableLiteral(AbstractValue value)
+        => value.Kind is AbstractValueKind.Integer or AbstractValueKind.Float or AbstractValueKind.Boolean or AbstractValueKind.None;
 
     private static bool TryResolveUncached(ExpressionSyntax expression, AbstractState bindings, out AbstractValue value)
     {

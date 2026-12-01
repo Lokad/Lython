@@ -86,10 +86,14 @@ internal sealed partial class LythonRuntime
         int modeIndex, string owner, string modeOwner, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
         var arguments = boundArguments.Values;
-        var mode = boundArguments.Assigned[modeIndex]
-            ? arguments[modeIndex] as PyString ?? throw new LythonRuntimeException("TypeError", modeOwner + " expects mode to be a string.", span)
-            : PyString.FromString("r");
-        var (operation, binary) = ParseFileOpenMode(mode, owner, span);
+        var operation = FileOpenMode.Read;
+        var binary = false;
+        if (boundArguments.Assigned[modeIndex])
+        {
+            if (arguments[modeIndex] is not PyString mode)
+                throw new LythonRuntimeException("TypeError", modeOwner + " expects mode to be a string.", span);
+            (operation, binary) = ParseFileOpenMode(mode, owner, span);
+        }
         var bufferingIndex = modeIndex + 1;
         if (binary)
             await ValidateBinaryOpenOptionsAsync(boundArguments, bufferingIndex, owner, span, context, asynchronous).ConfigureAwait(false);

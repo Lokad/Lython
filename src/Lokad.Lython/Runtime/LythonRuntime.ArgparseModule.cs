@@ -179,7 +179,7 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("ValueError", "argparse.FileType only supports host-mediated text modes.", span);
             }
 
-            var operation = ParseTextOpenMode(PyString.FromString(modeText), "argparse.FileType", span);
+            var operation = ParseTextOpenMode(modeText, "argparse.FileType", span);
             if (arguments.Length >= 2)
             {
                 ValidateTextBuffering(arguments[1], "argparse.FileType", span);

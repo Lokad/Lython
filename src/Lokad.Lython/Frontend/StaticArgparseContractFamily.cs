@@ -161,25 +161,25 @@ internal static class StaticArgparseContractFamily
 
     private static void AnalyzeArgparseParseArgsCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(0, "args", out var argsExpression) ||
-            StaticAbstractValueResolver.ResolveOrUnknown(argsExpression, bindings).Kind == AbstractValueKind.None)
+        if (!TryGetArgument(arguments, 0, "args", bindings, out var argsExpression, out var args) ||
+            args.Kind == AbstractValueKind.None)
         {
             return;
         }
 
-        if (StaticAbstractValueResolver.TryResolveKnownString(argsExpression, bindings, out _))
+        if (args.Kind == AbstractValueKind.String)
         {
             AddDiagnostic(diagnostics, "LA3064", "argparse.ArgumentParser.parse_args(args) expects an iterable of strings, not a single string.", argsExpression.Span);
             return;
         }
 
-        if (StaticAbstractValueResolver.TryResolveKnownSequenceItems(argsExpression, bindings, out var sequenceItems))
+        if (StaticAbstractValueResolver.TryGetKnownSequenceItems(args, out var sequenceItems))
         {
             StaticContractChecks.AnalyzeIterableOfStringsLiteral(sequenceItems, "LA3065", "argparse.ArgumentParser.parse_args(args) expects an iterable of strings.", diagnostics);
             return;
         }
 
-        if (StaticAbstractFacts.IsDefinitelyKnownNonIterableLiteral(argsExpression, bindings))
+        if (StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(args))
         {
             AddDiagnostic(diagnostics, "LA3065", "argparse.ArgumentParser.parse_args(args) expects an iterable of strings.", argsExpression.Span);
         }

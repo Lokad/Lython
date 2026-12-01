@@ -158,14 +158,8 @@ internal sealed partial class LythonRuntime
         };
     }
 
-    private static FileOpenMode ParseTextOpenMode(PyString mode, string owner, LythonSourceSpan span)
+    private static FileOpenMode ParseTextOpenMode(string text, string owner, LythonSourceSpan span)
     {
-        var text = mode.AsString();
-        if (text.Contains('b', StringComparison.Ordinal))
-        {
-            throw new LythonRuntimeException("ValueError", $"{owner} only supports text modes; binary modes like 'rb' and 'wb' are unsupported.", span);
-        }
-
         if (text.Contains('+', StringComparison.Ordinal))
         {
             throw new LythonRuntimeException("NotImplementedError", $"{owner} does not support updating text modes such as 'r+'.", span);

@@ -223,6 +223,92 @@ loop()
     }
 
     [Fact]
+    public void HostByteGlobalAdmissionDenialDoesNotAllocateTheCopy()
+    {
+        _ = MeasureDeniedByteGlobal(new byte[1]);
+        var source = new byte[128 * 1024];
+        var allocated = MeasureDeniedByteGlobal(source);
+        Assert.True(allocated < source.Length / 2, $"Refused {source.Length}-byte input allocated {allocated} bytes.");
+
+        static long MeasureDeniedByteGlobal(byte[] source)
+        {
+            var budget = new LythonMemoryBudget(0);
+            using var scope = budget.CreateScope();
+            var options = new LythonRunOptions
+            {
+                MemoryBudget = scope,
+                Globals = new Dictionary<string, object?> { ["payload"] = source }
+            };
+            var host = new MockLythonHost();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var error = Assert.Throws<LythonRuntimeException>(() => new LythonRuntime.ExecutionContext(host, options));
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(LythonFailureReason.SharedMemoryAllowance, error.Attribution?.Reason);
+            Assert.Equal(PyBytes.EstimateApproximateBytes(source.Length), error.Attribution?.Requested);
+            Assert.Equal(0, budget.ReservedBytes);
+            return allocated;
+        }
+    }
+
+    [Fact]
+    public void CancellationDuringByteGlobalAdmissionRefundsTheReservation()
+    {
+        var source = new byte[128];
+        var bytes = PyBytes.EstimateApproximateBytes(source.Length);
+        using var cancellation = new CancellationTokenSource();
+        var budget = new LythonMemoryBudget(bytes);
+        using var scope = budget.CreateScope();
+        var admission = new AdmissionHookMemoryBudget(scope) { AfterGrowth = amount =>
+        {
+            if (amount == bytes) cancellation.Cancel();
+        } };
+        var options = new LythonRunOptions
+        {
+            MemoryBudget = admission,
+            Globals = new Dictionary<string, object?> { ["payload"] = source },
+            CancellationToken = cancellation.Token
+        };
+        var error = Assert.Throws<LythonRuntimeException>(() => new LythonRuntime.ExecutionContext(new MockLythonHost(), options));
+        Assert.Equal(LythonFailureReason.Cancelled, error.Attribution?.Reason);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ByteGlobalCopyIsIndependentAndFundedByItsDestination(bool governedSource)
+    {
+        var source = "payload"u8.ToArray();
+        var bytes = PyBytes.EstimateApproximateBytes(source.Length);
+        var sourceBudget = new LythonMemoryBudget(bytes);
+        using var sourceScope = sourceBudget.CreateScope();
+        object input = governedSource ? new PyBytes(source, new MemoryGovernor(sourceScope)) : source;
+        var priorSourceBytes = sourceBudget.ReservedBytes;
+        var targetBudget = new LythonMemoryBudget(bytes);
+        using (var targetScope = targetBudget.CreateScope())
+        {
+            var options = new LythonRunOptions
+            {
+                MemoryBudget = targetScope,
+                Globals = new Dictionary<string, object?> { ["payload"] = input }
+            };
+            var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), options);
+            try
+            {
+                var copy = Assert.IsType<PyBytes>(context.Variables["payload"]);
+                Assert.Same(context.MemoryGovernor, copy.OwnerMemoryGovernor);
+                if (input is PyBytes original) Assert.NotEqual(original.Memory, copy.Memory);
+                else source[0] = 0;
+                Assert.Equal("payload"u8.ToArray(), copy.Bytes.ToArray());
+                Assert.Equal(bytes, targetBudget.ReservedBytes);
+                Assert.Equal(priorSourceBytes, sourceBudget.ReservedBytes);
+            }
+            finally { context.State.CloseResources(); }
+        }
+        Assert.Equal(0, targetBudget.ReservedBytes);
+    }
+
+    [Fact]
     public async Task RunAsync_AwaitsAsynchronousHostReadsWithoutThreadPoolWrapper()
     {
         var host = new DelayedReadHost();

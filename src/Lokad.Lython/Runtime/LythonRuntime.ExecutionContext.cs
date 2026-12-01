@@ -488,6 +488,26 @@ internal sealed partial class LythonRuntime
         // active set stays bounded by MaxGlobalNormalizationDepth.
         private const long MemoEntryBytes = 64;
 
+        private PyBytes CopyGlobalBytes(ReadOnlySpan<byte> source)
+        {
+            CheckExecution(null);
+            if (source.IsEmpty) return new PyBytes([]);
+
+            var governor = MemoryGovernor;
+            using var storage = governor.ReserveTemporary(PyBytes.EstimateApproximateBytes(source.Length), null);
+            CheckExecution(null);
+            var copy = new byte[source.Length];
+            const int chunkBytes = 16 * 1024;
+            for (var offset = 0; offset < copy.Length;)
+            {
+                var count = Math.Min(chunkBytes, copy.Length - offset);
+                source.Slice(offset, count).CopyTo(copy.AsSpan(offset, count));
+                offset += count;
+                CheckExecution(null);
+            }
+            return new PyBytes(copy, governor, null, storage);
+        }
+
         private static object NormalizeRuntimeValue(object? value, ExecutionContext context, Dictionary<object, object> normalizedContainers, MemoryGovernor.TemporaryMemoryReservation memoScratch)
             => NormalizeRuntimeValue(
                 value,
@@ -546,9 +566,9 @@ internal sealed partial class LythonRuntime
                 case PyString text:
                     return CreateString(text.AsString(), context, null);
                 case byte[] bytes:
-                    return CreateBytes(bytes.ToArray(), context, null);
+                    return context.CopyGlobalBytes(bytes);
                 case PyBytes bytes:
-                    return CreateBytes(bytes.ToArray(), context, null);
+                    return context.CopyGlobalBytes(bytes.Bytes);
             }
 
             var valueType = value.GetType();
