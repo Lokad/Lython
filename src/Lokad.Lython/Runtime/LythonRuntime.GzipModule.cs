@@ -195,10 +195,13 @@ internal sealed partial class LythonRuntime
                 bound.Assigned[2] ? args[2] : new BigInteger(9), PyNone.Instance, PyNone.Instance };
             var assigned = new ArgumentPresence(5);
             assigned[0] = assigned[1] = assigned[2] = true;
-            using var facade = context.MemoryGovernor.ReserveTemporary(isText ? GzipTextFile.ShellBytes + ExecutionContext.ChunkedTextFileReadState.ShellBytes : 0, span);
+            // Admit the actual text facade before opening the host file, and
+            // transfer those same bytes when the facade takes ownership.
+            using var facade = isText ? context.MemoryGovernor.ReserveTemporary(GzipTextFile.ShellBytes +
+                (operation == FileOpenMode.Read ? ExecutionContext.ChunkedTextFileReadState.ShellBytes : 0), span) : null;
             var binary = (GzipFileObject)await GzipFileClass.CreateAsync(new(nativeArguments, assigned), span, context, asynchronous).ConfigureAwait(false);
-            if (!isText) return binary;
-            try { return new GzipTextFile(binary, operation, encoding, errors, newline, requestedMode, context, span); }
+            if (facade is null) return binary;
+            try { return new GzipTextFile(binary, operation, encoding, errors, newline, requestedMode, context, span, facade); }
             catch { await binary.CloseFromRuntimeAsync(context, span, asynchronous).ConfigureAwait(false); throw; }
         }
         public PyString RenderPython(PyRenderingContext context) => PyString.FromString(Name);

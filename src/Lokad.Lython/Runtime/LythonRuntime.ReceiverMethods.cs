@@ -176,7 +176,7 @@ internal sealed partial class LythonRuntime
                 arguments.Length == 2 ? arguments[1]! : PyNone.Instance, span, context));
 
         internal static readonly ReceiverMethod TextWrite = new(
-            LythonCallableSignature.Create("file.write", ["text"]),
+            LythonCallableSignature.Create("file.write", ["text"], 1, 1, LythonVariadicParameters.None, 1),
             static (receiver, arguments, span, _) => TextFileHandleMembers.Write((ExecutionContext.TextFileHandle)receiver, arguments[0]!, span),
             static (receiver, arguments, span, _) => TextFileHandleMembers.WriteAsync((ExecutionContext.TextFileHandle)receiver, arguments[0]!, span));
 

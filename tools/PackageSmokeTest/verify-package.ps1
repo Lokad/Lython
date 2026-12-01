@@ -10,6 +10,7 @@ $frameworks = @('net11.0', 'net10.0')
 & (Join-Path $repoRoot 'tools/pack.ps1')
 $package = Join-Path $packageDirectory "Lokad.Lython.$version.nupkg"
 $symbols = Join-Path $packageDirectory "Lokad.Lython.$version.snupkg"
+$packageDigest = (Get-FileHash -LiteralPath $package -Algorithm SHA512).Hash
 $archive = [IO.Compression.ZipFile]::OpenRead($package)
 try {
     $entryNames = @($archive.Entries.FullName)
@@ -85,11 +86,12 @@ $cache = Join-Path $consumer 'packages'
 dotnet restore $consumerProject --configfile (Join-Path $consumer 'NuGet.Config') --packages $cache --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Isolated package restore failed.' }
 $restoredPackage = Join-Path $cache "lokad.lython/$version/lokad.lython.$version.nupkg"
-if ((Get-FileHash -LiteralPath $package -Algorithm SHA512).Hash -ne (Get-FileHash -LiteralPath $restoredPackage -Algorithm SHA512).Hash) { throw 'Restored package hash mismatch.' }
+if ($packageDigest -ne (Get-FileHash -LiteralPath $restoredPackage -Algorithm SHA512).Hash) { throw 'Restored package hash mismatch.' }
 dotnet run --project $consumerProject -c Release --no-restore -- $version $framework
 if ($LASTEXITCODE -ne 0) { throw 'Isolated package consumer failed.' }
 $deps = Get-Content -Raw -LiteralPath (Join-Path $consumer "bin/Release/$framework/Consumer.deps.json")
 if ($deps.Contains('Utf8Regex') -or $deps.Contains('Lokad.Parsing') -or $deps.Contains('JetBrains.Annotations')) { throw 'Core consumer still has a removed runtime dependency edge.' }
 if (@(Get-ChildItem -LiteralPath (Join-Path $consumer "bin/Release/$framework") -Filter '*Utf8Regex*').Count -ne 0) { throw 'Core consumer contains a regex assembly.' }
-Write-Host "Verified $framework package $package (SHA512 $((Get-FileHash -LiteralPath $package -Algorithm SHA512).Hash)). Consumer: $consumer"
+Write-Host "Verified $framework package $package (SHA512 $packageDigest). Consumer: $consumer"
 }
+if ($packageDigest -ne (Get-FileHash -LiteralPath $package -Algorithm SHA512).Hash) { throw 'Candidate package changed during consumer verification.' }

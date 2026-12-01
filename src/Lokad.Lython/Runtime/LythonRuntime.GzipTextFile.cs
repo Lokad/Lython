@@ -21,13 +21,13 @@ internal sealed partial class LythonRuntime
         private bool _closed, _bomWritten;
 
         internal GzipTextFile(GzipFileObject binary, FileOpenMode operation, TextEncodingMode encoding, TextErrorMode errors,
-            TextNewlineMode newline, PyString mode, ExecutionContext context, LythonSourceSpan span)
+            TextNewlineMode newline, PyString mode, ExecutionContext context, LythonSourceSpan span,
+            MemoryGovernor.TemporaryMemoryReservation shell)
         {
-            using var shell = context.MemoryGovernor.ReserveTemporary(ShellBytes, span);
             _binary = binary; _services = context.State; _creationSpan = span;
             _encoding = encoding; _errors = errors; _newline = newline; _mode = mode;
             if (operation == FileOpenMode.Read)
-                _reader = new(binary, context, encoding, errors, newline);
+                _reader = new(binary, context, encoding, errors, newline, shell);
             context.State.UntrackOpenResource(binary);
             context.State.TrackOpenResource(this);
             shell.Commit(ShellBytes);

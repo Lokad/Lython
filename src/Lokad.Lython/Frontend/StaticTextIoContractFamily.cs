@@ -284,76 +284,21 @@ internal static class StaticTextIoContractFamily
             return;
         }
 
+        var argument = arguments.GetPositional(0);
+        var value = arguments.ResolvePositionalValue(0, bindings, argument);
         if (memberName == "write")
         {
-            AnalyzeTextFileWriteArgument(arguments, diagnostics, bindings, span);
+            if (value.IsDefinitelyNonStringLike)
+                AddDiagnostic(diagnostics, "LA3111", "file.write(text) expects one string argument.", argument.Span);
             return;
         }
 
-        AnalyzeTextFileWriteLinesArgument(arguments, diagnostics, bindings, span);
-    }
-
-    private static void AnalyzeTextFileWriteArgument(
-        ConcreteCallArguments arguments,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings,
-        LythonSourceSpan span)
-    {
-        if (!arguments.TryGetValue(0, "text", out var textExpression))
-        {
-            AddDiagnostic(diagnostics, "LA3111", "file.write(text) expects one string argument.", span);
-            return;
-        }
-
-        if (arguments.PositionalCount + arguments.Keywords.Count != 1)
-        {
-            AddDiagnostic(diagnostics, "LA3111", "file.write(text) expects one string argument.", span);
-            return;
-        }
-
-        if (!StaticAbstractValueResolver.TryResolveKnownStringLike(textExpression, bindings) &&
-            (StaticAbstractValueResolver.IsDefinitelyKnownLiteral(textExpression, bindings) ||
-             StaticAbstractValueResolver.IsDefinitelyKnownNonStringLike(textExpression, bindings)))
-        {
-            AddDiagnostic(diagnostics, "LA3111", "file.write(text) expects one string argument.", textExpression.Span);
-        }
-    }
-
-    private static void AnalyzeTextFileWriteLinesArgument(
-        ConcreteCallArguments arguments,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings,
-        LythonSourceSpan span)
-    {
-        if (!arguments.TryGetValue(0, "lines", out var linesExpression))
-        {
-            AddDiagnostic(diagnostics, "LA3112", "file.writelines(lines) expects one iterable of strings argument.", span);
-            return;
-        }
-
-        if (arguments.PositionalCount + arguments.Keywords.Count != 1)
-        {
-            AddDiagnostic(diagnostics, "LA3112", "file.writelines(lines) expects one iterable of strings argument.", span);
-            return;
-        }
-
-        if (StaticAbstractValueResolver.TryResolveKnownSequenceItems(linesExpression, bindings, out var sequenceItems))
-        {
-            StaticContractChecks.AnalyzeIterableOfStringsLiteral(sequenceItems, "LA3112", "file.writelines(lines) expects an iterable of strings.", diagnostics);
-        }
-        else if (StaticAbstractValueResolver.TryResolve(linesExpression, bindings, out var linesValue) &&
-                 linesValue.Kind == AbstractValueKind.ListType)
-        {
-            var item = linesValue.RequireNestedValue();
-            if (!item.IsStringLike)
-            {
-                AddDiagnostic(diagnostics, "LA3112", "file.writelines(lines) expects an iterable of strings.", linesExpression.Span);
-            }
-        }
-        else if (StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(linesExpression, bindings))
-        {
-            AddDiagnostic(diagnostics, "LA3112", "file.writelines(lines) expects an iterable of strings.", linesExpression.Span);
-        }
+        const string message = "file.writelines(lines) expects an iterable of strings.";
+        if (StaticAbstractValueResolver.TryGetKnownSequenceItems(value, out var sequenceItems))
+            StaticContractChecks.AnalyzeIterableOfStringsLiteral(sequenceItems, "LA3112", message, diagnostics);
+        else if (value.Kind == AbstractValueKind.ListType && !value.RequireNestedValue().IsStringLike ||
+                 StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(value))
+            AddDiagnostic(diagnostics, "LA3112", message, argument.Span);
     }
 
     private static void AnalyzeEncodingArgument(

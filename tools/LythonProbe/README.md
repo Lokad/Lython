@@ -2,8 +2,9 @@
 
 `LythonProbe` is a small compatibility-audit CLI over Lython's public embedding
 API. It makes independent semantic probes easy to run without adding temporary
-xUnit cases or creating a custom host. The launcher builds the tool on first use
-and rebuilds it when its source changes. Use the SDK pinned in `global.json`.
+xUnit cases or creating a custom host. The launcher uses an incremental build
+with the SDK pinned in `global.json` before each invocation. Batch mode shares
+that build across all snippets.
 The launcher defaults to .NET 11; select `-Framework net10.0` to check .NET 10.
 
 Run a command-line snippet and compare it with the local CPython installation:
@@ -19,7 +20,7 @@ UTF-8 input is an input error (exit code 2).
 
 ```powershell
 ./tools/LythonProbe/lythonprobe.ps1 probe.py --json
-Get-Content -Raw probe.py | ./tools/LythonProbe/lythonprobe.ps1
+Get-Content -Raw -Encoding utf8 probe.py | ./tools/LythonProbe/lythonprobe.ps1
 ```
 
 For an audit matrix, pass a JSON array and receive one JSON object per line:

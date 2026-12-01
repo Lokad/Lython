@@ -62,7 +62,8 @@ internal sealed partial class LythonRuntime
                 TextEncodingMode encoding,
                 TextErrorMode errors,
                 TextNewlineMode newline,
-                int windowBytes)
+                int windowBytes,
+                MemoryGovernor.TemporaryMemoryReservation? shell = null)
                 : base(FileOpenMode.Read)
             {
                 _file = file;
@@ -72,13 +73,18 @@ internal sealed partial class LythonRuntime
                 _errors = errors;
                 _newline = newline;
                 _windowBytes = windowBytes;
-                context.MemoryGovernor.Reserve(ShellBytes, null);
-                context.MemoryGovernor.Commit(ShellBytes);
+                if (shell is null)
+                {
+                    context.MemoryGovernor.Reserve(ShellBytes, null);
+                    context.MemoryGovernor.Commit(ShellBytes);
+                }
+                else shell.Commit(ShellBytes);
             }
 
             internal ChunkedTextFileReadState(GzipFileObject gzip, ExecutionContext context,
-                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline)
-                : this(null, context, encoding, errors, newline, DefaultWindowBytes) => _gzip = gzip;
+                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline,
+                MemoryGovernor.TemporaryMemoryReservation shell)
+                : this(null, context, encoding, errors, newline, DefaultWindowBytes, shell) => _gzip = gzip;
 
             internal async ValueTask<PyString> ReadGzipAsync(long size, bool line, ExecutionContext caller, LythonSourceSpan span, bool asynchronous)
             {

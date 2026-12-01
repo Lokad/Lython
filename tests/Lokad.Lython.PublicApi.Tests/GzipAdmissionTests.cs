@@ -26,13 +26,15 @@ public sealed class GzipAdmissionTests
     }
 
     [Theory]
-    [InlineData(false, "gzip.GzipFile")]
-    [InlineData(true, "gzip.GzipFile")]
-    [InlineData(false, "gzip.open")]
-    [InlineData(true, "gzip.open")]
-    public async Task RefusedCompressorDoesNotCreateOrTruncate(bool exists, string factory)
+    [InlineData(false, "gzip.GzipFile", "wb")]
+    [InlineData(true, "gzip.GzipFile", "wb")]
+    [InlineData(false, "gzip.open", "wb")]
+    [InlineData(true, "gzip.open", "wb")]
+    [InlineData(false, "gzip.open", "wt")]
+    [InlineData(true, "gzip.open", "wt")]
+    public async Task RefusedCompressorDoesNotCreateOrTruncate(bool exists, string factory, string mode)
     {
-        using var script = new LythonEngine().Compile("import gzip,time\ntime.time()\n" + factory + "('data.gz','wb')");
+        using var script = new LythonEngine().Compile("import gzip,time\ntime.time()\n" + factory + "('data.gz','" + mode + "')");
         foreach (var asynchronous in new[] { false, true })
         {
             var immediate = new MockLythonHost();
@@ -52,6 +54,27 @@ public sealed class GzipAdmissionTests
             }
             Assert.Equal(0, budget.Root.ReservedBytes);
         }
+    }
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task TextReaderTransfersPreflightWhenOnlyAdmittedStorageCanBeUsed(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("import gzip\ngzip.open('data.gz','rt')");
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var budget = new AdmissionGateBudget();
+        var host = new MockLythonHost();
+        host.SeedBytes("/data.gz", Convert.FromHexString("1F8B08000000000002FFCB48CDC9C9070086A6103605000000"));
+        // Host acquisition stays funded. After the binary wrapper acquires
+        // its own shell, only storage that already has an owner can be used.
+        host.OnFileOpen = () => budget.OnNextResizeGrowth = () => budget.Gate(0);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+            Assert.True(result.Success, result.Failure?.Message);
+        Assert.True(budget.AtGate > 0);
+        Assert.Equal(1, host.OpenFileCount);
+        Assert.Equal(1, host.ClosedFileCount);
+        Assert.Equal(0, budget.Root.ReservedBytes);
     }
 
     [Theory]
