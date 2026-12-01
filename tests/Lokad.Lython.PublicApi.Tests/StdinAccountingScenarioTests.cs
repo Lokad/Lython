@@ -1,18 +1,52 @@
 using System.Numerics;
-using System.Text;
 using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.PublicApi.Tests;
 
 /// <summary>
-/// MG21: standard-input reads fail closed under the execution budget: the
-/// host returns the whole line or stream, the host-byte limit applies, and
-/// the governed decode charges the payload. A 200KiB line fails a 64KiB
-/// budget and reads back at 1MiB, in both modes and through both input()
-/// and sys.stdin entry points.
+/// Standard input admits each decoded line or stream through the execution budget.
 /// </summary>
 public sealed class StdinAccountingScenarioTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScalarConsumptionReleasesLinesWhileRetainedRemaindersStayReadable(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import shlex, sys
+            lexer = shlex.shlex(sys.stdin, posix=True)
+            lexer.whitespace_split = True
+            assert lexer.get_token() == 'head'
+            line = sys.stdin.readline()
+            assert lexer.get_token() == 'then'
+            assert sys.stdin.read() == '🌍\nlast\n'
+            assert line == 'é' * 128 + '\n'
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var comment = "#" + new string('x', 4094) + "\n";
+        var shortInputPeak = await RunAsync(commentCount: 1);
+        var longerInputPeak = await RunAsync(commentCount: 6);
+        Assert.True(longerInputPeak <= shortInputPeak + comment.Length,
+            $"Consuming five additional lines grew the peak from {shortInputPeak} to {longerInputPeak} bytes.");
+
+        async Task<long> RunAsync(int commentCount)
+        {
+            var host = new MockLythonHost();
+            host.SeedStandardInput(string.Concat(Enumerable.Repeat(comment, commentCount)) + "head " + new string('é', 128) + "\nthen 🌍\nlast\n");
+            var budget = new LythonMemoryBudget(128 * 1024);
+            var options = new LythonRunOptions { MemoryBudget = budget };
+            long peak;
+            using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+            {
+                Assert.True(result.Success, $"After seeding {commentCount} comments: {result.Failure?.Message} ({result.FailureAttribution}) at {result.Failure?.Span}.");
+                peak = result.PeakExecutionMemoryBytes;
+            }
+            Assert.Equal(0, budget.ReservedBytes);
+            return peak;
+        }
+    }
+
     private static MockLythonHost SeededHost()
     {
         var host = new MockLythonHost();

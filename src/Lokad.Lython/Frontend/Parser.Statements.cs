@@ -407,8 +407,6 @@ internal sealed partial class Parser
 
         var parsed = new List<FunctionParameterSyntax>();
         var seenDefault = false;
-        var seenVariadicList = false;
-        var seenVariadicDictionary = false;
         var keywordOnly = false;
         var seenSlash = false;
 
@@ -448,34 +446,26 @@ internal sealed partial class Parser
             }
             if (CurrentToken == Token.StarStar)
             {
-                if (seenVariadicDictionary)
-                {
-                    AddDiagnostic("LA2000", "Unsupported Python construct 'variadic parameter'.", _position);
-                    return false;
-                }
-
                 ReadToken();
                 kind = FunctionParameterKind.VariadicDictionary;
-                seenVariadicDictionary = true;
-                keywordOnly = true;
             }
             else if (CurrentToken == Token.Star)
             {
-                if (seenVariadicList)
+                if (keywordOnly)
                 {
                     AddDiagnostic("LA2000", "Unsupported Python construct 'variadic parameter'.", _position);
                     return false;
                 }
 
-                ReadToken();
-                seenVariadicList = true;
+                var star = ReadToken();
                 keywordOnly = true;
 
                 if (CurrentToken == Token.Comma || CurrentToken == terminator)
                 {
-                    if (CurrentToken == Token.Comma)
+                    if (!TryRead(Token.Comma, out _) || !IsNameToken(CurrentToken))
                     {
-                        ReadToken();
+                        AddDiagnostic(owner == "lambda" ? "LA1070" : "LA1032", "Named parameters must follow bare '*'.", star);
+                        return false;
                     }
 
                     continue;
@@ -527,7 +517,7 @@ internal sealed partial class Parser
                     seenDefault = true;
                 }
             }
-            else if (seenDefault && kind == FunctionParameterKind.Positional && !seenVariadicList && !seenVariadicDictionary)
+            else if (seenDefault && kind == FunctionParameterKind.Positional)
             {
                 AddDiagnostic("LA2000", "Unsupported Python construct 'non-default parameter after default parameter'.", parameterToken);
                 return false;
@@ -535,25 +525,22 @@ internal sealed partial class Parser
 
             parsed.Add(new FunctionParameterSyntax(IdentifierText(parameterToken), annotation, defaultValue, kind));
 
-            if (CurrentToken == terminator)
-            {
-                terminatorToken = ReadToken();
-                parameters = parsed;
-                return true;
-            }
-
-            if (CurrentToken != Token.Comma)
+            if (CurrentToken != terminator && !TryRead(Token.Comma, out _))
             {
                 AddDiagnostic(owner == "lambda" ? "LA1071" : "LA1033", $"Expected {TokenNamer.TokenName(terminator)} after parameter list.", _position);
                 return false;
             }
 
-            ReadToken();
             if (CurrentToken == terminator)
             {
                 terminatorToken = ReadToken();
                 parameters = parsed;
                 return true;
+            }
+            if (kind == FunctionParameterKind.VariadicDictionary)
+            {
+                AddDiagnostic(owner == "lambda" ? "LA1070" : "LA1032", "Parameters cannot follow a variadic keyword parameter.", _position);
+                return false;
             }
         }
     }

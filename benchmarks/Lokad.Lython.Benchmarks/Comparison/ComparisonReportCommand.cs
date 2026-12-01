@@ -13,10 +13,12 @@ internal static class ComparisonReportCommand
         { Console.Error.WriteLine("Usage: --compare render-report --receipt <receipt.json> --out <report.md>"); return 2; }
         try
         {
-            var input = Path.GetFullPath(arguments[1]); var output = Path.GetFullPath(arguments[3]);
-            if (input == output) throw new ArgumentException("Report output must differ from its receipt.");
-            var receipt = ReadReceipt(input);
-            var report = Render(receipt, ComparisonProtocol.Digest(File.ReadAllBytes(input)));
+            var input = Path.GetFullPath(arguments[1]);
+            var output = Path.GetFullPath(arguments[3]);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.Equals(input, output, comparison)) throw new ArgumentException("Report output must differ from its receipt.");
+            var bytes = ReadBoundedBytes(input);
+            var report = Render(ParseReceipt(ParseJson(bytes)), ComparisonProtocol.Digest(bytes));
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             var temporary = output + "." + Guid.NewGuid().ToString("N") + ".partial";
             try { File.WriteAllText(temporary, report, ComparisonProtocol.Utf8); File.Move(temporary, output, true); }
@@ -26,21 +28,31 @@ internal static class ComparisonReportCommand
         catch (Exception failure) { Console.Error.WriteLine("Report rejected: " + failure.GetType().Name + ": " + failure.Message); return 1; }
     }
 
-    public static JsonElement ReadJson(string path)
+    private static byte[] ReadBoundedBytes(string path)
     {
         using var input = File.OpenRead(path);
-        if (input.Length is <= 0 or > MaximumReceiptBytes) throw new InvalidDataException("Receipt must be within its 512-MiB bound.");
-        using var memory = new MemoryStream(); var buffer = new byte[16 * 1024]; int count;
-        while ((count = input.Read(buffer)) != 0)
-        {
-            if (memory.Length + count > MaximumReceiptBytes) throw new InvalidDataException("Receipt grew beyond its bound.");
-            memory.Write(buffer, 0, count);
-        }
-        using var document = JsonDocument.Parse(ComparisonProtocol.Utf8.GetString(memory.ToArray()), new JsonDocumentOptions { MaxDepth = 64 });
-        ComparisonProtocol.ValidateUniqueProperties(document.RootElement); return document.RootElement.Clone();
+        var length = input.Length;
+        if (length is <= 0 or > MaximumReceiptBytes) throw new InvalidDataException("Receipt must be within its 512-MiB bound.");
+        var bytes = new byte[checked((int)length)];
+        input.ReadExactly(bytes);
+        if (input.ReadByte() != -1) throw new InvalidDataException("Receipt grew during reading.");
+        return bytes;
     }
+
+    private static JsonElement ParseJson(byte[] bytes)
+    {
+        using var document = JsonDocument.Parse(ComparisonProtocol.Utf8.GetString(bytes), new JsonDocumentOptions { MaxDepth = 64 });
+        ComparisonProtocol.ValidateUniqueProperties(document.RootElement);
+        return document.RootElement.Clone();
+    }
+
+    public static JsonElement ReadJson(string path) => ParseJson(ReadBoundedBytes(path));
+
     public static QualificationReceipt ReadReceipt(string path)
-        => ReadJson(path).Deserialize<QualificationReceipt>(ComparisonProtocol.JsonOptions) ?? throw new InvalidDataException("Missing receipt.");
+        => ParseReceipt(ReadJson(path));
+
+    private static QualificationReceipt ParseReceipt(JsonElement json)
+        => json.Deserialize<QualificationReceipt>(ComparisonProtocol.JsonOptions) ?? throw new InvalidDataException("Missing receipt.");
 
     public static string Render(QualificationReceipt receipt, string receiptSha256)
     {

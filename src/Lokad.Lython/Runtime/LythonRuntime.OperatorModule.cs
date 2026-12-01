@@ -213,6 +213,13 @@ internal sealed partial class LythonRuntime
         }
 
         public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => InvokeCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+        public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => InvokeCoreAsync(arguments, span, context, true);
+
+        private async ValueTask<object> InvokeCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
+            ExecutionContext context, bool asynchronous)
         {
             if (arguments.Length != 1 || arguments[0].IsKeyword)
             {
@@ -222,16 +229,12 @@ internal sealed partial class LythonRuntime
             var target = arguments[0].Value;
             if (_paths.Length == 1)
             {
-                return ReadPath(target, _paths[0], span, context);
+                return await ReadPathAsync(target, _paths[0], span, context, asynchronous).ConfigureAwait(false);
             }
 
-            var values = new object[_paths.Length];
-            for (var i = 0; i < _paths.Length; i++)
-            {
-                values[i] = ReadPath(target, _paths[i], span, context);
-            }
-
-            return new PyTuple(values, context.MemoryGovernor, span);
+            return asynchronous
+                ? await CreateTupleAsync(_paths.Length, i => ReadPathAsync(target, _paths[i], span, context, true), context, span).ConfigureAwait(false)
+                : CreateTuple(_paths.Length, i => ReadPathAsync(target, _paths[i], span, context, false).GetAwaiter().GetResult(), context, span);
         }
 
         public PyString RenderPython(PyRenderingContext context)
@@ -243,16 +246,21 @@ internal sealed partial class LythonRuntime
 
         public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
 
-        private static object ReadPath(object target, IReadOnlyList<string> path, LythonSourceSpan span, ExecutionContext context)
+        private static async ValueTask<object> ReadPathAsync(object target, string[] path, LythonSourceSpan span,
+            ExecutionContext context, bool asynchronous)
         {
             var current = target;
             foreach (var part in path)
             {
-                var memberTarget = current;
-                if (!PyMemberAccess.TryResolve(memberTarget, part, context, span, out current))
+                context.CheckExecution(span);
+                var (found, member) = asynchronous
+                    ? await TryResolveRuntimeMemberAsync(current, part, context, span).ConfigureAwait(false)
+                    : PyMemberAccess.TryResolve(current, part, context, span, out var value) ? (true, value) : (false, PyNone.Instance);
+                if (!found)
                 {
-                    throw PyMemberAccess.CreateMissingMemberError(memberTarget, part, span, context);
+                    throw PyMemberAccess.CreateMissingMemberError(current, part, span, context);
                 }
+                current = member;
             }
 
             return current;
@@ -649,22 +657,27 @@ internal sealed partial class LythonRuntime
             throw new LythonRuntimeException("TypeError", "operator.itemgetter(item[, ...]) expects one or more positional arguments.", span);
         }
 
-        var items = new object[arguments.Length];
         for (var i = 0; i < arguments.Length; i++)
         {
+            if ((i & 1023) == 0) context.CheckExecution(span);
             if (arguments[i].IsKeyword)
             {
                 throw new LythonRuntimeException("TypeError", "operator.itemgetter(item[, ...]) expects one or more positional arguments.", span);
             }
-
-            items[i] = RuntimeValue(arguments[i].Value);
         }
 
-        // The items array is retained with aliased values; own the object and backing.
-        var ownedItems = checked(160L + 16L * items.Length);
-        context.MemoryGovernor.Reserve(ownedItems, span);
-        context.MemoryGovernor.Commit(ownedItems);
-        return new PyItemGetter(items);
+        var ownedItems = checked(160L + 16L * arguments.Length);
+        using var storage = context.MemoryGovernor.ReserveTemporary(ownedItems, span);
+        context.CheckExecution(span);
+        var items = new object[arguments.Length];
+        for (var i = 0; i < arguments.Length; i++)
+        {
+            if ((i & 1023) == 0) context.CheckExecution(span);
+            items[i] = RuntimeValue(arguments[i].Value);
+        }
+        var getter = new PyItemGetter(items);
+        storage.Commit(ownedItems);
+        return getter;
     }
 
     private static object CreateAttrGetter(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -674,10 +687,13 @@ internal sealed partial class LythonRuntime
             throw new LythonRuntimeException("TypeError", "operator.attrgetter(attr[, ...]) expects one or more positional string arguments.", span);
         }
 
+        var ownedPaths = checked(160L + 48L * arguments.Length);
+        using var storage = context.MemoryGovernor.ReserveTemporary(ownedPaths, span);
+        context.CheckExecution(span);
         var paths = new string[arguments.Length][];
-        var totalParts = 0;
         for (var i = 0; i < arguments.Length; i++)
         {
+            context.CheckExecution(span);
             var argument = arguments[i];
             if (argument.IsKeyword)
             {
@@ -689,22 +705,45 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", "operator.attrgetter(attr[, ...]) expects string arguments.", span);
             }
 
-            var parts = text.AsString().Split('.');
-            if (parts.Length == 0 || parts.Any(static part => part.Length == 0))
-            {
-                throw new LythonRuntimeException("TypeError", "operator.attrgetter(attr[, ...]) expects non-empty dotted attribute names.", span);
-            }
-
-            paths[i] = parts;
-            totalParts += parts.Length;
+            var partCount = CountAttributePathParts(text, context, span);
+            var pathBytes = checked(48L * partCount + 2L * text.ByteLength);
+            // Decoding and separator staging can overlap the retained path.
+            var scratchBytes = checked(64L + 16L * partCount + 2L * text.ByteLength);
+            storage.Grow(pathBytes + scratchBytes, span);
+            context.CheckExecution(span);
+            paths[i] = text.AsString().Split('.');
+            storage.Shrink(scratchBytes);
+            ownedPaths = checked(ownedPaths + pathBytes);
         }
 
-        // Path strings derive from already-owned argument payloads; own the
-        // object, the outer array and one backing slot per part.
-        var ownedPaths = checked(160L + 48L * paths.Length + 16L * totalParts);
-        context.MemoryGovernor.Reserve(ownedPaths, span);
-        context.MemoryGovernor.Commit(ownedPaths);
-        return new PyAttrGetter(paths);
+        context.CheckExecution(span);
+        var getter = new PyAttrGetter(paths);
+        storage.Commit(ownedPaths);
+        return getter;
+    }
+
+    private static int CountAttributePathParts(PyString path, ExecutionContext context, LythonSourceSpan span)
+    {
+        var bytes = path.Utf8Span;
+        var partCount = 1;
+        var afterSeparator = true;
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            if ((i & 4095) == 0) context.CheckExecution(span);
+            if (bytes[i] == (byte)'.')
+            {
+                if (afterSeparator) break;
+                partCount++;
+                afterSeparator = true;
+            }
+            else
+            {
+                afterSeparator = false;
+            }
+        }
+        if (afterSeparator)
+            throw new LythonRuntimeException("TypeError", "operator.attrgetter(attr[, ...]) expects non-empty dotted attribute names.", span);
+        return partCount;
     }
 
     private static object CreateMethodCaller(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -714,10 +753,11 @@ internal sealed partial class LythonRuntime
             throw new LythonRuntimeException("TypeError", "operator.methodcaller(name, ...) expects the first argument to be a method name string.", span);
         }
 
-        // The name and argument values stay aliased; own the object and the copied argument array.
-        var ownedCall = checked(160L + 16L * (arguments.Length - 1));
-        context.MemoryGovernor.Reserve(ownedCall, span);
-        context.MemoryGovernor.Commit(ownedCall);
-        return new PyMethodCaller(name.AsString(), arguments[1..]);
+        var ownedCall = checked(160L + 32L * (arguments.Length - 1) + 2L * name.ByteLength);
+        using var storage = context.MemoryGovernor.ReserveTemporary(ownedCall, span);
+        context.CheckExecution(span);
+        var caller = new PyMethodCaller(name.AsString(), arguments[1..]);
+        storage.Commit(ownedCall);
+        return caller;
     }
 }

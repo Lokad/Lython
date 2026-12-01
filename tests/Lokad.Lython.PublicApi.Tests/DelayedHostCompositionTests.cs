@@ -501,6 +501,32 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task AttrGetterAwaitsEachDottedAttributeInOrder()
+    {
+        await AssertAsyncMatchesSync("""
+            import operator
+            seen = []
+
+            class Child:
+                @property
+                def value(self):
+                    with open('/r.txt') as stream:
+                        seen.append(stream.readline().strip())
+                    return 'value'
+
+            class Root:
+                @property
+                def child(self):
+                    seen.append('child')
+                    return Child()
+
+            get = operator.attrgetter('child.value', 'child.value')
+            first, second = get(Root())
+            return [first, second, seen]
+            """, new List<object?> { "value", "value", new List<object?> { "child", "3", "child", "3" } });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

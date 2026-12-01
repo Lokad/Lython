@@ -117,52 +117,33 @@ internal sealed partial class Parser
         }
 
         target = UnwrapParentheses(target);
-        return target switch
-        {
-            IdentifierExpressionSyntax or SubscriptExpressionSyntax or SliceExpressionSyntax or MemberExpressionSyntax => new DeleteStatementSyntax(target, Merge(delToken, target.Span)),
-            TupleLiteralExpressionSyntax tuple when IsSupportedDeleteDisplay(tuple.Items) => new DeleteStatementSyntax(target, Merge(delToken, target.Span)),
-            ListLiteralExpressionSyntax list when IsSupportedDeleteDisplay(list.Items) => new DeleteStatementSyntax(target, Merge(delToken, target.Span)),
-            _ => AddUnsupportedDeleteTarget(target, "delete target")
-        };
+        if (IsSupportedDeleteTarget(target))
+            return new DeleteStatementSyntax(target, Merge(delToken, target.Span));
+
+        AddDiagnostic("LA2000", "Unsupported Python construct 'delete target'.", target.Span);
+        return null;
     }
 
-    // Only displays of direct single targets are supported like CPython; anything
-    // else (starred or non-target shapes) keeps the existing diagnostic. Empty displays delete nothing like CPython.
-    private static bool IsSupportedDeleteDisplay(IReadOnlyList<CollectionDisplayItemSyntax> items)
-    {
-        foreach (var item in items)
-        {
-            if (!IsSupportedDeleteItem(item))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    // Parentheses never change the target like CPython; nested displays delete
-    // every leaf like the flat form.
-    private static bool IsSupportedDeleteItem(CollectionDisplayItemSyntax item)
-    {
-        if (item.IsUnpacking)
-        {
-            return false;
-        }
-
-        return UnwrapParentheses(item.Expression) switch
+    private static bool IsSupportedDeleteTarget(ExpressionSyntax target)
+        => target switch
         {
             IdentifierExpressionSyntax or SubscriptExpressionSyntax or SliceExpressionSyntax or MemberExpressionSyntax => true,
             TupleLiteralExpressionSyntax tuple => IsSupportedDeleteDisplay(tuple.Items),
             ListLiteralExpressionSyntax list => IsSupportedDeleteDisplay(list.Items),
             _ => false,
         };
-    }
 
-    private StatementSyntax? AddUnsupportedDeleteTarget(ExpressionSyntax target, string construct)
+    private static bool IsSupportedDeleteDisplay(IReadOnlyList<CollectionDisplayItemSyntax> items)
     {
-        AddDiagnostic("LA2000", $"Unsupported Python construct '{construct}'.", target.Span);
-        return null;
+        foreach (var item in items)
+        {
+            if (item.IsUnpacking || !IsSupportedDeleteTarget(UnwrapParentheses(item.Expression)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private StatementSyntax? ParseTryStatement()

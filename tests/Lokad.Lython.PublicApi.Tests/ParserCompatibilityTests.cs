@@ -4,6 +4,37 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class ParserCompatibilityTests
 {
+    [Theory]
+    [InlineData("def f(*, **options): pass", "Named parameters must follow bare '*'.")]
+    [InlineData("f = lambda *, **options: 0", "Named parameters must follow bare '*'.")]
+    [InlineData("def f(**options, extra): pass", "Parameters cannot follow a variadic keyword parameter.")]
+    [InlineData("f = lambda **options, extra: 0", "Parameters cannot follow a variadic keyword parameter.")]
+    public void VariadicParametersRejectInvalidOrder(string source, string message)
+    {
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Message == message);
+    }
+
+    [Fact]
+    public async Task VariadicParametersAcceptFinalKeywordCapture()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            def bind(*, required, **rest,):
+                return required, rest["other"]
+
+            compute = lambda *values, **extras: values[0] + extras["offset"]
+            print(bind(required=2, other=3), compute(4, offset=5))
+            """);
+        Assert.True(compiled.IsValid);
+        using var sync = compiled.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("(2, 3) 9\n", sync.StandardOutput);
+        using var asyncResult = await compiled.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+    }
+
     [Fact]
     public async Task AdjacentFormattedStrings_Concatenate()
     {

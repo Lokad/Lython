@@ -439,6 +439,32 @@ public sealed class ComparisonSamplingTests
         Assert.DoesNotContain("overall speedup: 2", report);
     }
 
+    [Fact]
+    public void ReportIdentifiesTheParsedReceiptAndPreservesIt()
+    {
+        var directory = Directory.CreateTempSubdirectory("lython-report-").FullName;
+        var receipt = Path.Combine(directory, "receipt.json");
+        var report = Path.Combine(directory, "report.md");
+        var alias = Path.Combine(directory, ".", OperatingSystem.IsWindows() ? "RECEIPT.JSON" : "receipt.json");
+        var bytes = "{\r\n  \"reason\": \"interrupted: é\"\r\n}\r\n"u8.ToArray();
+        try
+        {
+            File.WriteAllBytes(receipt, bytes);
+            Assert.Equal(0, ComparisonReportCommand.Run(["--receipt", receipt, "--out", report]));
+            var content = File.ReadAllText(report, ComparisonProtocol.Utf8);
+            Assert.Contains("interrupted: é", content);
+            Assert.Contains($"Receipt SHA-256: `{ComparisonProtocol.Digest(bytes)}`", content);
+            Assert.Equal(1, ComparisonReportCommand.Run(["--receipt", receipt, "--out", alias]));
+            Assert.Equal(bytes, File.ReadAllBytes(receipt));
+        }
+        finally
+        {
+            File.Delete(report);
+            File.Delete(receipt);
+            Directory.Delete(directory);
+        }
+    }
+
     [Theory]
     [InlineData("parent-clock")]
     [InlineData("once-request")]

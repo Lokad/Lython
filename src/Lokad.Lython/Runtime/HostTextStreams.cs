@@ -23,24 +23,23 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
         _state.CheckExecution(span);
         if (_pendingOffset >= _pendingLine.ByteLength)
         {
-            var bytes = asynchronous
-                ? await HostOperation.AwaitAsync(() => _input.ReadLineUtf8Async(_state.CancellationToken), "stdin.readline", span, _state.MemoryGovernor).ConfigureAwait(false)
-                : HostOperation.Await(_input, () => _input.ReadLineUtf8Async(_state.CancellationToken), "stdin.readline", span, _state.MemoryGovernor);
-            if (bytes is null || bytes.Value.IsEmpty) return -1;
-            _pendingLine = LythonRuntime.DecodeUtf8Text(bytes.Value, _state.MemoryGovernor, span, _state);
-            _pendingOffset = 0;
+            var line = await ReadHostLineAsync(span, asynchronous).ConfigureAwait(false);
+            if (line is null || line.ByteLength == 0) return -1;
+            _pendingLine = line;
         }
         Rune.DecodeFromUtf8(_pendingLine.Utf8Span[_pendingOffset..], out var rune, out var consumed);
         _pendingOffset += consumed;
+        if (_pendingOffset == _pendingLine.ByteLength)
+            _state.MemoryGovernor.RefundUnpublishedValue(DetachPendingLine());
         return rune.Value;
     }
 
-    private bool TakePendingLine(out PyString line)
+    private PyString DetachPendingLine()
     {
-        line = _pendingLine.SliceByByteRange(_pendingOffset, _pendingLine.ByteLength);
+        var line = _pendingLine;
         _pendingLine = PyString.Empty;
         _pendingOffset = 0;
-        return !line.Utf8Span.IsEmpty;
+        return line;
     }
 
     private PyString PrependPending(PyString tail, LythonSourceSpan? span)
@@ -52,10 +51,14 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
             builder.Append(_pendingLine.Utf8Span[_pendingOffset..]);
             builder.Append(tail);
             var result = builder.ToPyStringAndRelease();
-            _pendingLine = PyString.Empty; _pendingOffset = 0;
+            _state.MemoryGovernor.RefundUnpublishedValue(DetachPendingLine());
             return result;
         }
-        finally { builder.Release(); }
+        finally
+        {
+            try { builder.Release(); }
+            finally { _state.MemoryGovernor.RefundUnpublishedValue(tail); }
+        }
     }
 
     public HostTextInputHandle(ILythonTextInput? input, ExecutionState state)
@@ -90,7 +93,19 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
 
     internal async ValueTask<PyString?> ReadLineAsync(LythonSourceSpan? span, bool asynchronous)
     {
-        if (TakePendingLine(out var pending)) return pending;
+        if (_pendingOffset < _pendingLine.ByteLength)
+        {
+            var pending = _pendingLine.SliceByByteRange(_pendingOffset, _pendingLine.ByteLength, span: span);
+            var original = DetachPendingLine();
+            // A borrowed suffix transfers backing ownership before the old shell is refunded.
+            if (!ReferenceEquals(pending, original)) _state.MemoryGovernor.RefundUnpublishedValue(original);
+            return pending;
+        }
+        return await ReadHostLineAsync(span, asynchronous).ConfigureAwait(false);
+    }
+
+    private async ValueTask<PyString?> ReadHostLineAsync(LythonSourceSpan? span, bool asynchronous)
+    {
         if (_input is null)
         {
             throw RuntimeErrors.Capability("standard input is not available.", span);

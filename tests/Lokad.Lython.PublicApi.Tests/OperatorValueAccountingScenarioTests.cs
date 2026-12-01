@@ -4,9 +4,8 @@ using Lokad.Lython.Tests.Harness;
 namespace Lokad.Lython.PublicApi.Tests;
 
 /// <summary>
-/// MG11: operator factory products own their object and backing storage while
-/// argument values stay aliased; dotted path parts derive from already-owned
-/// argument payloads.
+/// Operator factory products own copied backing and decoded names while
+/// argument values stay aliased.
 /// </summary>
 public sealed class OperatorValueAccountingScenarioTests
 {
@@ -60,6 +59,33 @@ public sealed class OperatorValueAccountingScenarioTests
         var asyncResult = await script.RunAsync(new MockLythonHost(), options);
         Assert.False(asyncResult.Success);
         Assert.Equal("MemoryError", asyncResult.Failure?.ExceptionType);
+    }
+
+    [Theory]
+    [InlineData("attrgetter")]
+    [InlineData("methodcaller")]
+    public async Task DecodedOperatorNamesRequireExecutionAdmission(string factory)
+    {
+        var name = new string('a', 32 * 1024);
+        using var script = new LythonEngine().Compile(
+            $"import operator\nreturn callable(operator.{factory}('{name}'))");
+        Assert.True(script.IsValid);
+        using var control = script.Run(new MockLythonHost());
+        Assert.True(control.Success, control.Failure?.Message);
+        Assert.Equal(true, control.ReturnValue);
+
+        var budget = new LythonMemoryBudget(64 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        foreach (var asynchronous in new[] { false, true })
+        {
+            using (var result = asynchronous ? await script.RunAsync(new MockLythonHost(), options)
+                : script.Run(new MockLythonHost(), options))
+            {
+                Assert.False(result.Success);
+                Assert.Equal(LythonFailureReason.SharedMemoryAllowance, result.FailureAttribution?.Reason);
+            }
+            Assert.Equal(0, budget.ReservedBytes);
+        }
     }
 
     [Fact]
