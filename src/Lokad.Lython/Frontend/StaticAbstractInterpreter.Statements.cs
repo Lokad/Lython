@@ -35,27 +35,27 @@ internal static partial class StaticAbstractInterpreter
 
             case SubscriptAssignmentStatementSyntax subscript:
             {
+                AnalyzeExpression(subscript.Expression, diagnostics, bindings);
                 AnalyzeExpression(subscript.Target, diagnostics, bindings);
                 AnalyzeExpression(subscript.Index, diagnostics, bindings);
-                AnalyzeExpression(subscript.Expression, diagnostics, bindings);
                 return;
             }
 
             case SliceAssignmentStatementSyntax slice:
             {
+                AnalyzeExpression(slice.Expression, diagnostics, bindings);
                 AnalyzeExpression(slice.Target, diagnostics, bindings);
                 AnalyzeExpressionIfPresent(slice.Start, diagnostics, bindings);
                 AnalyzeExpressionIfPresent(slice.End, diagnostics, bindings);
                 AnalyzeExpressionIfPresent(slice.Step, diagnostics, bindings);
-                AnalyzeExpression(slice.Expression, diagnostics, bindings);
                 StaticStructuralDiagnostics.AnalyzeSliceAssignment(slice, diagnostics, bindings);
                 return;
             }
 
             case MemberAssignmentStatementSyntax member:
             {
-                AnalyzeExpression(member.Target, diagnostics, bindings);
                 AnalyzeExpression(member.Expression, diagnostics, bindings);
+                AnalyzeExpression(member.Target, diagnostics, bindings);
                 return;
             }
 

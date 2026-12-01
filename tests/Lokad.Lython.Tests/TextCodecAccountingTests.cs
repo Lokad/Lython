@@ -100,6 +100,36 @@ public sealed class TextCodecAccountingTests
     }
 
     [Fact]
+    public void CodecMessageAdmissionCancellationReleasesUtf8Scratch()
+    {
+        const string message = "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte";
+        var messageStorage = 32L + 2L * message.Length;
+        var budget = new LythonMemoryBudget();
+        using var cancellation = new CancellationTokenSource();
+        using (var owner = budget.CreateScope())
+        {
+            var hook = new AdmissionHookMemoryBudget(owner);
+            var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
+                new() { MemoryBudget = hook, CancellationToken = cancellation.Token });
+            var admitted = 0L;
+            hook.AfterGrowth = bytes =>
+            {
+                if (bytes != messageStorage) return;
+                admitted = budget.ReservedBytes;
+                cancellation.Cancel();
+            };
+
+            var error = Assert.Throws<LythonRuntimeException>(() => LythonRuntime.DecodeUtf8Text(
+                new byte[] { 0xff }, context.MemoryGovernor, null, context.State));
+
+            Assert.Equal(LythonFailureReason.Cancelled, error.Attribution?.Reason);
+            Assert.True(admitted - budget.ReservedBytes >= messageStorage + message.Length);
+            Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Fact]
     public void BackslashDecodePeakStaysBounded()
     {
         var governor = new MemoryGovernor(new LythonMemoryBudget(65536));

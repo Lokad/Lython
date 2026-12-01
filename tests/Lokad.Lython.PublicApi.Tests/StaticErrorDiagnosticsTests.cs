@@ -2434,6 +2434,54 @@ exercise()
     }
 
     [Fact]
+    public async Task AssignmentTypeChecksSeeTheRightHandSideEffectsBeforeStoreTargets()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+class Box:
+    pass
+
+def exercise():
+    text = 1
+    items = [None]
+    items[text.find('a')] = (text := 'abc')
+    print(items)
+    text = 1
+    items[text.find('a'):] = (text := 'abc')
+    print(items)
+    text = 1
+    boxes = [Box()]
+    boxes[text.find('a')].value = (text := 'abc')
+    print(boxes[0].value)
+
+exercise()
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("['abc']\n['a', 'b', 'c']\nabc\n", result.StandardOutput);
+        }
+    }
+
+    [Theory]
+    [InlineData("items[(text := 'abc').find('a')] = text.find('a')")]
+    [InlineData("items[text.find('a')] += (text := 'abc')")]
+    public void AssignmentTypeChecksRetainErrorsBeforeTheTypeChanges(string statement)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            $"def f():\n    text = 1\n    items = [0]\n    {statement}\n");
+
+        Assert.False(compiled.IsValid);
+        var diagnostic = Assert.Single(compiled.Diagnostics);
+        Assert.Equal("LA3113", diagnostic.Code);
+        Assert.Contains("int has no member 'find'", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PatternAndExceptionBindings_AreFunctionLocalsBeforeTheirStatementsRun()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

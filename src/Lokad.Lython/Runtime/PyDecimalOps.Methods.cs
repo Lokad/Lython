@@ -55,8 +55,7 @@ internal static partial class PyDecimalOps
             throw new LythonRuntimeException("TypeError", negate ? "Decimal.copy_negate() expects no arguments." : "Decimal.copy_abs() expects no arguments.", span);
         }
 
-        var magnitude = decimal.Abs(value.Value);
-        return new PyDecimal(negate ? decimal.Negate(magnitude) : magnitude, value.Exponent);
+        return new PyDecimal(negate ? decimal.Negate(value.Value) : decimal.Abs(value.Value), value.Exponent);
     }
 
     internal static PyDecimalContext? ExpectContextOrNone(object value, LythonSourceSpan span)
@@ -83,11 +82,8 @@ internal static partial class PyDecimalOps
         if (value.Value == 0m)
         {
             // Zero needs no scaling powers, so any exponent is representable.
-            var zeroDigits = new PyTuple(new object[] { BigInteger.Zero });
-            if (governor is not null)
-            {
-                zeroDigits = new PyTuple(new object[] { BigInteger.Zero }, governor, span);
-            }
+            ReadOnlySpan<object> zero = [BigInteger.Zero];
+            var zeroDigits = governor is null ? new PyTuple(zero) : new PyTuple(zero, governor, span);
 
             return new PyDecimalTuple(IsSigned(value.Value) ? 1 : 0, zeroDigits, new BigInteger(value.Exponent));
         }

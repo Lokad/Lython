@@ -1,5 +1,10 @@
 [
   {
+    "name": "tuple-sign-copy-keeps-quantum-and-fresh-digits",
+    "source": "from decimal import Decimal, getcontext\ngetcontext().prec=1\nfor text in ('-7.50','7.50','-0.00','0.00'):\n negated=Decimal(text).copy_negate()\n first, second=negated.as_tuple(), negated.as_tuple()\n print(negated,first,first.digits is second.digits)",
+    "output": "7.50 DecimalTuple(sign=0, digits=(7, 5, 0), exponent=-2) False\n-7.50 DecimalTuple(sign=1, digits=(7, 5, 0), exponent=-2) False\n0.00 DecimalTuple(sign=0, digits=(0,), exponent=-2) False\n-0.00 DecimalTuple(sign=1, digits=(0,), exponent=-2) False\n"
+  },
+  {
     "name": "tuple-equality-keys",
     "source": "from decimal import Decimal\nt=Decimal('12.3').as_tuple();plain=(0,(1,2,3),-1)\nprint(t==plain,plain==t,hash(t)==hash(plain),len({t,plain}),len({plain,t}))\nprint({t:'ok'}[plain],{plain:'ok'}[t],hash((t,))==hash((plain,)))",
     "output": "True True True 1 1\nok ok True\n"

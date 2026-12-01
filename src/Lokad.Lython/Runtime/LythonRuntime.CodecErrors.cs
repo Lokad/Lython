@@ -24,14 +24,17 @@ internal sealed partial class LythonRuntime
         var name = PyString.FromString(encoding, governor, span);
         var explanation = PyString.FromString(reason, governor, span);
         var args = new PyTuple([name, data, new BigInteger(start), new BigInteger(end), explanation], governor, span);
-        var rendered = FormatCodecError(type, name, data, start, end, explanation, governor, span, guards);
-        // Both the native exception and guest value borrow this one message.
-        var messageBytes = checked(32L + 2L * rendered.ByteLength);
-        governor.Reserve(messageBytes, span);
         string message;
-        try { message = rendered.AsString(); }
-        catch { governor.ReleaseReserved(messageBytes); throw; }
-        governor.Commit(messageBytes);
+        using (var rendered = new GovernedByteBuilder(governor, span))
+        {
+            AppendCodecError(rendered, type, name, data, start, end, explanation, span, guards);
+            // Both the native exception and guest value borrow this one message.
+            var messageBytes = checked(32L + 2L * rendered.Length);
+            using var storage = governor.ReserveTemporary(messageBytes, span);
+            guards?.CheckExecution(span);
+            message = Encoding.UTF8.GetString(rendered.WrittenSpan);
+            storage.Commit(messageBytes);
+        }
         var identity = PythonExceptionIdentity.FromRuntimeTypeName(type);
         var payload = new PyDict(governor, span);
         string[] fields = ["encoding", "object", "start", "end", "reason"];
@@ -63,41 +66,37 @@ internal sealed partial class LythonRuntime
         if (exception.TypeName == "UnicodeDecodeError" ? data is not PyBytes : data is not PyString)
             throw RuntimeErrors.Type(exception.TypeName == "UnicodeDecodeError"
                 ? "object attribute must be bytes" : "object attribute must be unicode", null);
-        return FormatCodecError(exception.TypeName, encoding, data, (long)start, (long)end, reason,
-            context.Context.MemoryGovernor, null, context.Context.State);
+        using var rendered = new GovernedByteBuilder(context.Context.MemoryGovernor, null);
+        AppendCodecError(rendered, exception.TypeName, encoding, data, (long)start, (long)end, reason,
+            null, context.Context.State);
+        return rendered.ToPyStringAndRelease();
     }
 
-    private static PyString FormatCodecError(string type, PyString encoding, object data, long start, long end,
-        PyString reason, MemoryGovernor governor, LythonSourceSpan? span, ExecutionState? guards)
+    private static void AppendCodecError(GovernedByteBuilder builder, string type, PyString encoding, object data,
+        long start, long end, PyString reason, LythonSourceSpan? span, ExecutionState? guards)
     {
-        var builder = new GovernedByteBuilder(governor, span);
-        try
+        builder.Append((byte)'\''); builder.Append(encoding);
+        builder.AppendAscii(type == "UnicodeDecodeError" ? "' codec can't decode " : "' codec can't encode ");
+        if (start < long.MaxValue && end == start + 1 && start >= 0 && data is PyBytes bytes && start < bytes.Length)
         {
-            builder.Append((byte)'\''); builder.Append(encoding);
-            builder.AppendAscii(type == "UnicodeDecodeError" ? "' codec can't decode " : "' codec can't encode ");
-            if (start < long.MaxValue && end == start + 1 && start >= 0 && data is PyBytes bytes && start < bytes.Length)
-            {
-                builder.AppendAscii("byte 0x" + bytes.Bytes[(int)start].ToString("x2") + " in position ");
-                builder.AppendAscii(start.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            else if (start < int.MaxValue && end == start + 1 && start >= 0 && data is PyString text && TryRune(text, (int)start, guards, span, out var rune))
-            {
-                var escaped = rune.Value <= 255 ? "\\x" + rune.Value.ToString("x2")
-                    : rune.Value <= 65535 ? "\\u" + rune.Value.ToString("x4") : "\\U" + rune.Value.ToString("x8");
-                builder.AppendAscii("character '" + escaped + "' in position ");
-                builder.AppendAscii(start.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                builder.AppendAscii(type == "UnicodeDecodeError" ? "bytes in position " : "characters in position ");
-                builder.AppendAscii(start.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                builder.Append((byte)'-');
-                builder.AppendAscii((new BigInteger(end) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            builder.AppendAscii(": "); builder.Append(reason);
-            return builder.ToPyStringAndRelease();
+            builder.AppendAscii("byte 0x" + bytes.Bytes[(int)start].ToString("x2") + " in position ");
+            builder.AppendAscii(start.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
-        finally { builder.Release(); }
+        else if (start < int.MaxValue && end == start + 1 && start >= 0 && data is PyString text && TryRune(text, (int)start, guards, span, out var rune))
+        {
+            var escaped = rune.Value <= 255 ? "\\x" + rune.Value.ToString("x2")
+                : rune.Value <= 65535 ? "\\u" + rune.Value.ToString("x4") : "\\U" + rune.Value.ToString("x8");
+            builder.AppendAscii("character '" + escaped + "' in position ");
+            builder.AppendAscii(start.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            builder.AppendAscii(type == "UnicodeDecodeError" ? "bytes in position " : "characters in position ");
+            builder.AppendAscii(start.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            builder.Append((byte)'-');
+            builder.AppendAscii((new BigInteger(end) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        builder.AppendAscii(": "); builder.Append(reason);
     }
 
     private static bool TryRune(PyString text, int index, ExecutionState? guards, LythonSourceSpan? span, out Rune rune)

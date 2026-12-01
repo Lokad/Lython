@@ -1519,7 +1519,7 @@ x.as_tuple()
             "TypeError",
             "Decimal method context argument expects a Context or None.",
             "2",
-            "-2",
+            "2",
         };
         var sync = script.Run(new MockLythonHost());
         Assert.True(sync.Success, sync.Failure?.Message);
