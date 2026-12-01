@@ -96,6 +96,7 @@ internal static partial class StaticStructuralDiagnostics
     private static bool IsKnownOperatorOperand(AbstractValue value)
         => value.Kind is not AbstractValueKind.Unknown and
             not AbstractValueKind.Never and
+            not AbstractValueKind.MaybeNone and
             not AbstractValueKind.UserClass and
             not AbstractValueKind.UserInstance;
 
