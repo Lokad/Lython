@@ -159,7 +159,7 @@ public sealed class SetMutationDuringIterationTests
 
         // Same fail-loud policy as the other differential pins: a missing
         // interpreter fails instead of skipping silently.
-        var (python, version) = ResolveCpython();
+        var (python, version) = SubprocessProbeRunner.ResolveCpython();
 
         var driverPath = Path.Combine(Path.GetTempPath(), "lython-set-" + Guid.NewGuid().ToString("N") + ".py");
         await File.WriteAllTextAsync(driverPath, driver);
@@ -184,32 +184,6 @@ public sealed class SetMutationDuringIterationTests
         {
             File.Delete(driverPath);
         }
-    }
-
-    private static (string Python, string Version) ResolveCpython()
-    {
-        var configured = Environment.GetEnvironmentVariable("LYTHON_DIFFTEST_PYTHON");
-        var candidates = configured is null
-            ? new[] { "python", "python3" }
-            : new[] { configured };
-        foreach (var candidate in candidates)
-        {
-            try
-            {
-                var run = SubprocessProbeRunner.Run(candidate, ["--version"], timeout: TimeSpan.FromSeconds(15));
-                if (run.ExitCode == 0)
-                {
-                    return (candidate, (run.StandardOutput + run.StandardError).Trim());
-                }
-            }
-            catch (Exception)
-            {
-            }
-        }
-
-        throw new InvalidOperationException(
-            "No CPython interpreter found (tried: " + string.Join(", ", candidates) +
-            "). Set LYTHON_DIFFTEST_PYTHON to a Python executable to run this differential test.");
     }
 }
 

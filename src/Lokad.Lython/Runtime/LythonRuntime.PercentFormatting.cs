@@ -173,12 +173,14 @@ internal sealed partial class LythonRuntime
                 _ => PyString.Empty
             };
 
-            if (specifier.Precision is { } precision && rendered.Length > precision)
+            var length = rendered.Length;
+            if (specifier.Precision is { } precision && length > precision)
             {
                 rendered = rendered.Slice(new PyIndexing.SliceBounds(0, precision, 1));
+                length = precision;
             }
 
-            AppendPadded(rendered, specifier.Width, specifier.LeftAdjust);
+            AppendPadded(rendered.Utf8Span, length, specifier.Width, specifier.LeftAdjust);
         }
 
         private void AppendInteger(object value, PercentSpecifier specifier)
@@ -204,12 +206,11 @@ internal sealed partial class LythonRuntime
             var digits = PercentFloatingFormatter.Format(magnitude, specifier);
 
             var sign = NumericSign(negative, specifier);
-            AppendNumeric(sign + digits, sign.Length, specifier);
+            AppendNumeric(sign, digits, specifier);
         }
 
         private void AppendCharacter(object value, PercentSpecifier specifier)
         {
-            PyString character;
             if (PyStringOps.TryAsString(value, out var text))
             {
                 if (text.Length != 1)
@@ -217,23 +218,17 @@ internal sealed partial class LythonRuntime
                     throw PercentTypeError("%c requires int or char");
                 }
 
-                character = text;
-            }
-            else
-            {
-                var integer = CoerceInteger(value, 'c');
-                if (integer < 0 || integer > 0x10ffff || integer >= 0xd800 && integer <= 0xdfff)
-                {
-                    throw new LythonRuntimeException("OverflowError", "%c arg not in range(0x110000)", _span);
-                }
-
-                character = PyString.FromString(
-                    new Rune((int)integer).ToString(),
-                    _context.MemoryGovernor,
-                    _span);
+                AppendPadded(text.Utf8Span, 1, specifier.Width, specifier.LeftAdjust);
+                return;
             }
 
-            AppendPadded(character, specifier.Width, specifier.LeftAdjust);
+            var integer = CoerceInteger(value, 'c');
+            if (integer < 0 || integer > 0x10ffff || integer >= 0xd800 && integer <= 0xdfff)
+                throw new LythonRuntimeException("OverflowError", "%c arg not in range(0x110000)", _span);
+
+            Span<byte> utf8 = stackalloc byte[4];
+            var bytes = new Rune((int)integer).EncodeToUtf8(utf8);
+            AppendPadded(utf8[..bytes], 1, specifier.Width, specifier.LeftAdjust);
         }
 
         private BigInteger CoerceInteger(object value, char conversion)
@@ -328,9 +323,9 @@ internal sealed partial class LythonRuntime
             }
         }
 
-        private void AppendPadded(PyString value, int? width, bool leftAdjust)
+        private void AppendPadded(ReadOnlySpan<byte> value, int length, int? width, bool leftAdjust)
         {
-            var padding = Math.Max(0, (width ?? 0) - value.Length);
+            var padding = Math.Max(0, (width ?? 0) - length);
             if (!leftAdjust)
             {
                 _builder.AppendRepeated((byte)' ', padding);
@@ -343,26 +338,17 @@ internal sealed partial class LythonRuntime
             }
         }
 
-        private void AppendNumeric(string value, int prefixLength, PercentSpecifier specifier)
+        private void AppendNumeric(string sign, string digits, PercentSpecifier specifier)
         {
-            var padding = Math.Max(0, (specifier.Width ?? 0) - value.Length);
-            if (specifier.LeftAdjust)
-            {
-                _builder.AppendAscii(value);
-                _builder.AppendRepeated((byte)' ', padding);
-                return;
-            }
-
-            if (specifier.ZeroPad)
-            {
-                _builder.AppendAscii(value[..prefixLength]);
-                _builder.AppendRepeated((byte)'0', padding);
-                _builder.AppendAscii(value[prefixLength..]);
-                return;
-            }
-
-            _builder.AppendRepeated((byte)' ', padding);
-            _builder.AppendAscii(value);
+            var length = checked(sign.Length + digits.Length);
+            var width = Math.Max(specifier.Width ?? 0, length);
+            var padding = width - length;
+            _ = _builder.GetWriteWindow(width, _context.State.CancellationToken);
+            if (!specifier.LeftAdjust && !specifier.ZeroPad) _builder.AppendRepeated((byte)' ', padding);
+            _builder.AppendAscii(sign);
+            if (!specifier.LeftAdjust && specifier.ZeroPad) _builder.AppendRepeated((byte)'0', padding);
+            _builder.AppendAscii(digits);
+            if (specifier.LeftAdjust) _builder.AppendRepeated((byte)' ', padding);
         }
 
         private void EnsureAllArgumentsConsumed()

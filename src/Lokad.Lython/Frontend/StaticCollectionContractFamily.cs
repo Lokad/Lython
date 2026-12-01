@@ -121,16 +121,13 @@ internal static class StaticCollectionContractFamily
 
     private static void AnalyzeDictCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (arguments.PositionalCount + arguments.Keywords.Count != 1)
+        if (arguments.PositionalCount != 1)
         {
             return;
         }
 
-        if (!TryGetArgument(arguments, 0, "iterable", bindings, out var iterableExpression, out var iterable))
-        {
-            return;
-        }
-
+        var iterableExpression = arguments.GetPositional(0);
+        var iterable = arguments.ResolvePositionalValue(0, bindings, iterableExpression);
         if (StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(iterable))
         {
             AddDiagnostic(diagnostics, "LA3031", "Object is not iterable.", iterableExpression.Span);

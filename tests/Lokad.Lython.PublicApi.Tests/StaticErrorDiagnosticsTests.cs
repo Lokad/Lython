@@ -183,6 +183,36 @@ sorted(1)
     }
 
     [Fact]
+    public async Task DictConstructorChecksOnlyThePositionalSource()
+    {
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var valid = engine.Compile(
+            """
+            print(dict(iterable=42))
+            print(dict(**{"iterable": [("a",)]}))
+            print(dict([("a", 1)], iterable=2))
+            """);
+        Assert.True(valid.IsValid);
+
+        var host = new MockLythonHost();
+        var sync = valid.Run(host);
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("{'iterable': 42}\n{'iterable': [('a',)]}\n{'a': 1, 'iterable': 2}\n", sync.StandardOutput);
+
+        var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        var invalidSource = engine.Compile("dict(42, iterable=1)");
+        Assert.False(invalidSource.IsValid);
+        Assert.Contains(invalidSource.Diagnostics, d => d.Code == "LA3031");
+
+        var invalidPairs = engine.Compile("""dict([("a",)], iterable=1)""");
+        Assert.False(invalidPairs.IsValid);
+        Assert.Contains(invalidPairs.Diagnostics, d => d.Code == "LA3033");
+    }
+
+    [Fact]
     public void CatchableLiteralMisuse_DoesNotBecomeACompileError()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

@@ -4,6 +4,9 @@
 
 Use the SDK pinned by `global.json`. Both suites target `net11.0` and `net10.0`.
 Use .NET 11 for ordinary development and .NET 10 at delivery checkpoints.
+The public suite's live differential tests use CPython 3.13 in CI. Install it
+locally as `python` or `python3`, or set `LYTHON_DIFFTEST_PYTHON` to its executable
+path.
 
 ```powershell
 dotnet test tests/Lokad.Lython.PublicApi.Tests -c Release -f net11.0 --filter 'Category!=Stress&FullyQualifiedName~GovernedMemoryContractTests'

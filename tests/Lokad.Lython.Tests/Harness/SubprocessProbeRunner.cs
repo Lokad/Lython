@@ -31,6 +31,29 @@ internal static class SubprocessProbeRunner
 
     public sealed record RunResult(int ExitCode, string StandardOutput, string StandardError);
 
+    public static (string Python, string Version) ResolveCpython()
+    {
+        var configured = Environment.GetEnvironmentVariable("LYTHON_DIFFTEST_PYTHON");
+        string[] candidates = configured is null ? ["python", "python3"] : [configured];
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                var run = Run(candidate, ["--version"], timeout: TimeSpan.FromSeconds(15));
+                if (run.ExitCode == 0)
+                    return (candidate, (run.StandardOutput + run.StandardError).Trim());
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or TimeoutException)
+            {
+                // Try the next candidate.
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"A CPython executable is required (tried '{string.Join("', '", candidates)}'). " +
+            "Set LYTHON_DIFFTEST_PYTHON to its path.");
+    }
+
     public static RunResult Run(
         string executable,
         IEnumerable<string> arguments,

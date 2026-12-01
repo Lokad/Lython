@@ -65,7 +65,7 @@ public sealed class ChunkedReadDifferentialTests
         // The repo compares against CPython as a matter of course (see the
         // probe tool); a differential pin without it would prove nothing, so
         // a missing interpreter fails loudly instead of skipping silently.
-        var (python, version) = ResolveCpython();
+        var (python, version) = SubprocessProbeRunner.ResolveCpython();
 
         var driverPath = Path.Combine(Path.GetTempPath(), "lython-fuzz-" + Guid.NewGuid().ToString("N") + ".py");
         await File.WriteAllTextAsync(driverPath, Driver);
@@ -127,7 +127,7 @@ public sealed class ChunkedReadDifferentialTests
             await File.WriteAllTextAsync(driverPath, Driver);
             await File.WriteAllTextAsync(Path.Combine(directory, "base64.py"), "raise RuntimeError('ambient module imported')");
             await File.WriteAllBytesAsync(blobPath, Encoding.UTF8.GetBytes("hello\n"));
-            var (python, version) = ResolveCpython();
+            var (python, version) = SubprocessProbeRunner.ResolveCpython();
             Assert.All(RunCpython(python, version, driverPath, blobPath), row => Assert.Equal("hello\n", row));
         }
         finally
@@ -164,36 +164,6 @@ public sealed class ChunkedReadDifferentialTests
 
         Assert.Equal(60, decoded.Count);
         return decoded;
-    }
-
-    // Reports the actual executable and version: differential failures name
-    // the interpreter they ran against instead of a bare candidate string.
-    private static (string Python, string Version) ResolveCpython()
-    {
-        var configured = Environment.GetEnvironmentVariable("LYTHON_DIFFTEST_PYTHON");
-        var candidates = configured is null
-            ? new[] { "python", "python3" }
-            : new[] { configured };
-        foreach (var candidate in candidates)
-        {
-            try
-            {
-                var run = SubprocessProbeRunner.Run(candidate, ["--version"], timeout: TimeSpan.FromSeconds(15));
-                if (run.ExitCode == 0)
-                {
-                    return (candidate, (run.StandardOutput + run.StandardError).Trim());
-                }
-            }
-            catch (Exception)
-            {
-                // Try the next candidate.
-            }
-        }
-
-        throw new InvalidOperationException(
-            "The chunked-read differential pin requires a CPython executable (tried '" +
-            string.Join("', '", candidates) +
-            "'); set LYTHON_DIFFTEST_PYTHON to its path.");
     }
 
     private static byte[] BuildBlob(bool withBom, int seed)

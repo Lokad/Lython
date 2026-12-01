@@ -97,7 +97,7 @@ public sealed class SubprocessRunnerTests
         // first and stdin delivered asynchronously, both sides progress and
         // the run completes with the echoed input length. Issuing the
         // synchronous write first wedged both pipes forever instead.
-        var python = ResolvePython();
+        var python = SubprocessProbeRunner.ResolveCpython().Python;
         var input = new string('i', 200000);
         var run = SubprocessProbeRunner.Run(
             python,
@@ -114,34 +114,12 @@ public sealed class SubprocessRunnerTests
     {
         // 300 KB per pipe exceeds OS pipe buffers many times over: sequential
         // drains would wedge with the child blocked on the unread pipe.
-        var python = ResolvePython();
+        var python = SubprocessProbeRunner.ResolveCpython().Python;
         var run = SubprocessProbeRunner.Run(
             python,
             ["-I", "-X", "utf8", "-c", "import sys; sys.stdout.write('o'*300000); sys.stderr.write('e'*300000)"]);
         Assert.Equal(0, run.ExitCode);
         Assert.Equal(300000, run.StandardOutput.Length);
         Assert.Equal(300000, run.StandardError.Length);
-    }
-
-    private static string ResolvePython()
-    {
-        var configured = Environment.GetEnvironmentVariable("LYTHON_DIFFTEST_PYTHON");
-        foreach (var candidate in configured is null ? new[] { "python", "python3" } : new[] { configured })
-        {
-            try
-            {
-                var run = SubprocessProbeRunner.Run(candidate, ["--version"], timeout: TimeSpan.FromSeconds(15));
-                if (run.ExitCode == 0)
-                {
-                    return candidate;
-                }
-            }
-            catch (Exception)
-            {
-                // Try the next candidate.
-            }
-        }
-
-        throw new InvalidOperationException("A CPython executable is required (tried 'python', 'python3'); set LYTHON_DIFFTEST_PYTHON to its path.");
     }
 }

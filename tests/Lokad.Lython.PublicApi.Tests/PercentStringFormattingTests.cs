@@ -22,8 +22,10 @@ return "|".join([
     "%-5.3s:%%" % "abcdef",
     "%*.*f" % (8, 3, 1.25),
     "%r:%a:%c" % ("é", "é", 128512),
+    "[%5c][%-5c][%05c][%.0c]" % (128512, "é", 65, 0),
     "%a:%20.15a:%-20.15a" % ("é漢😀", "é漢😀", "é漢😀"),
     "%e:%g:%#.3g" % (1.2, 1e20, 1.2),
+    "[% 09.2f][%-09.2f][%09.2f][%+09.2f]" % (1.25, -1.25, float("inf"), float("nan")),
     "%s:%r" % (Label(), Label()),
     "%s" % ((1, 2),),
     "%s %(name)s" % mapping,
@@ -32,8 +34,10 @@ return "|".join([
 """;
 
     private const string Expected = "left\tright|lython:0007|+0001.25:0x1f:0o10|abc  :%|   1.250|'é':'\\xe9':😀|" +
+        "[    😀][é    ][    A][\0]|" +
         "'\\xe9\\u6f22\\U0001f600':     '\\xe9\\u6f22\\U00:'\\xe9\\u6f22\\U00     |" +
-        "1.200000e+00:1e+20:1.20|label:Label()|(1, 2)|{'name': 'lython', 'count': 7} lython|changed=True";
+        "1.200000e+00:1e+20:1.20|[ 00001.25][-1.25    ][000000inf][+00000nan]|" +
+        "label:Label()|(1, 2)|{'name': 'lython', 'count': 7} lython|changed=True";
 
     [Fact]
     public void PercentFormatting_CoversTupleMappingFlagsWidthsAndConversions()
