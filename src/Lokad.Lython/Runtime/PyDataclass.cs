@@ -295,7 +295,7 @@ internal static partial class PyDataclass
             }
 
             await ApplyRuntime(type, options, context, span, asynchronous, new PyDataclassParamsObject(options, rawOptions)).ConfigureAwait(false);
-            type.InitializeClassMembers(context, span);
+            await type.InitializeClassMembersAsync(context, span, asynchronous).ConfigureAwait(false);
             LythonRuntime.ChargeClassTypeValue(members.Count, context.MemoryGovernor, span);
             return type;
         }

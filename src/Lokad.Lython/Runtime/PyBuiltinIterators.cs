@@ -332,16 +332,16 @@ internal sealed class PyFilterIterator : PyIteratorBase, IPyAsyncIteratorValue
 
     public override PyIterationResult TryMoveNext()
     {
-        while ((_source.TryMoveNext() is { HasValue: true, Value: var current }))
+        while (_source.TryMoveNext() is { HasValue: true } next)
         {
-            var candidate = LythonRuntime.RuntimeValue(current);
+            var candidate = next.Value;
             var keep = _function is null
                 ? LythonRuntime.IsTruthy(candidate, _context, _span)
                 : LythonRuntime.IsTruthy(CallableInvocation.InvokeUnary(_function, candidate, _span, _context), _context, _span);
 
             if (keep)
             {
-                return PyIterationResult.Yield(candidate);
+                return next;
             }
         }
 
@@ -350,24 +350,19 @@ internal sealed class PyFilterIterator : PyIteratorBase, IPyAsyncIteratorValue
 
     public async ValueTask<PyIterationResult> TryMoveNextAsync()
     {
-        while (true)
+        while (await _source.TryMoveNextAsync().ConfigureAwait(false) is { HasValue: true } next)
         {
-            var (hasValue, current) = await _source.TryMoveNextAsync().ConfigureAwait(false);
-            if (!hasValue)
-            {
-                return PyIterationResult.End;
-            }
-
-            var candidate = LythonRuntime.RuntimeValue(current);
+            var candidate = next.Value;
             var keep = _function is null
                 ? await LythonRuntime.IsTruthyAsync(candidate, _context, _span).ConfigureAwait(false)
                 : await LythonRuntime.IsTruthyAsync(await CallableInvocation.InvokeUnaryAsync(_function, candidate, _span, _context).ConfigureAwait(false), _context, _span).ConfigureAwait(false);
 
             if (keep)
             {
-                return PyIterationResult.Yield(candidate);
+                return next;
             }
         }
+        return PyIterationResult.End;
     }
 
     public override PyString RenderPython(PyRenderingContext context)

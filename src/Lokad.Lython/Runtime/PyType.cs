@@ -204,19 +204,43 @@ internal sealed class PyType : IPyRenderableValue, LythonRuntime.ICallable, IPyH
         return true;
     }
 
-    public void InitializeClassMembers(LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    public async ValueTask InitializeClassMembersAsync(LythonRuntime.ExecutionContext context, LythonSourceSpan span,
+        bool asynchronous)
     {
+        var hasHook = false;
+        var inspected = 0;
         foreach (var pair in _members)
         {
-            if (TryGetSetNameCallable(pair.Value, context, span, out var callable))
-            {
-                _ = CallableInvocation.InvokeBinary(
-                    callable,
-                    this,
-                    PyString.FromString(pair.Key),
-                    span,
-                    context);
-            }
+            if ((inspected++ & 63) == 0) context.CheckExecution(span);
+            if (pair.Value is not PyInstance instance || !instance.Type.TryLookupInMro("__set_name__", 0, out _, out _))
+                continue;
+            hasHook = true;
+            break;
+        }
+        if (!hasHook) return;
+
+        // A hook can change the class namespace. Original declarations still
+        // receive their hooks in order, even after replacement or deletion.
+        using var scratch = context.MemoryGovernor.ReserveTemporary(checked(32L + 16L * _members.Count), span);
+        context.CheckExecution(span);
+        var members = _members.ToArray();
+        foreach (var pair in members)
+        {
+            context.CheckExecution(span);
+            if (pair.Value is not PyInstance instance || !instance.Type.TryLookupInMro("__set_name__", 0, out var raw, out _))
+                continue;
+
+            var bound = asynchronous ? await PyAttributeLookup.BindForInstanceAsync(instance, raw, context, span).ConfigureAwait(false)
+                : PyAttributeLookup.BindForInstance(instance, raw, context, span);
+            if (bound is not LythonRuntime.ICallable callable)
+                throw new LythonRuntimeException("TypeError", "__set_name__ must be callable.", span);
+
+            var name = PyString.FromString(pair.Key, context.MemoryGovernor, span);
+            if (asynchronous)
+                _ = await CallableInvocation.InvokeBinaryAsync(callable, this, name, span, context).ConfigureAwait(false);
+            else
+                _ = CallableInvocation.InvokeBinary(callable, this, name, span, context);
+            context.CheckExecution(span);
         }
     }
 
@@ -563,29 +587,5 @@ internal sealed class PyType : IPyRenderableValue, LythonRuntime.ICallable, IPyH
                 owned.BindOwner(this);
             }
         }
-    }
-
-    private static bool TryGetSetNameCallable(object value, LythonRuntime.ExecutionContext context, LythonSourceSpan span, [MaybeNullWhen(false)] out LythonRuntime.ICallable callable)
-    {
-        if (value is PyInstance instance && instance.Type.TryLookupInMro("__set_name__", 0, out var rawMethod, out _))
-        {
-            var bound = rawMethod switch
-            {
-                IPyBindableCallable bindable => bindable.Bind(instance),
-                IPyDescriptor descriptor => descriptor.Get(instance, instance.Type, context, span),
-                _ => rawMethod
-            };
-
-            if (bound is not LythonRuntime.ICallable resolved)
-            {
-                throw new LythonRuntimeException("TypeError", "__set_name__ must be callable.", span);
-            }
-
-            callable = resolved;
-            return true;
-        }
-
-        callable = null;
-        return false;
     }
 }

@@ -78,7 +78,8 @@ public sealed class StrictDeflateDifferentialTests
                 var data = Sample(kind, size);
                 payload = BclCompress(data, level);
                 var host = new MockLythonHost();
-                var strict = StrictDeflateInflater.Inflate(payload, "s", (ulong)data.Length, Crc(data), Ctx(host), Span);
+                var strict = new byte[data.Length];
+                StrictDeflateInflater.Inflate(payload, strict, "s", Crc(data), Ctx(host), Span);
                 if (!strict.SequenceEqual(data)) failures.Add($"mismatch size={size} kind={kind} level={level} plen={payload.Length}");
             }
             catch (Exception e)
@@ -113,7 +114,9 @@ public sealed class StrictDeflateDifferentialTests
             try
             {
                 var host = new MockLythonHost();
-                strictOut = StrictDeflateInflater.Inflate(mutated, "s", (ulong)data.Length, Crc(data), Ctx(host), Span);
+                var decoded = new byte[data.Length];
+                StrictDeflateInflater.Inflate(mutated, decoded, "s", Crc(data), Ctx(host), Span);
+                strictOut = decoded;
             }
             catch (LythonRuntimeException e) { strictErr = e.ExceptionType; }
             var bclOk = bclErr is null && bclOut is not null && bclOut.SequenceEqual(data);

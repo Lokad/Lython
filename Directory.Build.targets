@@ -3,18 +3,9 @@
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Lokad.Lython.Tests' or '$(MSBuildProjectName)' == 'Lokad.Lython.PublicApi.Tests'">
     <VSTestTestCaseFilter Condition="'$(VSTestTestCaseFilter)' == ''">Category!=Stress</VSTestTestCaseFilter>
   </PropertyGroup>
-  <ItemGroup>
-    <AllowedPackageReference Include="BenchmarkDotNet" />
-    <AllowedPackageReference Include="Lokad.Utf8Regex.PythonRe" />
-    <AllowedPackageReference Include="Microsoft.SourceLink.GitHub" />
-    <AllowedPackageReference Include="Microsoft.NET.Test.Sdk" />
-    <AllowedPackageReference Include="xunit" />
-    <AllowedPackageReference Include="xunit.runner.visualstudio" />
-  </ItemGroup>
-
   <Target Name="EnforcePackageAllowlist" BeforeTargets="CollectPackageReferences">
     <ItemGroup>
-      <DisallowedPackageReference Include="@(PackageReference)" Exclude="@(AllowedPackageReference)" />
+      <DisallowedPackageReference Include="@(PackageReference)" Exclude="@(PackageVersion)" />
     </ItemGroup>
     <Error
       Condition="'@(DisallowedPackageReference)' != ''"

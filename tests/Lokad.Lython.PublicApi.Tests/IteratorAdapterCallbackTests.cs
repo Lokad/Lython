@@ -100,4 +100,22 @@ public sealed class IteratorAdapterCallbackTests
         second.Dispose();
         Assert.Equal(0,budget.ReservedBytes);
     }
+
+    [Fact]
+    public async Task FilterReturnsTheOriginalTupleThroughEitherTruthPath()
+    {
+        using var script = new LythonEngine().Compile("""
+            accepted = ([],)
+            skipped = ()
+            direct = next(filter(None, [skipped, accepted]))
+            callback = next(filter(lambda item: item is accepted, [skipped, accepted]))
+            return direct is accepted and callback is accepted
+            """);
+        using var sync = script.Run(new MockLythonHost());
+        using var asynchronous = await script.RunAsync(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.True(asynchronous.Success, asynchronous.Failure?.Message);
+        Assert.Equal(true, sync.ReturnValue);
+        Assert.Equal(true, asynchronous.ReturnValue);
+    }
 }

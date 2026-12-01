@@ -424,8 +424,8 @@ internal sealed partial class LythonRuntime
             EnsureReadMode(span, "extractall");
             EnsureOpen(span);
             var request = await ParseExtractAllArgumentsAsync(arguments, context, span, "zipfile.ZipFile.extractall()", asynchronous).ConfigureAwait(false);
-            await CreateDirectoriesAsync(request.Destination, true, context, span, asynchronous).ConfigureAwait(false);
             var plans = await PlanExtractionsAsync(request.Members, request.Destination, context, span, asynchronous).ConfigureAwait(false);
+            await CreateDirectoriesAsync(request.Destination, true, context, span, asynchronous).ConfigureAwait(false);
             for (var i = 0; i < plans.Count; i++)
             {
                 context.CheckExecution(span);
@@ -440,15 +440,14 @@ internal sealed partial class LythonRuntime
             var plans = new List<PlannedExtraction>();
             if (members is not PyNone)
             {
-                var count = 0;
-                foreach (var item in PyIteration.Cursor.Create(members, span, context))
+                await using var cursor = asynchronous
+                    ? await PyIteration.Cursor.CreateAsync(members, span, context).ConfigureAwait(false)
+                    : PyIteration.Cursor.Create(members, span, context);
+                while (true)
                 {
-                    plans.Add(PlanExtraction(await ResolveReadTargetAsync(item, span, asynchronous).ConfigureAwait(false), destination, span));
-                    if ((++count & 63) == 0)
-                    {
-                        context.CheckExecution(span);
-                    }
-
+                    var next = asynchronous ? await cursor.TryMoveNextAsync().ConfigureAwait(false) : cursor.TryMoveNext();
+                    if (!next.HasValue) break;
+                    plans.Add(PlanExtraction(await ResolveReadTargetAsync(next.Value, span, asynchronous).ConfigureAwait(false), destination, span));
                     context.CheckExecution(span);
                 }
 
@@ -579,16 +578,21 @@ internal sealed partial class LythonRuntime
             // Keep the unpublished decoded output funded through decoder scratch
             // retirement and transfer to an owned value. Compressed input overlaps
             // that output until its final user completes; no admission retry.
-            using var output = context.MemoryGovernor.ReserveTemporary(
-                PyBytes.EstimateApproximateBytes((int)target.UncompressedSize), span);
+            var size = (int)target.UncompressedSize;
+            using var output = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(size), span);
             try
             {
-                using var input = await source.ReadAsync(target.DataOffset, (int)target.CompressedSize,
-                    context, span, asynchronous).ConfigureAwait(false);
-                var decoded = ZipMemberReader.ReadMemberBytes(input.Memory, target.Name, target.Method, target.Flags,
-                    target.Crc, target.CompressedSize, target.UncompressedSize, 0, target.CompressedSize,
-                    password, context, span);
-                return GovernedHostBytes.FromValue(CreateBytes(decoded, context, span));
+                byte[] decoded;
+                using (var input = await source.ReadAsync(target.DataOffset, (int)target.CompressedSize,
+                    context, span, asynchronous).ConfigureAwait(false))
+                {
+                    context.CheckExecution(span);
+                    decoded = size == 0 ? [] : new byte[size];
+                    ZipMemberReader.Decode(input.Memory.Span, decoded, target.Name, target.Method, target.Crc, context, span);
+                }
+                context.CheckExecution(span);
+                return GovernedHostBytes.FromValue(size == 0 ? new PyBytes([])
+                    : new PyBytes(decoded, context.MemoryGovernor, span, output));
             }
             catch (InvalidDataException error)
             { throw new LythonRuntimeException(ModuleException("zipfile", "BadZipFile"), error.Message, span); }

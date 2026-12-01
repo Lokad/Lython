@@ -677,15 +677,24 @@ internal sealed partial class LythonRuntime
             GrowNumericBuffer(differences, scratch, span, "math.dist");
             var difference = Math.Abs(ExpectReal(p, "math.dist", span) - ExpectReal(q, "math.dist", span));
             differences.Add(difference);
-            return double.IsPositiveInfinity(max) || double.IsPositiveInfinity(difference)
-                ? double.PositiveInfinity
-                : Math.Max(max, difference);
+            return Math.Max(max, difference);
         }
 
         private static double ScaledDistance(List<double> differences, double max, ExecutionContext context,
             LythonSourceSpan span)
         {
-            if (max == 0.0 || !double.IsFinite(max))
+            if (double.IsNaN(max))
+            {
+                // Infinity takes precedence over NaN. Only a NaN maximum
+                // needs this scan because Math.Max already detects infinity.
+                for (var i = 0; i < differences.Count; i++)
+                {
+                    if ((i & 63) == 0) context.CheckExecution(span);
+                    if (double.IsPositiveInfinity(differences[i])) return double.PositiveInfinity;
+                }
+                return max;
+            }
+            if (max == 0.0 || double.IsPositiveInfinity(max))
             {
                 return max;
             }

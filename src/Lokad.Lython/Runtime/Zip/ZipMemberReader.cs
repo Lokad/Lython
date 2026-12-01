@@ -4,13 +4,9 @@ using Lokad.Lython.Runtime.Text;
 namespace Lokad.Lython.Runtime.Zip;
 
 /// <summary>
-/// Governed one-shot member reads shared by <c>read</c>, <c>testzip</c>, and
-/// sequential member handles. Inflates STORED/DEFLATED data with cooperative cancellation,
-/// enforces declared lengths and CRCs before bytes are exposed, rejects truncated
-/// streams even when lengths and CRCs match, and applies
-/// the encryption/method policy. Returns an uncharged owned array; callers
-/// transfer ownership into governed values (or drop it for validation-only
-/// reads). Data checksums enforce here, never in the directory reader.
+/// Decodes and validates a ZIP member into its caller's admitted backing.
+/// The archive validates the compressed range and supported format before
+/// acquiring the payload. This reader verifies the decoded size and checksum.
 /// </summary>
 internal static class ZipMemberReader
 {
@@ -20,62 +16,26 @@ internal static class ZipMemberReader
     private const ushort PatchedDataFlag = 0x0020;
     private const ushort StrongEncryptionFlag = 0x0040;
 
-    public static byte[] ReadMemberBytes(
-        ReadOnlyMemory<byte> archiveBytes,
-        string name,
-        ushort method,
-        ushort flags,
-        uint expectedCrc,
-        ulong compressedSize,
-        ulong uncompressedSize,
-        ulong dataOffset,
-        ulong dataEndLimit,
-        object? password,
-        LythonRuntime.ExecutionContext context,
-        LythonSourceSpan? span)
+    internal static void Decode(ReadOnlySpan<byte> payload, byte[] output, string name, ushort method, uint expectedCrc,
+        LythonRuntime.ExecutionContext context, LythonSourceSpan? span)
     {
-        ValidateReadSupport(name, method, flags, password, span);
-
-        var bytes = archiveBytes.Span;
-        if (dataOffset > (ulong)bytes.Length)
+        if (method == DeflatedMethod)
         {
-            throw BadZipFile($"Member '{name}' starts beyond the end of data.", span);
+            StrictDeflateInflater.Inflate(payload, output, name, expectedCrc, context, span);
+            return;
         }
 
-        if (compressedSize > (ulong)bytes.Length || dataOffset + compressedSize > (ulong)bytes.Length)
+        if (payload.Length != output.Length)
+            throw BadZipFile($"Corrupt member '{name}': length mismatch.", span);
+        for (var offset = 0; offset < payload.Length;)
         {
-            throw BadZipFile($"Member '{name}' extends beyond the end of data.", span);
+            context.CheckExecution(span);
+            var count = Math.Min(4096, payload.Length - offset);
+            payload.Slice(offset, count).CopyTo(output.AsSpan(offset, count));
+            offset += count;
         }
-
-        if (dataOffset + compressedSize > dataEndLimit)
-        {
-            throw BadZipFile($"Overlapped entries: '{name}' (possible zip bomb).", span);
-        }
-
-        if (method == StoredMethod)
-        {
-            // Reserve the copy before allocating, and checksum in governed chunks
-            // so huge members stay interruptible instead of one uninterrupted pass.
-            var length = (int)compressedSize;
-            using (context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(length), span))
-            {
-                var stored = bytes.Slice((int)dataOffset, length).ToArray();
-                if ((ulong)stored.Length != uncompressedSize)
-                {
-                    throw BadZipFile($"Corrupt member '{name}': length mismatch.", span);
-                }
-
-                if (Crc32.Compute(stored, context, span) != expectedCrc)
-                {
-                    throw BadZipFile($"Bad CRC-32 for file '{name}'.", span);
-                }
-
-                return stored;
-            }
-        }
-
-        return InflateMember(bytes, (int)dataOffset, (int)compressedSize, uncompressedSize, expectedCrc, name, context, span);
-
+        if (Crc32.Compute(output, context, span) != expectedCrc)
+            throw BadZipFile($"Bad CRC-32 for file '{name}'.", span);
     }
 
     internal static void ValidateReadSupport(string name, ushort method, ushort flags, object? password, LythonSourceSpan? span)
@@ -128,28 +88,6 @@ internal static class ZipMemberReader
                 span);
         }
 
-    }
-
-    private static byte[] InflateMember(
-        ReadOnlySpan<byte> bytes,
-        int dataOffset,
-        int compressedSize,
-        ulong uncompressedSize,
-        uint expectedCrc,
-        string name,
-        LythonRuntime.ExecutionContext context,
-        LythonSourceSpan? span)
-    {
-        // Strict single-pass inflation: the decoder itself enforces the declared
-        // size, the CRC, and end-of-stream finality, so truncated payloads fail
-        // even when their expanded bytes and CRC would otherwise match.
-        return StrictDeflateInflater.Inflate(
-            bytes.Slice(dataOffset, compressedSize),
-            name,
-            uncompressedSize,
-            expectedCrc,
-            context,
-            span);
     }
 
     private static LythonRuntimeException BadZipFile(string message, LythonSourceSpan? span)

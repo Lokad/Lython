@@ -6,6 +6,14 @@ public sealed class MappingPatternExtractionTests
 {
     public static IEnumerable<object[]> Cases()
     {
+        yield return ["trailing comma after rest capture", """
+            match {'x': 1, 'y': 2}:
+                case {'x': value, **rest,}:
+                    print(value, rest)
+            match {}:
+                case {**rest,}:
+                    print(rest)
+            """, "1 {'y': 2}\n{}\n"];
         yield return ["rest excludes Python-equal custom key", """
             class Key:
              def __hash__(self):return 1
@@ -104,6 +112,16 @@ public sealed class MappingPatternExtractionTests
               case {Keys.a:x,Keys.b:y}:print('matched')
             except ValueError as error:print(error)
             """, "10 [20] ['hash', 'hash', 'hash', 'hash']\nmapping pattern checks duplicate key (Key())\n"];
+    }
+
+    [Theory]
+    [InlineData("{**rest, 1: x}")]
+    [InlineData("{**rest,,}")]
+    public void RestCaptureMustRemainTheLastEntry(string pattern)
+    {
+        using var compiled = new LythonEngine().Compile($"match {{}}:\n    case {pattern}: pass");
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA1103");
     }
 
     [Theory]

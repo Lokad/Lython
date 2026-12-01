@@ -74,14 +74,17 @@ internal sealed partial class Parser
                 continue;
             }
 
-            if (FindIrrefutableCapture(cases[i].Pattern, out var captureName))
-            {
-                AddDiagnostic("LA1106", captureName is null ? "wildcard makes remaining patterns unreachable" : $"name capture '{captureName}' makes remaining patterns unreachable", cases[i].Pattern.Span);
-                return null;
-            }
+            if (ReportIrrefutablePattern(cases[i].Pattern)) return null;
         }
 
         return new MatchStatementSyntax(subject, cases, Merge(matchToken, cases[^1].Span));
+    }
+
+    private bool ReportIrrefutablePattern(PatternSyntax pattern)
+    {
+        if (!FindIrrefutableCapture(pattern, out var name)) return false;
+        AddDiagnostic("LA1106", name is null ? "wildcard makes remaining patterns unreachable" : $"name capture '{name}' makes remaining patterns unreachable", pattern.Span);
+        return true;
     }
 
     private static bool FindIrrefutableCapture(PatternSyntax pattern, out string? name)
@@ -97,15 +100,8 @@ internal sealed partial class Parser
             case MatchAsPatternSyntax alias:
                 return FindIrrefutableCapture(alias.Pattern, out name);
             case MatchOrPatternSyntax or:
-                foreach (var alternative in or.Patterns)
-                {
-                    if (FindIrrefutableCapture(alternative, out name))
-                    {
-                        return true;
-                    }
-                }
-
-                break;
+                // Every earlier alternative was checked when parsing the OR.
+                return FindIrrefutableCapture(or.Patterns[^1], out name);
         }
 
         name = null;
@@ -225,6 +221,7 @@ internal sealed partial class Parser
                 return null;
             }
 
+            if (ReportIrrefutablePattern(patterns[^1])) return null;
             patterns.Add(next);
         } while (CurrentToken == Token.Pipe);
 
@@ -470,6 +467,7 @@ internal sealed partial class Parser
                         AddDiagnostic("LA1100", "Wildcard '_' cannot be used as a mapping rest capture.", restToken);
                         return null;
                     }
+                    TryRead(Token.Comma, out _);
                     break;
                 }
 

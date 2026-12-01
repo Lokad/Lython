@@ -7,14 +7,14 @@ namespace Lokad.Lython.Runtime.Zip;
 /// truncated or trailing-garbage payloads even when the expanded bytes and CRC would
 /// otherwise match. Output is bounded by the declared uncompressed size before any byte
 /// is emitted, so a dishonest size cannot overproduce; match distances are validated
-/// against the bytes already emitted. Work budgets are checked per block and per output
-/// quantum so large members stay interruptible.
+/// against the bytes already emitted. Cooperative checks run per block and during
+/// output so large members stay interruptible.
 /// </summary>
 internal static class StrictDeflateInflater
 {
     private const int MaxHuffmanBits = 15;
     private const int EndOfBlock = 256;
-    private const int BudgetQuantumBytes = 4096;
+    private const int OutputCheckBytes = 4096;
 
     private static readonly int[] LengthBases =
     {
@@ -48,27 +48,19 @@ internal static class StrictDeflateInflater
     private static readonly HuffmanTree FixedLiteralTree = BuildFixedLiteralTree();
     private static readonly HuffmanTree FixedDistanceTree = BuildFixedDistanceTree();
 
-    internal static byte[] Inflate(
+    internal static void Inflate(
         ReadOnlySpan<byte> compressed,
+        byte[] output,
         string name,
-        ulong uncompressedSize,
         uint expectedCrc,
         LythonRuntime.ExecutionContext context,
         LythonSourceSpan? span)
     {
-        // Array.MaxLength is the largest single-dimensional byte array the runtime
-        // supports; anything larger cannot materialize and must fail as a memory error
-        // rather than escaping as OutOfMemoryException.
-        if (uncompressedSize > (ulong)Array.MaxLength)
-        {
-            throw RuntimeErrors.Memory($"zip member '{name}' is too large to materialize", span);
-        }
-
         if (compressed.IsEmpty)
         {
             // CPython accepts a zero-length DEFLATED payload as empty output;
             // enforce only the declared size and checksum, mirroring that boundary.
-            if (uncompressedSize != 0)
+            if (output.Length != 0)
             {
                 throw BadZipFile($"Corrupt member '{name}': length mismatch.", span);
             }
@@ -78,18 +70,12 @@ internal static class StrictDeflateInflater
                 throw BadZipFile($"Bad CRC-32 for file '{name}'.", span);
             }
 
-            return [];
+            return;
         }
 
-        var size = (int)uncompressedSize;
-        var governor = context.MemoryGovernor;
-        // Reserve the declared size before allocating: a dishonest size fails here,
-        // and the decoder below can never emit more than was reserved.
-        using var reservation = governor.ReserveTemporary(size, span);
-        var output = size == 0 ? [] : new byte[size];
         try
         {
-            var decoder = new Decoder(compressed, output, size, name, context, span);
+            var decoder = new Decoder(compressed, output, name, context, span);
             decoder.Run();
             if (~decoder.Crc != expectedCrc)
             {
@@ -107,10 +93,6 @@ internal static class StrictDeflateInflater
         {
             throw BadZipFile($"Corrupt member '{name}': invalid deflated data.", span);
         }
-        // The returned buffer stays owned after this decoder frame ends.
-        // Transfer its funding instead of refunding and reserving it again.
-        reservation.Commit(size);
-        return output;
     }
 
     private static HuffmanTree BuildFixedLiteralTree()
@@ -137,7 +119,6 @@ internal static class StrictDeflateInflater
     {
         private BitReader _bits;
         private readonly byte[] _output;
-        private readonly int _size;
         private readonly string _name;
         private readonly LythonRuntime.ExecutionContext _context;
         private readonly LythonSourceSpan? _span;
@@ -148,14 +129,12 @@ internal static class StrictDeflateInflater
         public Decoder(
             ReadOnlySpan<byte> compressed,
             byte[] output,
-            int size,
             string name,
             LythonRuntime.ExecutionContext context,
             LythonSourceSpan? span)
         {
             _bits = new BitReader(compressed);
             _output = output;
-            _size = size;
             _name = name;
             _context = context;
             _span = span;
@@ -191,7 +170,7 @@ internal static class StrictDeflateInflater
                 throw new InvalidStreamException();
             }
 
-            if (_total != _size)
+            if (_total != _output.Length)
             {
                 throw BadZipFile($"Corrupt member '{_name}': length mismatch.", _span);
             }
@@ -214,7 +193,7 @@ internal static class StrictDeflateInflater
                 throw new TruncatedStreamException();
             }
 
-            if (length > _size - _total)
+            if (length > _output.Length - _total)
             {
                 throw BadZipFile($"Corrupt member '{_name}': length mismatch.", _span);
             }
@@ -233,7 +212,7 @@ internal static class StrictDeflateInflater
                 var symbol = literals.Decode(ref _bits);
                 if (symbol < 256)
                 {
-                    if (_total >= _size)
+                    if (_total >= _output.Length)
                     {
                         throw BadZipFile($"Corrupt member '{_name}': length mismatch.", _span);
                     }
@@ -261,7 +240,7 @@ internal static class StrictDeflateInflater
                         throw new InvalidStreamException();
                     }
 
-                    if (length > _size - _total)
+                    if (length > _output.Length - _total)
                     {
                         throw BadZipFile($"Corrupt member '{_name}': length mismatch.", _span);
                     }
@@ -273,7 +252,7 @@ internal static class StrictDeflateInflater
                     throw new InvalidStreamException();
                 }
 
-                if (_total - _crcAnchor >= BudgetQuantumBytes)
+                if (_total - _crcAnchor >= OutputCheckBytes)
                 {
                     _crc = Crc32.Update(_crc, _output.AsSpan(_crcAnchor, _total - _crcAnchor));
                     _crcAnchor = _total;

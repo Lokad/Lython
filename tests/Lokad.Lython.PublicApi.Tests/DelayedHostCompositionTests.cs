@@ -595,6 +595,46 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task SetNameAwaitsBindingAndKeepsTheOriginalClassDeclarations()
+    {
+        await AssertAsyncMatchesSync("""
+            seen = []
+
+            class Hook:
+                def __get__(self, instance, owner):
+                    with open('/r.txt') as stream:
+                        seen.append('bind ' + stream.readline().strip())
+                    return instance.set_name
+
+            class Descriptor:
+                __set_name__ = Hook()
+                def __init__(self, label):
+                    self.label = label
+                def set_name(self, owner, name):
+                    assert owner.identity() is owner
+                    with open('/r.txt') as stream:
+                        seen.append(name + ' ' + self.label + ' ' + stream.readline().strip())
+                    if name == 'first':
+                        owner.second = Descriptor('replacement')
+                        del owner.third
+                        owner.later = Descriptor('added')
+
+            class Owner:
+                first = Descriptor('one')
+                second = Descriptor('two')
+                third = Descriptor('three')
+                @staticmethod
+                def identity():
+                    return __class__
+
+            assert Owner.second.label == 'replacement'
+            assert Owner.later.label == 'added'
+            assert not hasattr(Owner, 'third')
+            return seen
+            """, new List<object?> { "bind 3", "first one 3", "bind 3", "second two 3", "bind 3", "third three 3" });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

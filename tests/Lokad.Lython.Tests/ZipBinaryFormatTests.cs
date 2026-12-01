@@ -335,24 +335,22 @@ return 1
         {
             var bytes = SerializeSingle("a.txt", sample, method: 8, level: 6);
             var payload = ExtractFirstMemberPayload(bytes);
-            var offset = FirstMemberDataOffset(bytes);
+            var output = new byte[sample.Length];
             var crcHost = new MockLythonHost();
             var crc = Crc32.Compute(sample, NewContext(crcHost), TestSpan);
             for (var cut = 0; cut < payload.Length; cut++)
             {
                 var host = new MockLythonHost();
-                var failure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.ReadMemberBytes(
-                    bytes, "a.txt", 8, 0, crc, (ulong)cut, (ulong)sample.Length,
-                    (ulong)offset, (ulong)bytes.Length, null, NewContext(host), TestSpan));
+                var failure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.Decode(
+                    payload.AsSpan(0, cut), output, "a.txt", 8, crc, NewContext(host), TestSpan));
                 Assert.Equal("BadZipFile", failure.ExceptionType);
             }
 
             // The last-byte cut is the original R33 shape: expanded bytes and CRC
             // still match, so only the end-of-stream check rejects it.
             var lastHost = new MockLythonHost();
-            var last = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.ReadMemberBytes(
-                bytes, "a.txt", 8, 0, crc, (ulong)(payload.Length - 1), (ulong)sample.Length,
-                (ulong)offset, (ulong)bytes.Length, null, NewContext(lastHost), TestSpan));
+            var last = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.Decode(
+                payload.AsSpan(0, payload.Length - 1), output, "a.txt", 8, crc, NewContext(lastHost), TestSpan));
             Assert.Contains("truncated", last.Message, StringComparison.Ordinal);
         }
     }
@@ -371,9 +369,8 @@ return 1
             payload.CopyTo(padded, 0);
             padded[padded.Length - 1] = extra;
             var host = new MockLythonHost();
-            var failure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.ReadMemberBytes(
-                padded, "a.txt", 8, 0, crc, (ulong)padded.Length, (ulong)sample.Length,
-                0, (ulong)padded.Length, null, NewContext(host), TestSpan));
+            var failure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.Decode(
+                padded, new byte[sample.Length], "a.txt", 8, crc, NewContext(host), TestSpan));
             Assert.Equal("BadZipFile", failure.ExceptionType);
             Assert.Contains("invalid deflated data", failure.Message, StringComparison.Ordinal);
         }
@@ -384,26 +381,17 @@ return 1
     {
         // CPython accepts a zero-length DEFLATED payload as empty output.
         var host = new MockLythonHost();
-        var empty = ZipMemberReader.ReadMemberBytes(
-            Array.Empty<byte>(), "a.txt", 8, 0, 0, 0, 0, 0, 0, null, NewContext(host), TestSpan);
-        Assert.Empty(empty);
+        ZipMemberReader.Decode([], [], "a.txt", 8, 0, NewContext(host), TestSpan);
 
         var sizeHost = new MockLythonHost();
-        var sizeFailure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.ReadMemberBytes(
-            Array.Empty<byte>(), "a.txt", 8, 0, 0, 0, 3, 0, 0, null, NewContext(sizeHost), TestSpan));
+        var sizeFailure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.Decode(
+            [], new byte[3], "a.txt", 8, 0, NewContext(sizeHost), TestSpan));
         Assert.Equal("BadZipFile", sizeFailure.ExceptionType);
 
         var crcHost = new MockLythonHost();
-        var crcFailure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.ReadMemberBytes(
-            Array.Empty<byte>(), "a.txt", 8, 0, 1, 0, 0, 0, 0, null, NewContext(crcHost), TestSpan));
+        var crcFailure = Assert.Throws<LythonRuntimeException>(() => ZipMemberReader.Decode(
+            [], [], "a.txt", 8, 1, NewContext(crcHost), TestSpan));
         Assert.Contains("Bad CRC-32", crcFailure.Message, StringComparison.Ordinal);
-    }
-
-    private static int FirstMemberDataOffset(byte[] archive)
-    {
-        var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(26, 2));
-        var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(28, 2));
-        return checked(30 + nameLength + extraLength);
     }
 
     private static byte[] TextSample(int length)

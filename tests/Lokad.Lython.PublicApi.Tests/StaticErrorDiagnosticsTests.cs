@@ -3607,6 +3607,40 @@ print(random.choices([1, 2], k=True))
     }
 
     [Theory]
+    [InlineData("_ | 1", "wildcard makes remaining patterns unreachable")]
+    [InlineData("x | x", "name capture 'x' makes remaining patterns unreachable")]
+    [InlineData("[_ | 1]", "wildcard makes remaining patterns unreachable")]
+    [InlineData("(0 | _) | 1", "wildcard makes remaining patterns unreachable")]
+    [InlineData("_ | 1 if False", "wildcard makes remaining patterns unreachable")]
+    public void MatchCaseReachability_RejectsUnreachableAlternatives(string pattern, string message)
+    {
+        using var compiled = new LythonEngine().Compile($"match 0:\n    case {pattern}:\n        pass");
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA1106" && d.Message == message);
+    }
+
+    [Fact]
+    public void MatchCaseReachability_PreservesOtherAlternativeChecks()
+    {
+        var engine = new LythonEngine();
+        using var matches = engine.Compile("match 2:\n    case 0 | _: print('matched')");
+        Assert.True(matches.IsValid);
+        using var result = matches.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("matched\n", result.StandardOutput);
+
+        using var differentNames = engine.Compile("match 2:\n    case 0 | x: pass");
+        Assert.False(differentNames.IsValid);
+        Assert.Contains(differentNames.Diagnostics, d => d.Code == "LA1100" &&
+            d.Message.Contains("alternatives must capture the same names", StringComparison.Ordinal));
+
+        using var missingAlternative = engine.Compile("match 2:\n    case _ | : pass");
+        Assert.False(missingAlternative.IsValid);
+        Assert.Contains(missingAlternative.Diagnostics, d => d.Code == "LA1093");
+        Assert.DoesNotContain(missingAlternative.Diagnostics, d => d.Code == "LA1106");
+    }
+
+    [Theory]
     [InlineData("_ as y", "wildcard makes remaining patterns unreachable")]
     [InlineData("(y as z)", "name capture 'y' makes remaining patterns unreachable")]
     public void MatchCaseReachability_ReportsUnreachablePatternsAfterAliases(string pattern, string message)

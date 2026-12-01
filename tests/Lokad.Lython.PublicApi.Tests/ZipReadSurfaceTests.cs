@@ -14,6 +14,100 @@ public sealed class ZipReadSurfaceTests
 {
     private static readonly string CasesRoot = FindCasesRoot();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidationReusesAllowanceForOneDecodedMemberAtATime(bool asynchronous)
+    {
+        const int memberBytes = 64 * 1024;
+        using var buffer = new MemoryStream();
+        using (var fixture = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var data = new byte[memberBytes];
+            foreach (var name in new[] { "first", "second" })
+            {
+                using var member = fixture.CreateEntry(name, CompressionLevel.Fastest).Open();
+                member.Write(data);
+            }
+        }
+
+        using var script = new LythonEngine().Compile("""
+            import zipfile
+            with zipfile.ZipFile('/t.zip') as archive:
+                print('ready')
+                assert archive.testzip() is None
+                assert archive.testzip() is None
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        const long limit = 1024 * 1024;
+        var budget = new LythonMemoryBudget(limit);
+        var host = new MockLythonHost();
+        host.SeedBytes("/t.zip", buffer.ToArray());
+        ILythonMemoryReservation? padding = null;
+        host.OnStandardOutputWrite = () =>
+        {
+            if (padding is null)
+                Assert.True(budget.TryReserve(limit - budget.ReservedBytes - memberBytes - 8192, out padding));
+        };
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        try
+        {
+            using var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options);
+            Assert.NotNull(padding);
+            Assert.True(result.Success, $"{result.Failure?.Message} ({result.FailureAttribution})");
+        }
+        finally { padding?.Dispose(); }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExtractAllAwaitsMemberSelectionBeforeWriting(bool cancel)
+    {
+        using var script = new LythonEngine().Compile("""
+            import zipfile
+            def members():
+                yield 'first'
+                with open('/selection') as selection:
+                    yield selection.read()
+            with zipfile.ZipFile('/t.zip') as archive:
+                archive.extractall('/out', members=members())
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var host = new DelayedLythonHost();
+        host.SeedBytes("/t.zip", BuildRawArchive(("first"u8.ToArray(), 0, 0, [1]), ("second"u8.ToArray(), 0, 0, [2])));
+        host.SeedFile("/selection", "second");
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var started = cancel ? host.PauseReadUntilCancellation("/selection") : null;
+        var pending = script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget, CancellationToken = cancellation.Token });
+        var destination = new LythonPathRequest("/out", "/");
+        if (started is not null)
+        {
+            await started.WaitAsync(cancellation.Token);
+            Assert.False(pending.IsCompleted);
+            Assert.False(await host.ExistsAsync(destination, cancellation.Token));
+            cancellation.Cancel();
+        }
+        using (var result = await pending)
+        {
+            if (cancel)
+            {
+                Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+                Assert.False(await host.ExistsAsync(destination, CancellationToken.None));
+            }
+            else
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                Assert.Equal(new byte[] { 1 }, host.ReadBytes("/out/first"));
+                Assert.Equal(new byte[] { 2 }, host.ReadBytes("/out/second"));
+            }
+            Assert.True(host.CompletedAsynchronously > 0);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
     private static string FindCasesRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

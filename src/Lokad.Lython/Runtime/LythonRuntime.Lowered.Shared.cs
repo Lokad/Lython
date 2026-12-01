@@ -352,7 +352,6 @@ internal sealed partial class LythonRuntime
         }
 
         await PyDataclass.ApplyAsync(type, classDefinition.Syntax, classContext, classDefinition.Span, asynchronous).ConfigureAwait(false);
-        type.InitializeClassMembers(definingContext, classDefinition.Span);
         return type;
     }
 
@@ -522,6 +521,7 @@ internal sealed partial class LythonRuntime
             if (classContext.ClassCell is { } classCell) classCell.Value = type;
             if (type is PyType defined)
             {
+                await defined.InitializeClassMembersAsync(context, span, asynchronous).ConfigureAwait(false);
                 if (asynchronous) await InvokeInitSubclassAsync(defined, keywords, span, context).ConfigureAwait(false);
                 else InvokeInitSubclass(defined, keywords, span, context);
             }
