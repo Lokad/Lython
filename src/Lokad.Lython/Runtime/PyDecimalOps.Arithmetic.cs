@@ -206,7 +206,8 @@ internal static partial class PyDecimalOps
     {
         // BCL decimals decode exactly through their 96-bit integer plus
         // scale, so ordering never rounds through double or overflows.
-        var bits = decimal.GetBits(value);
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
         var scale = (bits[3] >> 16) & 0x7F;
         var unscaled = new BigInteger((uint)bits[0]) + (new BigInteger((uint)bits[1]) << 32) + (new BigInteger((uint)bits[2]) << 64);
         var numerator = bits[3] < 0 ? -unscaled : unscaled;

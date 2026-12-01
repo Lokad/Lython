@@ -94,6 +94,7 @@ internal static class StaticNameBindingDiagnostics
         {
             foreach (var expression in StatementSyntaxTraversal.EnumerateDirectExpressions(statement))
             {
+                if (expression.PostponedAnnotation is not null) continue;
                 if (ReferenceEquals(expression, storeValue)) continue;
                 if (statement is ChainedAssignmentStatementSyntax chain && !ReferenceEquals(expression, chain.Expression)) continue;
                 if (statement is UnpackingAssignmentStatementSyntax unpack && !ReferenceEquals(expression, unpack.Expression)) continue;

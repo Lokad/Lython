@@ -383,6 +383,8 @@ internal static class StaticScopeDirectiveDiagnostics
 
     private static void CollectSeenNames(ExpressionSyntax expression, HashSet<string> names)
     {
+        if (expression.PostponedAnnotation is not null) return;
+
         switch (expression)
         {
             case LambdaExpressionSyntax lambda:

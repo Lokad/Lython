@@ -2390,6 +2390,22 @@ bad()
     }
 
     [Fact]
+    public void EagerAnnotationsStillReadLocalBindings()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+def outer():
+    def helper(x: hint):
+        return x
+    hint = int
+    return helper(7)
+""");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal("LA3146", Assert.Single(compiled.Diagnostics).Code);
+    }
+
+    [Fact]
     public async Task AssignmentBindingDiagnosticsFollowStoreAndDeleteOrder()
     {
         using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

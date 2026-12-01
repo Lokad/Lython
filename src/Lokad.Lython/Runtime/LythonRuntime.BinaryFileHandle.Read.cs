@@ -15,7 +15,11 @@ internal sealed partial class LythonRuntime
                 if (_window.Length == 0)
                 {
                     _services.MemoryGovernor.Reserve(_windowBytes, span);
-                    try { _window = new byte[_windowBytes]; }
+                    try
+                    {
+                        _services.CheckExecution(span);
+                        _window = new byte[_windowBytes];
+                    }
                     catch { _services.MemoryGovernor.ReleaseReserved(_windowBytes); throw; }
                     _services.MemoryGovernor.Commit(_windowBytes);
                 }
@@ -43,15 +47,18 @@ internal sealed partial class LythonRuntime
                         var ended = false;
                         if (line)
                         {
-                            for (var index = 0; index < count; index++)
+                            for (var index = 0; index < count;)
                             {
-                                if ((index & 1023) == 0) _services.CheckExecution(span);
-                                if (_window[_windowConsumed + index] == 10)
+                                _services.CheckExecution(span);
+                                var length = Math.Min(1024, count - index);
+                                var newline = _window.AsSpan(_windowConsumed + index, length).IndexOf((byte)'\n');
+                                if (newline >= 0)
                                 {
-                                    count = index + 1;
+                                    count = index + newline + 1;
                                     ended = true;
                                     break;
                                 }
+                                index += length;
                             }
                         }
                         result.Append(_window.AsSpan(_windowConsumed, count));
@@ -68,10 +75,8 @@ internal sealed partial class LythonRuntime
             public IEnumerable<object> Iterate() => PyIteration.EnumerateIterator(this);
             public PyIterationResult TryMoveNext()
             {
-                object? value;
                 var line = ReadAsync(-1, line: true, null, asynchronous: false).GetAwaiter().GetResult();
-                value = line.Length == 0 ? PyNone.Instance : line;
-                return (line.Length != 0) ? PyIterationResult.Yield(value!) : PyIterationResult.End;
+                return line.Length == 0 ? PyIterationResult.End : PyIterationResult.Yield(line);
             }
 
             public async ValueTask<PyIterationResult> TryMoveNextAsync()

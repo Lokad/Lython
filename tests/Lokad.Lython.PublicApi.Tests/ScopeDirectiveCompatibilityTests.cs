@@ -302,6 +302,10 @@ __lython_file.close()
     [InlineData("def f():\n    items = [value for value in value]\n    global value\n", "LA3206")]
     [InlineData("def f():\n    items = [(value := item) for item in [3]]\n    global value\n", "LA3206")]
     [InlineData("def f():\n    read = lambda default=value: default\n    global value\n", "LA3206")]
+    [InlineData("def f():\n    def helper(x: hint): pass\n    global hint\n", "LA3206")]
+    [InlineData("class C:\n    field: hint\n    global hint\n", "LA3206")]
+    [InlineData("from __future__ import annotations\ndef f():\n    def helper(x=hint): pass\n    global hint\n", "LA3206")]
+    [InlineData("from __future__ import annotations\ndef f():\n    @hint\n    def helper(): pass\n    global hint\n", "LA3206")]
     public void InvalidScopeDirectives_ReportStaticDiagnostics(string source, string code)
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
@@ -351,6 +355,46 @@ print(read_global(), outer())
             using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
             Assert.True(result.Success, DescribeFailure(result));
             Assert.Equal("(9, '2') (8, '3')\n", result.StandardOutput);
+        }
+    }
+
+    [Fact]
+    public async Task PostponedAnnotationsDoNotReadNamesAtDefinitionTime()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+from __future__ import annotations
+
+hint = int
+
+def global_read():
+    def helper(x: hint) -> hint:
+        return x
+    global hint
+    return helper(7), helper.__annotations__
+
+def assigned_after():
+    def helper(x: late) -> late:
+        return x
+    late = int
+    return helper(8), helper.__annotations__
+
+class WithHint:
+    field: hint
+    global hint
+
+print(global_read())
+print(assigned_after())
+print(WithHint.__annotations__)
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, DescribeFailure(result));
+            Assert.Equal("(7, {'x': 'hint', 'return': 'hint'})\n(8, {'x': 'late', 'return': 'late'})\n{'field': 'hint'}\n", result.StandardOutput);
         }
     }
 

@@ -138,13 +138,20 @@ internal static partial class PyDecimalOps
 
     public static BigInteger Adjusted(PyDecimal value)
     {
-        var tuple = AsTuple(value);
-        if (value.Value == 0m)
-        {
-            return tuple.Exponent;
-        }
+        if (value.Value == 0m) return new BigInteger(value.Exponent);
 
-        return new BigInteger(tuple.Digits.Count - 1) + tuple.Exponent;
+        // For nonzero values, the adjusted exponent depends on the stored
+        // coefficient and scale, regardless of the declared quantum.
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value.Value, bits);
+        var coefficient = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
+        var adjusted = -((bits[3] >> 16) & 31);
+        while (coefficient >= 10u)
+        {
+            coefficient /= 10u;
+            adjusted++;
+        }
+        return new BigInteger(adjusted);
     }
 
     public static PyDecimal CompareValue(PyDecimal value, object[] arguments, string name,

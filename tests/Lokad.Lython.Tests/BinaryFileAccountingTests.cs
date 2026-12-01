@@ -93,6 +93,33 @@ public sealed class BinaryFileAccountingTests
     }
 
     [Fact]
+    public async Task CancellationDuringFirstWindowAdmissionRefundsBeforeClose()
+    {
+        var host = new MockLythonHost();
+        host.SeedBytes("/blob", [1]);
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        using var cancellation = new CancellationTokenSource();
+        var context = new LythonRuntime.ExecutionContext(host,
+            new LythonRunOptions { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob",
+            LythonRuntime.FileOpenMode.Read, context, Span, false);
+        var before = budget.ReservedBytes;
+        hook.AfterGrowth = _ => cancellation.Cancel();
+        try
+        {
+            var failure = Assert.Throws<LythonRuntimeException>(() => handle.TryMoveNext());
+            Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+            Assert.Equal(before, budget.ReservedBytes);
+            Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+            Assert.Equal(0, host.RangedReadCount);
+        }
+        finally { handle.Exit(); }
+        Assert.Equal(1, host.ClosedFileCount);
+    }
+
+    [Fact]
     public async Task CloseReleasesReaderWindowExactlyOnce()
     {
         var host = new MockLythonHost();

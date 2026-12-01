@@ -108,6 +108,11 @@ public sealed class BinaryFileCompatibilityTests
 
     public static IEnumerable<object[]> PythonControls()
     {
+        var boundaryInput = Convert.ToHexString(System.Text.Encoding.ASCII.GetBytes(
+            new string('a', 1024) + "\n" + new string('b', 1023) + "\ntail"));
+        yield return new object[] { "binary-readline-crosses-scan-block",
+            "with open('source.bin','rb') as f:\n    print(len(f.readline()),f.tell())\n    print(len(f.readline(1023)),f.tell())\n    print(repr(f.readline()),repr(next(f)),list(f))\n",
+            "1025 1025\n1023 2048\nb'\\n' b'tail' []\n", boundaryInput, boundaryInput, null! };
         yield return new object[] { "binary-text-option-type-priority", "def attempt(options):\n    try:\n        handle=open('source.bin','rb',**options)\n        handle.close(); print('opened')\n    except Exception as error: print(type(error).__name__)\nfor options in [{'encoding':1},{'errors':1},{'newline':1},{'encoding':'utf-8','errors':1},{'encoding':1,'errors':'strict'},{'buffering':'bad','encoding':'utf-8'}]:\n    attempt(options)\n", "TypeError\nTypeError\nTypeError\nTypeError\nTypeError\nTypeError\n", "00ff410d0a420a656e64", "00ff410d0a420a656e64", null! };
         yield return new object[] { "binary-buffering-type-range", "def attempt(value):\n    try:\n        handle=open('source.bin','rb',buffering=value)\n        handle.close(); print('opened')\n    except Exception as error: print(type(error).__name__)\nfor value in [None,1.5,'bad',10**100,-10**100,4096,-2]: attempt(value)\n", "TypeError\nTypeError\nTypeError\nOverflowError\nOverflowError\nopened\nopened\n", "00ff410d0a420a656e64", "00ff410d0a420a656e64", null! };
         yield return new object[] { "binary-buffering-index-effects", "from pathlib import Path\nclass Buffer:\n    def __index__(self):\n        print('buffer',Path('source.bin').read_bytes()[0])\n        return 4096\nwith open('source.bin','rb',buffering=Buffer()) as f:\n    print(f.read(2).hex())\nwith Path('source.bin').open('rb',buffering=Buffer()) as f:\n    print(f.read(2).hex())\n", "buffer 0\n00ff\nbuffer 0\n00ff\n", "00ff410d0a420a656e64", "00ff410d0a420a656e64", null! };

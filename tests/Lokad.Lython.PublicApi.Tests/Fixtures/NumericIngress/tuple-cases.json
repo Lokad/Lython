@@ -1,5 +1,10 @@
 [
   {
+    "name": "adjusted-decimal-quantum-and-decade-boundaries",
+    "source": "from decimal import Decimal\nfor text in ('0E+200','-0.00','-0.00999','1E-28','1.000','9.9999','-10.00','1E+27','9999999999999999999999999999','79228162514264337593543950335'):\n print(text,Decimal(text).adjusted())",
+    "output": "0E+200 200\n-0.00 -2\n-0.00999 -3\n1E-28 -28\n1.000 0\n9.9999 0\n-10.00 1\n1E+27 27\n9999999999999999999999999999 27\n79228162514264337593543950335 28\n"
+  },
+  {
     "name": "tuple-sign-copy-keeps-quantum-and-fresh-digits",
     "source": "from decimal import Decimal, getcontext\ngetcontext().prec=1\nfor text in ('-7.50','7.50','-0.00','0.00'):\n negated=Decimal(text).copy_negate()\n first, second=negated.as_tuple(), negated.as_tuple()\n print(negated,first,first.digits is second.digits)",
     "output": "7.50 DecimalTuple(sign=0, digits=(7, 5, 0), exponent=-2) False\n-7.50 DecimalTuple(sign=1, digits=(7, 5, 0), exponent=-2) False\n0.00 DecimalTuple(sign=0, digits=(0,), exponent=-2) False\n-0.00 DecimalTuple(sign=1, digits=(0,), exponent=-2) False\n"
