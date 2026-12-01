@@ -60,7 +60,7 @@ internal sealed partial class Parser
             if (next == Token.Assign)
             {
                 ReadToken();
-                var target = UnwrapParenthesizedTarget(prefix);
+                var target = UnwrapParentheses(prefix);
                 return TryConvertExpressionToAssignmentTarget(target, out var assignment)
                     ? ParseAssignmentAfterFirstTarget(assignment.RequireNotNull(), startPosition)
                     : AddUnsupportedAssignmentTarget(target);
@@ -81,7 +81,7 @@ internal sealed partial class Parser
     // annotation metadata. Tuple/list targets remain invalid annotations.
     private StatementSyntax? ParseComplexAnnotatedAssignment(ExpressionSyntax target, int startPosition)
     {
-        AssignmentTargetSyntax? assignmentTarget = UnwrapParenthesizedTarget(target) switch
+        AssignmentTargetSyntax? assignmentTarget = UnwrapParentheses(target) switch
         {
             IdentifierExpressionSyntax identifier => new NameAssignmentTargetSyntax(identifier.Name, identifier.Span),
             SubscriptExpressionSyntax subscript => new SubscriptAssignmentTargetSyntax(subscript.Target, subscript.Index, subscript.Span),
@@ -453,16 +453,14 @@ internal sealed partial class Parser
         };
     }
 
-    // Parentheses never change the target like CPython; other
-    // shapes stay unsupported.
-    private static ExpressionSyntax UnwrapParenthesizedTarget(ExpressionSyntax target)
+    private static ExpressionSyntax UnwrapParentheses(ExpressionSyntax expression)
     {
-        while (target is ParenthesizedExpressionSyntax parenthesized)
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
         {
-            target = parenthesized.Inner;
+            expression = parenthesized.Inner;
         }
 
-        return target;
+        return expression;
     }
 
     private static bool TryConvertExpressionToAssignmentTarget(ExpressionSyntax expression, out AssignmentTargetSyntax? target)
@@ -471,7 +469,7 @@ internal sealed partial class Parser
     private static bool TryConvertAssignmentTarget(ExpressionSyntax expression, bool isStarred,
         LythonSourceSpan? groupSpan, out AssignmentTargetSyntax? target)
     {
-        expression = UnwrapParenthesizedTarget(expression);
+        expression = UnwrapParentheses(expression);
         target = expression switch
         {
             IdentifierExpressionSyntax identifier =>

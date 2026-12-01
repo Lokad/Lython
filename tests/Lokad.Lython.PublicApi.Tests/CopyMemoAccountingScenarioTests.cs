@@ -8,17 +8,20 @@ namespace Lokad.Lython.PublicApi.Tests;
 /// </summary>
 public sealed class CopyMemoAccountingScenarioTests
 {
-    [Fact]
-    public async Task RepeatedScalarCopiesHoldNoMemoCharge()
+    [Theory]
+    [InlineData("1")]
+    [InlineData("(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)")]
+    public async Task RepeatedUnchangedCopiesHoldNoResultOrMemoCharge(string value)
     {
-        // Scalar copies never touch the memo, so only its construction backing
-        // can accumulate: 500 operations must fit in 64KiB.
+        // The reused result owns no newly allocated storage. Tuple staging and
+        // internal memo storage must return their funding after each copy.
         var script = new LythonEngine(Utf8RegexProvider.Instance).Compile(
-            """
+            $$"""
             import copy
+            src = {{value}}
             i = 0
             while i < 500:
-                m = copy.deepcopy(1)
+                m = copy.deepcopy(src)
                 i = i + 1
             return 0
             """);

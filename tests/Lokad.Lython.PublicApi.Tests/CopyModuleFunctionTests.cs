@@ -24,6 +24,39 @@ print(mutable_copy is mutable, mutable_copy[0] is mutable[0])
         Assert.Equal("True\nFalse False\n", result.StandardOutput);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeepCopyTupleKeepsMemoAuthoritativeWithoutExposingAPartialTuple(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile(
+            """
+import copy
+
+class Probe:
+    def __deepcopy__(self, memo):
+        assert id(self.source) not in memo
+        return self
+
+probe = Probe()
+original = (probe,)
+probe.source = original
+memo = {}
+assert copy.deepcopy(original, memo) is original
+assert id(original) not in memo
+
+source = []
+root = (source,)
+source.append(root)
+result = copy.deepcopy(root)
+return result is not root and result[0][0] is result
+""");
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(true, result.ReturnValue);
+    }
+
     [Fact]
     public void CopyModule_Functions_HaveDirectCoverage()
     {

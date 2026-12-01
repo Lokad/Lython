@@ -221,7 +221,7 @@ __lython_file.close()
     public void ArgparseModule_FileType_UsesHostMediatedTextOpen()
     {
         var host = new MockLythonHost();
-        host.WriteText("/in.txt", "hello");
+        host.SeedFile("/in.txt", "hello");
 
         var result = new LythonEngine(Utf8RegexProvider.Instance).Run(
             """

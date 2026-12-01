@@ -121,6 +121,35 @@ with gzip.open("/repo/data.gz", "rt") as reader:
         Assert.True(host.CompletedAsynchronously > 0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TextReadRetainsValuesAndCarriesSplitScalarAndNewline(bool asynchronous)
+    {
+        // CPython gzip.compress with mtime=0, for x*8191 + 🌍 + y*8188 + CRLF + tail.
+        var fixture = Convert.FromHexString("1f8b08000000000002ffedc1310900201000c05d30a4a3e0e8f076d00c563482391eee2e020000000000000048eedd7d1600000000000000905a2db3f5f10106dde80f05400000");
+        var immediate = new MockLythonHost();
+        var delayed = new DelayedLythonHost();
+        immediate.SeedBytes("/data.gz", fixture);
+        delayed.SeedBytes("/data.gz", fixture);
+        using var script = new LythonEngine().Compile("""
+            import gzip
+            with gzip.open('data.gz', 'rt', encoding='utf-8') as stream:
+                first = stream.read(8190)
+                assert stream.read(2) == 'x🌍'
+                assert stream.readline() == 'y' * 8188 + '\n'
+                assert stream.read() == 'tail'
+            assert first == 'x' * 8190
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(delayed, options) : script.Run(immediate, options))
+            Assert.True(result.Success, Describe(result));
+        Assert.Equal(0, budget.ReservedBytes);
+        if (asynchronous) Assert.True(delayed.CompletedAsynchronously > 0);
+    }
+
     [Fact]
     public async Task TextReadArgumentsArePositionalAndValidatedBeforeClosedState()
     {

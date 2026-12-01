@@ -247,21 +247,19 @@ internal sealed partial class Parser
 
     private bool TryConvertDataclassDecorator(ExpressionSyntax expression, LythonSourceSpan span, out DataclassDecoratorSyntax? decorator)
     {
+        var target = expression is CallExpressionSyntax call ? call.Target : expression;
+        if (!IsDataclassDecoratorTarget(target))
+        {
+            decorator = null;
+            return false;
+        }
+
         var options = DataclassDecoratorSyntax.CreateDefault(span);
 
         switch (expression)
         {
-            case IdentifierExpressionSyntax { Name: "dataclass" }:
-                decorator = options;
-                return true;
-            case MemberExpressionSyntax
-            {
-                Target: IdentifierExpressionSyntax { Name: "dataclasses" },
-                MemberName: "dataclass"
-            }:
-                decorator = options;
-                return true;
-            case CallExpressionSyntax { Target: var target, Arguments: var arguments } when IsDataclassDecoratorTarget(target):
+            case CallExpressionSyntax { Arguments: var arguments }:
+                var seen = arguments.Count > 1 ? new HashSet<string>(StringComparer.Ordinal) : null;
                 foreach (var argument in arguments)
                 {
                     if (argument.Kind is not CallArgumentKind.Keyword)
@@ -271,7 +269,14 @@ internal sealed partial class Parser
                         return true;
                     }
 
-                    if (argument.Expression is not BooleanLiteralExpressionSyntax boolean)
+                    if (seen?.Add(argument.KeywordName) == false)
+                    {
+                        AddDiagnostic("LA1100", "Repeated keyword argument.", expression.Span);
+                        decorator = null;
+                        return true;
+                    }
+
+                    if (UnwrapParentheses(argument.Expression) is not BooleanLiteralExpressionSyntax boolean)
                     {
                         AddDiagnostic("LA1110", "@dataclass options expect True or False.", argument.Expression.Span);
                         decorator = null;
@@ -324,8 +329,8 @@ internal sealed partial class Parser
                 decorator = options;
                 return true;
             default:
-                decorator = null;
-                return false;
+                decorator = options;
+                return true;
         }
     }
 

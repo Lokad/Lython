@@ -4,6 +4,35 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class DataclassesModuleFunctionTests
 {
+    [Fact]
+    public async Task DataclassDecoratorOptionsAcceptGroupedBooleans()
+    {
+        await AssertBothModes("""
+            from dataclasses import dataclass
+
+            @dataclass(frozen=(True))
+            class Box:
+                value: int
+
+            print(Box(4), Box.__dataclass_params__.frozen)
+            """, "Box(value=4) True\n");
+    }
+
+    [Fact]
+    public void DataclassDecoratorOptionsRejectRepeatedKeywords()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            from dataclasses import dataclass
+
+            @dataclass(init=True, init=False)
+            class Box:
+                value: int
+            """);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA1100" &&
+            d.Message.Contains("Repeated keyword argument", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("field", false)]
     [InlineData("field", true)]

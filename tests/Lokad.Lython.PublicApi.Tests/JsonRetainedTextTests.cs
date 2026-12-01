@@ -117,7 +117,7 @@ public sealed class JsonRetainedTextTests
             Task<LythonExecutionResult> Run()
             {
                 var host = new MockLythonHost();
-                host.WriteText("/input.json", document);
+                host.SeedFile("/input.json", document);
                 return asynchronous ? script.RunAsync(host, options)
                     : Task.FromResult(script.Run(host, options));
             }

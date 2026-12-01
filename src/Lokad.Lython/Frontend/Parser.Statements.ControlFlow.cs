@@ -116,7 +116,7 @@ internal sealed partial class Parser
             target = new TupleLiteralExpressionSyntax(items, Merge(target.Span, items[^1].Span));
         }
 
-        target = UnwrapParenthesizedTarget(target);
+        target = UnwrapParentheses(target);
         return target switch
         {
             IdentifierExpressionSyntax or SubscriptExpressionSyntax or SliceExpressionSyntax or MemberExpressionSyntax => new DeleteStatementSyntax(target, Merge(delToken, target.Span)),
@@ -150,7 +150,7 @@ internal sealed partial class Parser
             return false;
         }
 
-        return UnwrapParenthesizedTarget(item.Expression) switch
+        return UnwrapParentheses(item.Expression) switch
         {
             IdentifierExpressionSyntax or SubscriptExpressionSyntax or SliceExpressionSyntax or MemberExpressionSyntax => true,
             TupleLiteralExpressionSyntax tuple => IsSupportedDeleteDisplay(tuple.Items),

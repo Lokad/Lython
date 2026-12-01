@@ -71,27 +71,13 @@ internal sealed partial class MockLythonHost : ILythonHost, ILythonSynchronousHo
     public int RangedReadCount { get; private set; }
     public int MaxRangeBytesServed { get; private set; }
 
-    private ValueTask WriteContent(string path, ReadOnlyMemory<byte> bytes, bool append, bool text, CancellationToken cancellationToken)
+    private void SeedContent(string path, ReadOnlySpan<byte> bytes)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (text) _ = Utf8.GetCharCount(bytes.Span);
         path = NormalizePath(path);
-        var failures = _writeFailures;
-        if (failures.TryGetValue(path, out var failure)) throw new InvalidOperationException(failure);
-        var next = _nextWriteFailures;
-        if (next.Remove(path, out failure)) throw new InvalidOperationException(failure);
+        if (_writeFailures.TryGetValue(path, out var failure) || _nextWriteFailures.Remove(path, out failure))
+            throw new InvalidOperationException(failure);
         EnsureDirectory(ParentOf(path));
-        var entry = _files.GetValueOrDefault(path);
-        var prefix = append ? entry?.Bytes : null;
-        if (prefix is null) SetFileBytes(path, bytes.ToArray());
-        else
-        {
-            var combined = new byte[checked(prefix.Length + bytes.Length)];
-            prefix.CopyTo(combined, 0);
-            bytes.CopyTo(combined.AsMemory(prefix.Length));
-            SetFileBytes(path, combined);
-        }
-        return ValueTask.CompletedTask;
+        SetFileBytes(path, bytes.ToArray());
     }
 
     public async ValueTask<bool> ExistsAsync(LythonPathRequest request, CancellationToken cancellationToken)
@@ -311,7 +297,7 @@ internal sealed partial class MockLythonHost : ILythonHost, ILythonSynchronousHo
 
     public void SeedFile(string path, string text)
     {
-        WriteText(path, text);
+        SeedContent(path, Utf8.GetBytes(text));
     }
 
     public void SeedRawTextUtf8(string path, byte[] utf8)
@@ -323,7 +309,7 @@ internal sealed partial class MockLythonHost : ILythonHost, ILythonSynchronousHo
 
     public void SeedWorkbook(string path, byte[] payload)
     {
-        WriteContent(path, payload, append: false, text: false, CancellationToken.None).GetAwaiter().GetResult();
+        SeedContent(path, payload);
     }
 
     public void SeedBytes(string path, byte[] payload) => SeedWorkbook(path, payload);
@@ -417,16 +403,6 @@ internal sealed partial class MockLythonHost : ILythonHost, ILythonSynchronousHo
         var normalized = NormalizePath(path);
         if (!_files.TryGetValue(normalized, out var file)) throw new InvalidOperationException($"File does not exist: {normalized}");
         return Utf8.GetString(file.Bytes);
-    }
-
-    public void WriteText(string path, string text)
-    {
-        WriteContent(path, Utf8.GetBytes(text), append: false, text: true, CancellationToken.None).GetAwaiter().GetResult();
-    }
-
-    public void AppendText(string path, string text)
-    {
-        WriteContent(path, Utf8.GetBytes(text), append: true, text: true, CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private void EnsureDirectory(string path)

@@ -104,13 +104,22 @@ internal sealed partial class LythonRuntime
 
         // Decoder pull: return one available native window, without forcing
         // trailer validation merely to satisfy a larger read-ahead request.
-        internal async ValueTask<PyBytes> ReadTextChunkAsync(ExecutionContext caller, LythonSourceSpan span, bool asynchronous)
+        internal async ValueTask<int> ReadTextChunkAsync(Memory<byte> destination, ExecutionContext caller,
+            LythonSourceSpan span, bool asynchronous)
         {
             BeginOperation(caller, span);
             try
             {
                 await RefillAsync(span, asynchronous).ConfigureAwait(false);
-                return await ReadAsync(_eof ? 0 : _windowLength - _windowPosition, false, span, asynchronous).ConfigureAwait(false);
+                EnsureReadable(span);
+                if (_eof) return 0;
+                var count = _windowLength - _windowPosition;
+                if (count > destination.Length) throw RuntimeErrors.Runtime("gzip text chunk exceeded its window", span);
+                _services.CheckExecution(span);
+                _window.AsSpan(_windowPosition, count).CopyTo(destination.Span);
+                _windowPosition += count;
+                _position += count;
+                return count;
             }
             finally { _operationContext = null; }
         }

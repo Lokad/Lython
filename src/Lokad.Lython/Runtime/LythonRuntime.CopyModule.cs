@@ -251,13 +251,13 @@ internal sealed partial class LythonRuntime
             return clone;
         }
 
-        if (depth == CopyDepth.Shallow && value is PyDict or PySet or PyDefaultDict or PyCounter)
+        if (depth == CopyDepth.Shallow && value is PyList or PyDict or PySet or PyDefaultDict or PyCounter)
         {
-            // Native copies preserve stored hashes and aliases. Re-inserting
-            // entries would unnecessarily invoke guest hash/equality protocols.
+            // Native copies preserve aliases and any stored hashes.
             using var ambient = PyStructuralGuard.PushAmbient(context, span);
             return value switch
             {
+                PyList list => new PyList(list, context.MemoryGovernor, span),
                 PyDict dict => new PyDict(dict, context.MemoryGovernor, span),
                 PySet set => new PySet(set, context.MemoryGovernor, span),
                 PyDefaultDict dict => new PyDefaultDict(dict.DefaultFactory, dict.InnerDict, context.MemoryGovernor, span),
@@ -268,7 +268,7 @@ internal sealed partial class LythonRuntime
 
         return value switch
         {
-            PyList list => await CopyListAsync(list, depth, context, span, memo, graphDepth, asynchronous).ConfigureAwait(false),
+            PyList list => await CopyListAsync(list, context, span, memo, graphDepth, asynchronous).ConfigureAwait(false),
             PyDict dict => await CopyDictAsync(dict, context, span, memo, graphDepth, asynchronous).ConfigureAwait(false),
             PySet set => await CopySetAsync(set, context, span, memo, graphDepth, asynchronous).ConfigureAwait(false),
             PyDefaultDict defaultDict => await CopyDefaultDictAsync(defaultDict, context, span, memo, graphDepth, asynchronous).ConfigureAwait(false),
@@ -283,33 +283,40 @@ internal sealed partial class LythonRuntime
 
     private static async ValueTask<object> CopyTupleAsync(PyTuple tuple, ExecutionContext context, LythonSourceSpan span, CopyMemo? memo, int graphDepth, bool asynchronous)
     {
+        if (tuple.Count == 0) return tuple;
+
         using var backing = context.MemoryGovernor.ReserveTemporary(PyTuple.EstimateApproximateBytes(tuple.Count), span);
         var items = new object[tuple.Count];
-        var clone = PyTuple.FromReservedOwnedArray(items, context.MemoryGovernor, span, backing);
-        memo?.Remember(tuple, clone, context, span);
         var changed = false;
         for (var i = 0; i < tuple.Count; i++)
         {
-            items[i] = await CopyValueAsync(tuple[i], CopyDepth.Deep, context, span, memo, graphDepth + 1, asynchronous).ConfigureAwait(false);
-            changed |= !ReferenceEquals(items[i], tuple[i]);
+            context.CheckExecution(span);
+            var original = tuple[i];
+            items[i] = await CopyValueAsync(original, CopyDepth.Deep, context, span, memo, graphDepth + 1, asynchronous).ConfigureAwait(false);
+            changed |= !ReferenceEquals(items[i], original);
         }
 
-        if (!changed)
+        // A tuple/list cycle can complete an inner copy of this tuple through the
+        // list's memo entry. Use that canonical copy when unwinding.
+        if (memo is not null && memo.TryGet(tuple, context, span, out var existing))
         {
-            memo?.Remember(tuple, tuple, context, span);
-            return tuple;
+            return existing;
         }
 
+        if (!changed) return tuple;
+
+        var clone = PyTuple.FromReservedOwnedArray(items, context.MemoryGovernor, span, backing, context: context);
+        memo?.Remember(tuple, clone, context, span);
         return clone;
     }
 
-    private static async ValueTask<object> CopyListAsync(PyList list, CopyDepth depth, ExecutionContext context, LythonSourceSpan span, CopyMemo? memo, int graphDepth, bool asynchronous)
+    private static async ValueTask<object> CopyListAsync(PyList list, ExecutionContext context, LythonSourceSpan span, CopyMemo? memo, int graphDepth, bool asynchronous)
     {
         var clone = new PyList([], context.MemoryGovernor, span);
         memo?.Remember(list, clone, context, span);
         foreach (var item in list)
         {
-            clone.Add(depth == CopyDepth.Deep ? await CopyValueAsync(item, CopyDepth.Deep, context, span, memo, graphDepth + 1, asynchronous).ConfigureAwait(false) : item);
+            clone.Add(await CopyValueAsync(item, CopyDepth.Deep, context, span, memo, graphDepth + 1, asynchronous).ConfigureAwait(false));
             context.CheckExecution(span);
         }
 

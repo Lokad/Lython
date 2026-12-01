@@ -31,7 +31,6 @@ internal sealed partial class LythonRuntime
             private readonly GzipFileObject? _gzip;
             private ExecutionContext? _gzipCaller;
             private LythonSourceSpan? _gzipSpan;
-            private bool _gzipAsynchronous;
             private readonly ExecutionState _services;
             private readonly TextEncodingMode _encoding;
             private TextEncodingMode _decodingEncoding;
@@ -89,7 +88,7 @@ internal sealed partial class LythonRuntime
             internal async ValueTask<PyString> ReadGzipAsync(long size, bool line, ExecutionContext caller, LythonSourceSpan span, bool asynchronous)
             {
                 if (_gzipCaller is not null) throw RuntimeErrors.Value("reentrant gzip text read", span);
-                _gzipCaller = caller; _gzipSpan = span; _gzipAsynchronous = asynchronous;
+                _gzipCaller = caller; _gzipSpan = span;
                 try
                 {
                     // The materialized result has an int-sized representation;
@@ -99,15 +98,6 @@ internal sealed partial class LythonRuntime
                         : line ? ReadLine(count) : Read(count);
                 }
                 finally { _gzipCaller = null; _gzipSpan = null; }
-            }
-
-            private async ValueTask PullGzipAsync()
-            {
-                EnsureRaw();
-                EnsureNotReleased();
-                var bytes = await _gzip!.ReadTextChunkAsync(_gzipCaller!, _gzipSpan!, _gzipAsynchronous).ConfigureAwait(false);
-                try { EnsureNotReleased(); AcceptGzipPayload(bytes.Memory); }
-                finally { _services.MemoryGovernor.RefundUnpublishedValue(bytes); }
             }
 
             internal void SetLengthHint(long? length)
@@ -145,7 +135,7 @@ internal sealed partial class LythonRuntime
             internal async ValueTask<int> ReadGzipSymbolAsync(ExecutionContext caller, LythonSourceSpan span, bool asynchronous)
             {
                 if (_gzipCaller is not null) throw RuntimeErrors.Value("reentrant gzip text read", span);
-                _gzipCaller = caller; _gzipSpan = span; _gzipAsynchronous = asynchronous;
+                _gzipCaller = caller; _gzipSpan = span;
                 try { return await ReadSymbolAsync(asynchronous).ConfigureAwait(false); }
                 finally { _gzipCaller = null; _gzipSpan = null; }
             }
@@ -805,15 +795,14 @@ internal sealed partial class LythonRuntime
             private async ValueTask PullCoreAsync(bool asynchronous)
             {
                 EnsureNotReleased();
-                if (_gzip is not null)
-                {
-                    await PullGzipAsync().ConfigureAwait(false);
-                    return;
-                }
                 _services.CheckExecution(null);
                 EnsureRaw();
                 EnsureNotReleased();
-                var count = await _file!.ReadAsync(_raw!.AsMemory(_rawLength, _windowBytes), null, asynchronous).ConfigureAwait(false);
+                // The active read retains this destination across the actual pull.
+                var destination = _raw!.AsMemory(_rawLength, _windowBytes);
+                var count = _gzip is not null
+                    ? await _gzip.ReadTextChunkAsync(destination, _gzipCaller!, _gzipSpan!, asynchronous).ConfigureAwait(false)
+                    : await _file!.ReadAsync(destination, null, asynchronous).ConfigureAwait(false);
                 EnsureNotReleased();
                 AcceptCount(count);
             }
@@ -844,14 +833,6 @@ internal sealed partial class LythonRuntime
                     _services.MemoryGovernor.ReleaseReserved(length);
                     throw;
                 }
-            }
-
-            private void AcceptGzipPayload(ReadOnlyMemory<byte> payload)
-            {
-                Debug.Assert(_raw is not null && _rawLength + _windowBytes <= _raw.Length, "chunked carry overflowed its window");
-                if (payload.Length > _windowBytes) throw RuntimeErrors.Runtime("gzip text chunk exceeded its window", _gzipSpan);
-                payload.Span.CopyTo(_raw!.AsSpan(_rawLength));
-                AcceptCount(payload.Length);
             }
 
             private void AcceptCount(int count)
