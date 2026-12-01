@@ -65,12 +65,6 @@ internal static partial class PyStringOps
     public static PyList SplitLines(PyString value)
         => SplitLines(value, false, null, null);
 
-    public static PyList SplitLines(PyString value, bool keepEnds)
-        => SplitLines(value, keepEnds, null, null);
-
-    public static PyList SplitLines(PyString value, bool keepEnds, MemoryGovernor? governor)
-        => SplitLines(value, keepEnds, governor, null);
-
     public static PyList SplitLines(PyString value, bool keepEnds, MemoryGovernor? governor, LythonSourceSpan? span,
         LythonRuntime.ExecutionContext? context = null)
         => SplitLineRanges(value, keepEnds, governor, span, context);
@@ -78,58 +72,24 @@ internal static partial class PyStringOps
     public static PyList SplitWhitespace(PyString value)
         => SplitWhitespace(value, null, null);
 
-    public static PyList SplitWhitespace(PyString value, MemoryGovernor? governor)
-        => SplitWhitespace(value, governor, null);
-
     public static PyList SplitWhitespace(PyString value, MemoryGovernor? governor, LythonSourceSpan? span,
         LythonRuntime.ExecutionContext? context = null)
         => SplitCore(value, -1, false, governor, span, context);
-
-    public static PyList SplitWhitespace(PyString value, int maxSplit)
-        => SplitWhitespace(value, maxSplit, null, null);
-
-    public static PyList SplitWhitespace(PyString value, int maxSplit, MemoryGovernor? governor)
-        => SplitWhitespace(value, maxSplit, governor, null);
 
     public static PyList SplitWhitespace(PyString value, int maxSplit, MemoryGovernor? governor, LythonSourceSpan? span,
         LythonRuntime.ExecutionContext? context = null)
         => SplitCore(value, maxSplit, false, governor, span, context);
 
     public static PyList Split(PyString value, PyString separator)
-        => Split(value, separator, null, null);
-
-    public static PyList Split(PyString value, PyString separator, MemoryGovernor? governor)
-        => Split(value, separator, governor, null);
-
-    public static PyList Split(PyString value, PyString separator, MemoryGovernor? governor, LythonSourceSpan? span,
-        LythonRuntime.ExecutionContext? context = null)
-        => SplitCore(value, -1, false, governor, span, context, separator: separator);
-
-    public static PyList Split(PyString value, PyString separator, int maxSplit)
-        => Split(value, separator, maxSplit, null, null);
-
-    public static PyList Split(PyString value, PyString separator, int maxSplit, MemoryGovernor? governor)
-        => Split(value, separator, maxSplit, governor, null);
+        => Split(value, separator, -1, null, null);
 
     public static PyList Split(PyString value, PyString separator, int maxSplit, MemoryGovernor? governor, LythonSourceSpan? span,
         LythonRuntime.ExecutionContext? context = null)
         => SplitCore(value, maxSplit, false, governor, span, context, separator: separator);
 
-    public static PyList RSplitWhitespace(PyString value, int maxSplit)
-        => RSplitWhitespace(value, maxSplit, null, null);
-
-    public static PyList RSplitWhitespace(PyString value, int maxSplit, MemoryGovernor? governor)
-        => RSplitWhitespace(value, maxSplit, governor, null);
-
     public static PyList RSplitWhitespace(PyString value, int maxSplit, MemoryGovernor? governor, LythonSourceSpan? span,
         LythonRuntime.ExecutionContext? context = null)
         => SplitCore(value, maxSplit, maxSplit >= 0, governor, span, context);
-
-    public static PyList RSplit(PyString value, PyString separator, int maxSplit)
-        => RSplit(value, separator, maxSplit, null, null);
-
-    public static PyList RSplit(PyString value, PyString separator, int maxSplit, MemoryGovernor? governor)
-        => RSplit(value, separator, maxSplit, governor, null);
 
     public static PyList RSplit(PyString value, PyString separator, int maxSplit, MemoryGovernor? governor, LythonSourceSpan? span,
         LythonRuntime.ExecutionContext? context = null)
@@ -141,8 +101,6 @@ internal static partial class PyStringOps
 
     public static PyString RStrip(PyString value, PyString? chars = null) => SliceTrimmed(value, trimStart: false, trimEnd: true, chars);
 
-    public static BigInteger Find(PyString value, PyString needle) => new(value.Find(needle));
-
     // Callers prepare one validated UTF-8 window; only index results need
     // scalar conversion. Tuple affixes reuse the same borrowed window.
     public static BigInteger Find(PyString value, PyString needle, int startByte, int endByte)
@@ -153,7 +111,7 @@ internal static partial class PyStringOps
 
     public static BigInteger RFind(PyString value, PyString needle, int startByte, int endByte)
     {
-        var found = LastIndexOfBytes(value.Utf8Span[startByte..endByte], needle.Utf8Span);
+        var found = value.Utf8Span[startByte..endByte].LastIndexOf(needle.Utf8Span);
         return new(found < 0 ? -1 : value.ByteIndexToRuneIndex(startByte + found));
     }
 
@@ -182,12 +140,6 @@ internal static partial class PyStringOps
     public static bool EndsWith(PyString value, PyString suffix, int startByte, int endByte)
         => value.Utf8Span[startByte..endByte].EndsWith(suffix.Utf8Span);
 
-    public static PyTuple Partition(PyString value, PyString separator)
-        => Partition(value, separator, null, null);
-
-    public static PyTuple Partition(PyString value, PyString separator, MemoryGovernor? governor)
-        => Partition(value, separator, governor, null);
-
     public static PyTuple Partition(PyString value, PyString separator, MemoryGovernor? governor, LythonSourceSpan? span)
     {
         if (separator.Length == 0)
@@ -207,12 +159,6 @@ internal static partial class PyStringOps
             ], governor, span);
     }
 
-    public static PyTuple RPartition(PyString value, PyString separator)
-        => RPartition(value, separator, null, null);
-
-    public static PyTuple RPartition(PyString value, PyString separator, MemoryGovernor? governor)
-        => RPartition(value, separator, governor, null);
-
     public static PyTuple RPartition(PyString value, PyString separator, MemoryGovernor? governor, LythonSourceSpan? span)
     {
         if (separator.Length == 0)
@@ -220,7 +166,7 @@ internal static partial class PyStringOps
             throw new InvalidOperationException("empty separator");
         }
 
-        var index = LastIndexOfBytes(value.Utf8Span, separator.Utf8Span);
+        var index = value.Utf8Span.LastIndexOf(separator.Utf8Span);
         return index < 0
             ? CreateTuple([PyString.Empty, PyString.Empty, value], governor, span)
             : CreateTuple([
@@ -233,44 +179,17 @@ internal static partial class PyStringOps
     private static PyTuple CreateTuple(IEnumerable<object> items, MemoryGovernor? governor, LythonSourceSpan? span)
         => governor is null ? new PyTuple(items) : new PyTuple(items, governor, span);
 
-    public static PyString Center(PyString value, int width)
-        => Center(value, width, null);
-
-    public static PyString Center(PyString value, int width, PyString? fillChar)
-    {
-        return Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Center, value.OwnerMemoryGovernor, PyStructuralGuard.AmbientSpan, default);
-    }
-
     internal static PyString Center(PyString value, int width, PyString? fillChar,
         MemoryGovernor governor, LythonSourceSpan span, CancellationToken cancellationToken)
         => Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Center, governor, span, cancellationToken);
-
-    public static PyString LJust(PyString value, int width)
-        => LJust(value, width, null);
-
-    public static PyString LJust(PyString value, int width, PyString? fillChar)
-    {
-        return Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Left, value.OwnerMemoryGovernor, PyStructuralGuard.AmbientSpan, default);
-    }
 
     internal static PyString LJust(PyString value, int width, PyString? fillChar,
         MemoryGovernor governor, LythonSourceSpan span, CancellationToken cancellationToken)
         => Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Left, governor, span, cancellationToken);
 
-    public static PyString RJust(PyString value, int width)
-        => RJust(value, width, null);
-
-    public static PyString RJust(PyString value, int width, PyString? fillChar)
-    {
-        return Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Right, value.OwnerMemoryGovernor, PyStructuralGuard.AmbientSpan, default);
-    }
-
     internal static PyString RJust(PyString value, int width, PyString? fillChar,
         MemoryGovernor governor, LythonSourceSpan span, CancellationToken cancellationToken)
         => Pad(value, width, fillChar ?? PyString.FromString(" "), PadMode.Right, governor, span, cancellationToken);
-
-    public static PyString ZFill(PyString value, int width)
-        => ZFill(value, width, value.OwnerMemoryGovernor, PyStructuralGuard.AmbientSpan, default);
 
     internal static PyString ZFill(PyString value, int width, MemoryGovernor? governor,
         LythonSourceSpan? span, CancellationToken cancellationToken)

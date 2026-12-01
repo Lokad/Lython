@@ -237,15 +237,15 @@ internal static class PythonTokenization
             _position = end;
         }
 
-        private int Digits(int start, int radix = 10)
+        private int Digits(int start, int digitLimit = 10)
         {
-            if (start >= source.Length || Digit(source[start]) >= radix) return start;
+            if (start >= source.Length || Digit(source[start]) >= digitLimit) return start;
             var end = start + 1;
             while (end < source.Length)
             {
                 CheckCancellation(cancellationToken, end);
-                if (Digit(source[end]) < radix) end++;
-                else if (source[end] == '_' && end + 1 < source.Length && Digit(source[end + 1]) < radix) end += 2;
+                if (Digit(source[end]) < digitLimit) end++;
+                else if (source[end] == '_' && end + 1 < source.Length && Digit(source[end + 1]) < digitLimit) end += 2;
                 else break;
             }
             return end;
@@ -266,19 +266,14 @@ internal static class PythonTokenization
             var end = start;
             var token = Token.Integer;
             var decimalEnd = Digits(start);
+            var nonzeroAfterLeadingZero = false;
             if (decimalEnd > start)
             {
                 end = decimalEnd;
                 if (source[start] == '0')
                 {
-                    end = start + 1;
-                    while (end < source.Length)
-                    {
-                        CheckCancellation(cancellationToken, end);
-                        if (source[end] == '0') end++;
-                        else if (source[end] == '_' && end + 1 < source.Length && source[end + 1] == '0') end += 2;
-                        else break;
-                    }
+                    end = Digits(start, digitLimit: 1);
+                    nonzeroAfterLeadingZero = end < decimalEnd;
                     if (start + 1 < source.Length && source[start + 1] is 'x' or 'X' or 'o' or 'O' or 'b' or 'B')
                     {
                         var radix = source[start + 1] is 'x' or 'X' ? 16 : source[start + 1] is 'o' or 'O' ? 8 : 2;
@@ -304,19 +299,19 @@ internal static class PythonTokenization
             }
             if (realEnd < source.Length && source[realEnd] is 'j' or 'J' && realEnd > start && realEnd + 1 > end)
             { end = realEnd + 1; token = Token.Imaginary; }
-            if (decimalEnd > start)
+            // Digits already checked every accepted separator. Only a rejected
+            // underscore or a nonzero digit after a leading zero can extend an
+            // invalid decimal token, and a longer real/imaginary token wins.
+            if (decimalEnd > start &&
+                (nonzeroAfterLeadingZero || decimalEnd < source.Length && source[decimalEnd] == '_'))
             {
-                var raw = start;
-                var doubleUnderscore = false;
-                var nonzero = false;
+                var raw = decimalEnd;
                 while (raw < source.Length && (IsDigit(source[raw]) || source[raw] == '_'))
                 {
                     CheckCancellation(cancellationToken, raw);
-                    nonzero |= source[raw] is >= '1' and <= '9';
-                    doubleUnderscore |= raw > start && source[raw] == '_' && source[raw - 1] == '_';
                     raw++;
                 }
-                if (raw >= end && (doubleUnderscore || source[raw - 1] == '_' || source[start] == '0' && nonzero))
+                if (raw >= end)
                 { end = raw; token = Token.MalformedNumber; }
             }
             Add(token, start, end - start);

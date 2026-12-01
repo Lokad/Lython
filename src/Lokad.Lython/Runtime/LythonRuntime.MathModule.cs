@@ -244,8 +244,8 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("ValueError", "both points must have the same number of dimensions", span);
             }
 
-            await using var pCursor = PyIteration.Cursor.Create(arguments[0], span, context);
-            await using var qCursor = PyIteration.Cursor.Create(arguments[1], span, context);
+            await using var pCursor = await PyIteration.Cursor.CreateAsync(arguments[0], span, context).ConfigureAwait(false);
+            await using var qCursor = await PyIteration.Cursor.CreateAsync(arguments[1], span, context).ConfigureAwait(false);
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
             var differences = new List<double>();
             long charged = 0;
@@ -411,12 +411,7 @@ internal sealed partial class LythonRuntime
 
         private static object Remainder(BorrowedBuiltinArguments arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            var (x, y) = ExpectBinaryReal(arguments, "math.remainder", span, context);
-            if (y == 0.0 || double.IsInfinity(x))
-            {
-                throw new LythonRuntimeException("ValueError", "math domain error", span);
-            }
-
+            var (x, y) = ExpectRemainderOperands(arguments, "math.remainder", span, context);
             return Math.IEEERemainder(x, y);
         }
 
@@ -595,7 +590,6 @@ internal sealed partial class LythonRuntime
             using var pCursor = PyIteration.Cursor.Create(arguments[0], span, context);
             using var qCursor = PyIteration.Cursor.Create(arguments[1], span, context);
             object total = BigInteger.Zero;
-            var pairs = 0;
             while (true)
             {
                 var pNext = pCursor.TryMoveNext();
@@ -632,7 +626,6 @@ internal sealed partial class LythonRuntime
                 }
 
                 total = EvaluateAdd(total, product, context, span);
-                pairs++;
                 context.CheckExecution(span);
             }
 
@@ -650,10 +643,9 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("ValueError", "Inputs are not the same length", span);
             }
 
-            await using var pCursor = PyIteration.Cursor.Create(arguments[0], span, context);
-            await using var qCursor = PyIteration.Cursor.Create(arguments[1], span, context);
+            await using var pCursor = await PyIteration.Cursor.CreateAsync(arguments[0], span, context).ConfigureAwait(false);
+            await using var qCursor = await PyIteration.Cursor.CreateAsync(arguments[1], span, context).ConfigureAwait(false);
             object total = BigInteger.Zero;
-            var pairs = 0;
             while (true)
             {
                 var pNext = await pCursor.TryMoveNextAsync().ConfigureAwait(false);
@@ -686,7 +678,6 @@ internal sealed partial class LythonRuntime
                 }
 
                 total = EvaluateAdd(total, product, context, span);
-                pairs++;
                 context.CheckExecution(span);
             }
 

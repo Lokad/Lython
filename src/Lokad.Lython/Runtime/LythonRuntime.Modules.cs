@@ -266,35 +266,41 @@ internal sealed partial class LythonRuntime
 
         private static object Hypot(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            _ = context;
             if (arguments.Length == 0)
             {
                 return 0.0;
             }
 
-            var max = 0.0;
+            using var storage = context.MemoryGovernor.ReserveTemporary(checked(32L + 8L * arguments.Length), span);
+            context.CheckExecution(span);
             var values = new double[arguments.Length];
+            var max = 0.0;
+            var hasInfinity = false;
             for (var i = 0; i < arguments.Length; i++)
             {
-                var value = Math.Abs(ExpectReal(arguments[i], "math.hypot", span));
-                if (double.IsPositiveInfinity(value))
-                {
-                    return double.PositiveInfinity;
-                }
-
+                if ((i & 63) == 0) context.CheckExecution(span);
+                var argument = arguments[i];
+                if (!PyNumberOps.TryAsNumber(argument, out var number))
+                    throw RuntimeErrors.Type("must be real number, not " + RuntimeErrors.OperandTypeName(argument), span);
+                if (!PyNumberOps.TryToDoubleChecked(number, out var converted))
+                    throw new LythonRuntimeException("OverflowError", "int too large to convert to float", span);
+                var value = Math.Abs(converted);
+                hasInfinity |= double.IsPositiveInfinity(value);
                 values[i] = value;
                 max = Math.Max(max, value);
             }
 
+            if (hasInfinity) return double.PositiveInfinity;
             if (max == 0.0 || double.IsNaN(max))
             {
                 return max;
             }
 
             var scaled = 0.0;
-            foreach (var value in values)
+            for (var i = 0; i < values.Length; i++)
             {
-                var ratio = value / max;
+                if ((i & 63) == 0) context.CheckExecution(span);
+                var ratio = values[i] / max;
                 scaled += ratio * ratio;
             }
 
@@ -303,13 +309,20 @@ internal sealed partial class LythonRuntime
 
         private static object Fmod(BorrowedBuiltinArguments arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            var (x, y) = ExpectBinaryReal(arguments, "math.fmod", span, context);
-            if (y == 0.0 || double.IsInfinity(x))
+            var (x, y) = ExpectRemainderOperands(arguments, "math.fmod", span, context);
+            return x % y;
+        }
+
+        private static (double X, double Y) ExpectRemainderOperands(BorrowedBuiltinArguments arguments, string owner,
+            LythonSourceSpan span, ExecutionContext context)
+        {
+            var (x, y) = ExpectBinaryReal(arguments, owner, span, context);
+            if (!double.IsNaN(x) && !double.IsNaN(y) && (y == 0.0 || double.IsInfinity(x)))
             {
                 throw new LythonRuntimeException("ValueError", "math domain error", span);
             }
 
-            return x % y;
+            return (x, y);
         }
 
         private static object CopySign(BorrowedBuiltinArguments arguments, LythonSourceSpan span, ExecutionContext context)

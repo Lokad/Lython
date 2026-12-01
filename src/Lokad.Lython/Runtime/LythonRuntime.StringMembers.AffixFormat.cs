@@ -215,7 +215,7 @@ internal sealed partial class LythonRuntime
                 {
                     context.CheckExecution(span);
                     Rune.DecodeFromUtf8(source[offset..], out var rune, out var consumed);
-                    if (!TryLookupTranslation(table, rune.Value, context, span, out var mapped)) builder.Append(rune);
+                    if (!TryLookupTranslation(table, rune.Value, context, span, out var mapped)) builder.Append(source.Slice(offset, consumed));
                     else
                     {
                         context.CheckExecution(span);

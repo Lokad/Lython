@@ -286,6 +286,24 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Theory]
+    [InlineData("dist", "1.0")]
+    [InlineData("sumprod", "2")]
+    public async Task MathPairedOperationsAwaitIteratorCreation(string operation, string expected)
+    {
+        await AssertAsyncMatchesSync($$"""
+            import math
+            class Coordinate:
+                def __init__(self, value):
+                    self.value = value
+                def __iter__(self):
+                    with open('/r.txt') as stream:
+                        stream.read()
+                    return iter([self.value])
+            return str(math.{{operation}}(Coordinate(1), Coordinate(2)))
+            """, expected);
+    }
+
+    [Theory]
     [InlineData("with open(\"/r.txt\") as f:\n    return sorted(f)\n")]
     [InlineData("with open(\"/r.txt\") as f:\n    return dict(enumerate(f))\n")]
     [InlineData("from collections import Counter\nwith open(\"/r.txt\") as f:\n    return Counter(f)\n")]

@@ -40,6 +40,23 @@ public sealed class PythonTokenizationExecutionTests
     }
 
     [Theory]
+    [InlineData("0123")]
+    [InlineData("0_1")]
+    [InlineData("00_0_2")]
+    [InlineData("12__3")]
+    [InlineData("12_")]
+    public void MalformedDecimalDiagnosticsSpanTheCompleteToken(string number)
+    {
+        const string prefix = "value = ";
+        using var script = new LythonEngine().Compile(prefix + number + "\n");
+
+        Assert.False(script.IsValid);
+        var diagnostic = Assert.Single(script.Diagnostics);
+        Assert.Equal("LA1000", diagnostic.Code);
+        Assert.Equal(new LythonSourceSpan(prefix.Length, number.Length, 1, prefix.Length + 1), diagnostic.Span);
+    }
+
+    [Theory]
     [InlineData("value=1\\ \n +2\n")]
     [InlineData("value=1\\\t\n +2\n")]
     public void WhitespaceAfterAContinuationBackslashIsRejected(string source)

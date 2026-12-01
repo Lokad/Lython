@@ -349,9 +349,6 @@ internal static partial class PyStringOps
         return sawRune;
     }
 
-    internal static int LastIndexOfBytes(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle)
-        => haystack.LastIndexOf(needle);
-
     private static PyString SliceRange(PyString value, int start, int end)
     {
         if (start >= end)
