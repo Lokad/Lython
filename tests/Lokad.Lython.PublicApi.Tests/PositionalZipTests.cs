@@ -115,7 +115,16 @@ public sealed class PositionalZipTests
     [InlineData(false), InlineData(true)]
     public async Task RecognitionUsesBoundedOpenedReads(bool asynchronous)
     {
-        var host = new ZipHost(BuildArchive());
+        var archive = BuildArchive();
+        var host = new ZipHost(archive);
+        var localReads = new List<(long Offset, int Length)>();
+        var localSuffix = BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(26))
+            + BinaryPrimitives.ReadUInt16LittleEndian(archive.AsSpan(28));
+        host.PendingRead = (file, offset, destination, _) =>
+        {
+            if (offset < 30 + localSuffix) localReads.Add((offset, destination.Length));
+            return ValueTask.FromResult(file.CopyAt(offset, destination));
+        };
         var budget = new LythonMemoryBudget(256 * 1024);
         using var script = new LythonEngine().Compile("import zipfile\nreturn zipfile.is_zipfile('t.zip')");
         using (var result = asynchronous ? await script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget })
@@ -125,6 +134,7 @@ public sealed class PositionalZipTests
             Assert.Equal(true, result.ReturnValue);
             Assert.InRange(host.BytesRead, 1, 80000);
             Assert.Equal(0, host.SequentialReads);
+            Assert.Equal([(0L, 30), (30L, localSuffix)], localReads);
         }
         Assert.Equal(1, host.Closed);
         Assert.Equal(0, budget.ReservedBytes);
@@ -332,8 +342,9 @@ public sealed class PositionalZipTests
     }
 
     [Theory]
-    [InlineData(false), InlineData(true)]
-    public async Task Zip64DirectoryOffsetsStayWideWithoutAcquiringTheSparsePrefix(bool asynchronous)
+    [InlineData(false, false), InlineData(true, false)]
+    [InlineData(false, true), InlineData(true, true)]
+    public async Task Zip64DirectoryOffsetsStayWideWithoutAcquiringTheSparsePrefix(bool asynchronous, bool maximumComment)
     {
         const long bias = 1L << 32;
         var ordinary = BuildArchive();
@@ -341,18 +352,29 @@ public sealed class PositionalZipTests
         var directorySize = BinaryPrimitives.ReadUInt32LittleEndian(end[12..]);
         var directoryOffset = BinaryPrimitives.ReadUInt32LittleEndian(end[16..]);
         using var bytes = new MemoryStream();
+        long wideOffset;
+        long locatorOffset;
         using (var writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(ordinary.AsSpan(0, ordinary.Length - 22));
-            var wideOffset = (ulong)bytes.Position + (ulong)bias;
+            wideOffset = bytes.Position + bias;
             writer.Write(0x06064b50u); writer.Write(44UL);
             writer.Write((ushort)45); writer.Write((ushort)45); writer.Write(0u); writer.Write(0u);
             writer.Write(2UL); writer.Write(2UL); writer.Write((ulong)directorySize); writer.Write((ulong)directoryOffset + (ulong)bias);
-            writer.Write(0x07064b50u); writer.Write(0u); writer.Write(wideOffset); writer.Write(1u);
+            locatorOffset = bytes.Position + bias;
+            writer.Write(0x07064b50u); writer.Write(0u); writer.Write((ulong)wideOffset); writer.Write(1u);
             writer.Write(0x06054b50u); writer.Write((ushort)0); writer.Write((ushort)0);
-            writer.Write(ushort.MaxValue); writer.Write(ushort.MaxValue); writer.Write(uint.MaxValue); writer.Write(uint.MaxValue); writer.Write((ushort)0);
+            writer.Write(ushort.MaxValue); writer.Write(ushort.MaxValue); writer.Write(uint.MaxValue); writer.Write(uint.MaxValue);
+            writer.Write(maximumComment ? ushort.MaxValue : (ushort)0);
+            if (maximumComment) writer.Write(new byte[ushort.MaxValue]);
         }
         var host = new ZipHost(bytes.ToArray()) { Bias = bias };
+        var recordReads = new List<(long Offset, int Length)>();
+        host.PendingRead = (file, offset, destination, _) =>
+        {
+            recordReads.Add((offset, destination.Length));
+            return ValueTask.FromResult(file.CopyAt(offset, destination));
+        };
         var budget = new LythonMemoryBudget(256 * 1024);
         using var script = new LythonEngine().Compile("import zipfile\nwith zipfile.ZipFile('t.zip') as z:\n print(z.namelist())\n return z.read('small')");
         using (var result = asynchronous ? await script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget })
@@ -364,6 +386,9 @@ public sealed class PositionalZipTests
             Assert.InRange(host.BytesRead, 1, 80000);
             Assert.Equal(1, host.Discoveries);
             Assert.Equal(0, host.SequentialReads);
+            Assert.DoesNotContain((locatorOffset, 20), recordReads);
+            if (maximumComment) Assert.Contains((wideOffset, 56), recordReads);
+            else Assert.DoesNotContain((wideOffset, 56), recordReads);
         }
         Assert.Equal(0, budget.ReservedBytes);
     }
@@ -413,11 +438,11 @@ public sealed class PositionalZipTests
     [InlineData(false, true), InlineData(true, true)]
     public async Task ChangedMemberDataKeepsPythonErrorsAndCleanup(bool asynchronous, bool badCrc)
     {
-        var host = new ZipHost(BuildArchive());
+        var host = new ZipHost(BuildArchive(out var memberDataOffset));
         host.PendingRead = (file, offset, destination, token) =>
         {
             token.ThrowIfCancellationRequested();
-            if (destination.Length != 5) return ValueTask.FromResult(file.CopyAt(offset, destination));
+            if (offset != memberDataOffset) return ValueTask.FromResult(file.CopyAt(offset, destination));
             if (!badCrc) return ValueTask.FromResult(0); // In-place truncation after metadata inspection.
             var count = file.CopyAt(offset, destination);
             destination.Span[0] ^= 0x20;
@@ -505,11 +530,11 @@ public sealed class PositionalZipTests
         var entered = Signal(); var release = Signal(); var closing = Signal(); var retire = Signal();
         using var cancellation = new CancellationTokenSource();
         var budget = new LythonMemoryBudget(256 * 1024);
-        var host = new ZipHost(BuildArchive()) { CompletesSynchronously = false };
+        var host = new ZipHost(BuildArchive(out var memberDataOffset)) { CompletesSynchronously = false };
         host.PendingRead = async (file, offset, destination, token) =>
         {
             Assert.Equal(cancellation.Token, token);
-            if (memberRead && destination.Length != 5) return file.CopyAt(offset, destination);
+            if (memberRead && offset != memberDataOffset) return file.CopyAt(offset, destination);
             entered.TrySetResult();
             await release.Task;
             if (refuse) throw new LythonHostException(LythonHostFailureKind.MemoryAdmission, "positional input refused", requestedBytes: 1000000);
@@ -552,15 +577,23 @@ public sealed class PositionalZipTests
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static byte[] BuildArchive()
+    private static byte[] BuildArchive() => BuildArchive(out _);
+
+    private static byte[] BuildArchive(out long smallMemberDataOffset)
     {
         using var bytes = new MemoryStream();
+        int smallHeaderOffset;
         using (var archive = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
         {
             using (var padding = archive.CreateEntry("padding", CompressionLevel.NoCompression).Open()) padding.Write(new byte[1024 * 1024]);
+            smallHeaderOffset = (int)bytes.Position;
             using (var small = archive.CreateEntry("small", CompressionLevel.NoCompression).Open()) small.Write("hello"u8);
         }
-        return bytes.ToArray();
+        var payload = bytes.ToArray();
+        smallMemberDataOffset = smallHeaderOffset + 30
+            + BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(smallHeaderOffset + 26))
+            + BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(smallHeaderOffset + 28));
+        return payload;
     }
 
     private sealed class ZipHost(byte[] bytes) : ILythonHost, ILythonSynchronousHostCapability

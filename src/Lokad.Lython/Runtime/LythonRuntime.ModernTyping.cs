@@ -13,7 +13,7 @@ internal sealed partial class LythonRuntime
         parent.MemoryGovernor.Reserve(bytes, span);
         parent.MemoryGovernor.Commit(bytes);
         var scope = new ExecutionContext(parent) { IsAnnotationScope = true, IsTypeParameterScope = names != 0 };
-        RetainLocalsForLambda(parent);
+        EnableLexicalNamespaceMirroring(parent);
         return scope;
     }
 

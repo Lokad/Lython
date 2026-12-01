@@ -120,7 +120,7 @@ internal static partial class StaticBindingEngine
                 break;
 
             case ClassDefinitionStatementSyntax classDefinition:
-                if (TryBuildSimpleClassSummary(classDefinition, bindings, out var classSummary))
+                if (TryBuildDataclassSummary(classDefinition, bindings, out var classSummary))
                 {
                     bindings.Set(classDefinition.Name, AbstractValue.UserClass(classSummary, classDefinition.Span, bindings.AnalysisContext));
                 }

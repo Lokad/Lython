@@ -49,20 +49,20 @@ public sealed class TextFileOwnerStorageTests
             {
                 if (asynchronous)
                 {
-                    if (mode == "w") await Handle.ForWriteAsync("/denied", context, codec,
+                    if (mode == "w") await Handle.OpenAsync("/denied", LythonRuntime.FileOpenMode.Write, context, codec,
                         LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
-                    else await Handle.ForAppendAsync("/denied", context, codec,
+                    else await Handle.OpenAsync("/denied", LythonRuntime.FileOpenMode.Append, context, codec,
                         LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
                 }
-                else if (mode == "w") Handle.ForWrite("/denied", context, codec,
+                else if (mode == "w") Handle.Open("/denied", LythonRuntime.FileOpenMode.Write, context, codec,
                     LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
-                else Handle.ForAppend("/denied", context, codec,
+                else Handle.Open("/denied", LythonRuntime.FileOpenMode.Append, context, codec,
                     LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
             });
             Assert.Equal(0, context.MemoryGovernor.CurrentCommittedBytes);
             Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
             host.ClearFileWriteFailures();
-            context.State.CloseOpenFiles(context);
+            context.State.CloseOpenResources(context);
             Assert.False(host.Exists("/denied"));
         }
     }
@@ -74,18 +74,18 @@ public sealed class TextFileOwnerStorageTests
     {
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(Cap) },regexProvider:Utf8RegexProvider.Instance);
-        var retained = Handle.ForWrite("/retained", context); retained.Exit();
+        var retained = Handle.Open("/retained", LythonRuntime.FileOpenMode.Write, context); retained.Exit();
         var governor = context.MemoryGovernor;
         var committed = governor.CurrentCommittedBytes;
         var pressure = Cap - governor.CurrentAccountedBytes - 1;
         using var reservation = governor.ReserveTemporary(pressure, null);
-        var error = Assert.Throws<LythonRuntimeException>(() => mode == "w" ? Handle.ForWrite("/denied", context)
-            : Handle.ForAppend("/denied", context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict,
+        var error = Assert.Throws<LythonRuntimeException>(() => mode == "w" ? Handle.Open("/denied", LythonRuntime.FileOpenMode.Write, context)
+            : Handle.Open("/denied", LythonRuntime.FileOpenMode.Append, context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict,
                 LythonRuntime.TextNewlineMode.TranslateUniversal));
         Assert.Equal("MemoryError", error.ExceptionType);
         Assert.Equal(committed, governor.CurrentCommittedBytes);
         Assert.Equal(pressure, governor.CurrentReservedBytes);
-        context.State.CloseOpenFiles(context);
+        context.State.CloseOpenResources(context);
         Assert.False(await host.ExistsAsync(new LythonPathRequest("/denied", "/"), CancellationToken.None));
         Assert.True(governor.PeakAccountedBytes <= Cap);
         GC.KeepAlive(retained);
@@ -102,7 +102,7 @@ public sealed class TextFileOwnerStorageTests
         if (delayed is not null) delayed.SeedFile("/file", expected + new string('y', 32768));
         else mock!.SeedFile("/file", expected + new string('y', 32768));
         var context = new LythonRuntime.ExecutionContext((ILythonHost?)delayed ?? mock!, new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(Cap) },regexProvider:Utf8RegexProvider.Instance);
-        var handle = asynchronous ? await Handle.ForReadAsync("/file", context, LythonRuntime.TextEncodingMode.Utf8,
+        var handle = asynchronous ? await Handle.OpenAsync("/file", LythonRuntime.FileOpenMode.Read, context, LythonRuntime.TextEncodingMode.Utf8,
             LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal) : Open("r", context);
         var line = asynchronous ? await handle.ReadLineAsync(-1) : handle.ReadLine();
         Assert.Equal(expected, line.AsString());
@@ -132,7 +132,7 @@ public sealed class TextFileOwnerStorageTests
     {
         var host = new DelayedLythonHost(); host.SeedFile("/file", "before");
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(Cap) },regexProvider:Utf8RegexProvider.Instance);
-        var handle = await Handle.ForAppendAsync("/file", context, LythonRuntime.TextEncodingMode.Utf8,
+        var handle = await Handle.OpenAsync("/file", LythonRuntime.FileOpenMode.Append, context, LythonRuntime.TextEncodingMode.Utf8,
             LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
         handle.Write(PyString.FromString("after"));
         await handle.ExitAsync();
@@ -146,9 +146,9 @@ public sealed class TextFileOwnerStorageTests
 
     private static Handle Open(string mode, LythonRuntime.ExecutionContext context) => mode switch
     {
-        "r" => Handle.ForRead("/file", context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal),
-        "a" => Handle.ForAppend("/file", context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal),
-        _ => Handle.ForWrite("/file", context),
+        "r" => Handle.Open("/file", LythonRuntime.FileOpenMode.Read, context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal),
+        "a" => Handle.Open("/file", LythonRuntime.FileOpenMode.Append, context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal),
+        _ => Handle.Open("/file", LythonRuntime.FileOpenMode.Write, context),
     };
 
     [MethodImpl(MethodImplOptions.NoInlining)]

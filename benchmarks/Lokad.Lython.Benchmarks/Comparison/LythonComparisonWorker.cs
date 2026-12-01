@@ -216,7 +216,7 @@ internal sealed class LythonComparisonWorker(ComparisonManifest manifest, string
             actual is null ? null : ComparisonProtocol.Digest(actual), reason,
             actual is not null && reason is null && _lastFiles is not null ? ComparisonFileFixture.Digest(_lastFiles) : null);
 
-    internal static object CreateIdentity(ComparisonManifest manifest, bool includeFileDigests = true)
+    internal static object CreateIdentity(ComparisonManifest manifest, bool firstCall = false)
     {
         var library = typeof(LythonEngine).Assembly;
         var adapter = typeof(LythonComparisonWorker).Assembly;
@@ -235,8 +235,12 @@ internal sealed class LythonComparisonWorker(ComparisonManifest manifest, string
             maximumBatchIterations = ComparisonProtocol.MaximumBatchIterations,
             maximumBatchSeconds = ComparisonProtocol.MaximumBatchSeconds,
             publicLimits = "ordinary defaults; cooperative cancellation; no forced GC",
-            timingBoundary = "command-v2: per-invocation fixture reset/staging excluded; guest I/O, full output checks and prior-result cleanup included",
-            ownershipBoundary = "shared unbounded budget; prior-result and per-invocation compilation cleanup timed; final result retained through response; cached compilations disposed on exit",
+            timingBoundary = firstCall
+                ? "first-call: fixture staging excluded; compilation, guest I/O, full output checks and cleanup included"
+                : "command-v2: per-invocation fixture reset/staging excluded; guest I/O, full output checks and prior-result cleanup included",
+            ownershipBoundary = firstCall
+                ? "no shared budget; result and compilation disposed before response framing"
+                : "shared unbounded budget; prior-result and per-invocation compilation cleanup timed; final result retained through response; cached compilations disposed on exit",
             benchmarkDotNetLoaded = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "BenchmarkDotNet"),
             libraries = new[] { Identity(library), Identity(adapter), Identity(core) },
         };
@@ -244,7 +248,7 @@ internal sealed class LythonComparisonWorker(ComparisonManifest manifest, string
         object Identity(Assembly assembly) => new
         {
             path = assembly.Location,
-            sha256 = includeFileDigests ? ComparisonProtocol.Digest(File.ReadAllBytes(assembly.Location)) : null,
+            sha256 = firstCall ? null : ComparisonProtocol.Digest(File.ReadAllBytes(assembly.Location)),
             version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
             configuration = assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration,
             buildSdk = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(a => a.Key == "BuildSdkVersion")?.Value,

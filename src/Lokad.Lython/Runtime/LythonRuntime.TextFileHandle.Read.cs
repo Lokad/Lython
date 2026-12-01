@@ -63,7 +63,7 @@ internal sealed partial class LythonRuntime
                 TextErrorMode errors,
                 TextNewlineMode newline,
                 int windowBytes)
-                : base(TextFileMode.Read)
+                : base(FileOpenMode.Read)
             {
                 _file = file;
                 _services = context.State;

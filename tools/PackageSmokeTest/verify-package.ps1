@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $packageDirectory = Join-Path $repoRoot 'artifacts/nuget'
 $project = Join-Path $repoRoot 'src/Lokad.Lython/Lokad.Lython.csproj'
-[xml] $projectXml = Get-Content -Raw -LiteralPath $project
+[xml] $projectXml = Get-Content -Raw -LiteralPath $project -Encoding utf8
 $version = [string] ($projectXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
 $commit = (git -C $repoRoot rev-parse HEAD).Trim()
 $frameworks = @('net11.0', 'net10.0')
@@ -13,17 +13,29 @@ $symbols = Join-Path $packageDirectory "Lokad.Lython.$version.snupkg"
 $archive = [IO.Compression.ZipFile]::OpenRead($package)
 try {
     $entryNames = @($archive.Entries.FullName)
-    foreach ($required in @($frameworks | ForEach-Object { "lib/$_/Lokad.Lython.dll" }) + @('README.md', 'CHANGELOG.md', 'docs/COMPATIBILITY.md', 'docs/MODULES.md', 'docs/RUNTIME.md', 'docs/BENCHMARKS.md', 'tests/README.md', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.md', 'icon.png')) {
+    $guides = @('README.md', 'CHANGELOG.md', 'docs/COMPATIBILITY.md', 'docs/MODULES.md', 'docs/RUNTIME.md', 'docs/BENCHMARKS.md')
+    foreach ($required in @($frameworks | ForEach-Object { "lib/$_/Lokad.Lython.dll" }) + $guides + @('LICENSE.txt', 'THIRD_PARTY_NOTICES.md', 'icon.png')) {
         if ($required -notin $entryNames) { throw "Package is missing $required." }
     }
-    foreach ($obsolete in @('SPEC.md', 'SUPPORTED_SYNTAX.md', 'MEMORY.md', 'docs/README.md', 'third_party/Python.LICENSE.txt')) {
+    foreach ($obsolete in @('SPEC.md', 'SUPPORTED_SYNTAX.md', 'MEMORY.md', 'docs/README.md', 'tests/README.md', 'third_party/Python.LICENSE.txt')) {
         if ($obsolete -in $entryNames) { throw "Package contains superseded guide $obsolete." }
     }
-    $readmeReader = [IO.StreamReader]::new($archive.GetEntry('README.md').Open())
-    try { $packageReadme = $readmeReader.ReadToEnd() } finally { $readmeReader.Dispose() }
-    $rootReadme = [IO.File]::ReadAllText((Join-Path $repoRoot 'README.md'))
-    $expectedReadme = [regex]::Replace($rootReadme, '\]\((?!https?://|#)([^)]+)\)', ("](https://github.com/Lokad/Lython/blob/" + $commit + '/$1)'))
-    if ($packageReadme.Replace("`r`n", "`n").TrimEnd() -cne $expectedReadme.Replace("`r`n", "`n").TrimEnd()) { throw 'Package README differs from the root guide beyond source-revision links.' }
+    foreach ($guide in $guides) {
+        $guideReader = [IO.StreamReader]::new($archive.GetEntry($guide).Open())
+        try { $packaged = $guideReader.ReadToEnd() } finally { $guideReader.Dispose() }
+        $source = Join-Path $repoRoot $guide
+        $sourceText = [IO.File]::ReadAllText($source, [Text.Encoding]::UTF8)
+        $expected = [regex]::Replace($sourceText, '\]\((?!#|[a-zA-Z][a-zA-Z0-9+.-]*:)([^)\s]+)\)', {
+            param($match)
+            $path, $anchor = $match.Groups[1].Value.Split('#', 2)
+            $target = Get-Item -LiteralPath (Join-Path (Split-Path -Parent $source) $path)
+            $repoPath = [IO.Path]::GetRelativePath($repoRoot, $target.FullName).Replace('\', '/')
+            $kind = if ($target.PSIsContainer) { 'tree' } else { 'blob' }
+            $suffix = if ($null -ne $anchor) { "#$anchor" } else { '' }
+            "](https://github.com/Lokad/Lython/$kind/$commit/$repoPath$suffix)"
+        })
+        if ($packaged -cne $expected) { throw "Packaged $guide differs from its source beyond revision-pinned links." }
+    }
     $noticeReader = [IO.StreamReader]::new($archive.GetEntry('THIRD_PARTY_NOTICES.md').Open())
     try { $notices = $noticeReader.ReadToEnd() } finally { $noticeReader.Dispose() }
     foreach ($licenseSection in @('PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2', 'BEOPEN.COM LICENSE AGREEMENT FOR PYTHON 2.0', 'CNRI LICENSE AGREEMENT FOR PYTHON 1.6.1', 'CWI LICENSE AGREEMENT FOR PYTHON 0.9.0 THROUGH 1.2')) {

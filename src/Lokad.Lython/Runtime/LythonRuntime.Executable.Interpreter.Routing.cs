@@ -17,17 +17,6 @@ internal sealed partial class LythonRuntime
             if (!TryRouteRuntimeException(injected, span)) throw injected;
         }
 
-        // Synchronous and asynchronous dispatch must unwind the same frame state.
-        private bool TryRouteReturn(ReturnSignal signal, LythonSourceSpan span)
-        {
-            if (TryHandleAbrupt(_execution.Code, this, ref _execution.Stack, _execution.InstructionIndex,
-                new PendingReturn(signal.Value), span, ref _pendingAbrupt, ref _execution.InstructionIndex, out _))
-                return true;
-
-            _execution.ReturnValue = ExecutableSlot.FromObject(signal.Value);
-            return false;
-        }
-
         private bool TryRouteRuntimeException(LythonRuntimeException ex, LythonSourceSpan span)
         {
             var previousActive = State.CurrentException;

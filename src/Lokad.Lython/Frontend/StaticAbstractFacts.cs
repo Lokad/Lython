@@ -440,7 +440,7 @@ internal static class StaticAbstractFacts
             AbstractValueKind.OpenPyxlRowDimension => "openpyxl.worksheet.dimensions.RowDimension",
             AbstractValueKind.OpenPyxlMergedCellSet => "openpyxl.worksheet.cell_range.MultiCellRange",
             AbstractValueKind.Function => "function",
-            AbstractValueKind.UserClass => (value.RequireClassSummary()).Name,
+            AbstractValueKind.UserClass => value.RequireDataclassSummary().Name,
             AbstractValueKind.UserInstance => (value.RequireInstanceSummary()).Class.Name,
             _ => "object"
         };

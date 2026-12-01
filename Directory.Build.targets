@@ -5,7 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <AllowedPackageReference Include="BenchmarkDotNet" />
-    <AllowedPackageReference Include="Lokad.Parsing" />
     <AllowedPackageReference Include="Lokad.Utf8Regex.PythonRe" />
     <AllowedPackageReference Include="Microsoft.SourceLink.GitHub" />
     <AllowedPackageReference Include="Microsoft.NET.Test.Sdk" />

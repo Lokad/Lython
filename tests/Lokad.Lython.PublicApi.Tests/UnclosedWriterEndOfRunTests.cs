@@ -144,6 +144,29 @@ public sealed class UnclosedWriterEndOfRunTests
         Assert.Equal("yes!", host.ReadText("/out.txt"));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task OutstandingWritersCloseOnceInReverseOpenOrder(bool asynchronous, bool fail)
+    {
+        var source = """
+            for i in range(12):
+                open('/out.txt', 'a').write(str(i) + ',')
+            """;
+        if (fail) source += "\nraise ValueError('original')";
+        using var script = new LythonEngine().Compile(source);
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+
+        Assert.Equal(!fail, result.Success);
+        if (fail) Assert.Equal("original", result.Failure?.Message);
+        Assert.Equal("11,10,9,8,7,6,5,4,3,2,1,0,", host.ReadText("/out.txt"));
+        Assert.Equal(12, host.OpenFileCount);
+        Assert.Equal(12, host.ClosedFileCount);
+    }
+
     [Fact]
     public void BareOpen_PublishesEmptyFile()
     {

@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Lokad.Lython.Frontend;
 
 internal static partial class StaticBindingEngine
@@ -94,71 +92,73 @@ internal static partial class StaticBindingEngine
         out string reason,
         out ExpressionSyntax? offendingExpression)
     {
+        reason = MatchParameterArguments(summary, firstParameterIndex, arguments, out offendingExpression) ?? string.Empty;
+        return reason.Length != 0;
+    }
+
+    // Both consumers use the same named slots. Only return inference resolves
+    // supplied and default values from their respective binding states.
+    private static string? MatchParameterArguments(
+        AbstractFunctionSummary summary,
+        int firstParameterIndex,
+        ConcreteCallArguments arguments,
+        out ExpressionSyntax? offendingExpression,
+        (AbstractState Call, AbstractState Parameters)? inference = null)
+    {
+        offendingExpression = null;
         var parameters = summary.Parameters;
         var layout = summary.ParameterLayout;
-        if (layout.VariadicListIndex >= 0 || layout.VariadicDictionaryIndex >= 0)
-        {
-            reason = string.Empty;
-            offendingExpression = null;
-            return false;
-        }
-
         if (firstParameterIndex > parameters.Count)
-        {
-            reason = "method has no receiver parameter";
-            offendingExpression = null;
-            return true;
-        }
+            return "method has no receiver parameter";
 
-        var effectiveParameterCount = parameters.Count - firstParameterIndex;
-        Span<bool> assigned = effectiveParameterCount <= 128
-            ? stackalloc bool[effectiveParameterCount]
-            : new bool[effectiveParameterCount];
         var positionalParameterCount = Math.Max(0, layout.PositionalCount - firstParameterIndex);
         if (arguments.PositionalCount > positionalParameterCount)
-        {
-            reason = "too many positional arguments";
-            offendingExpression = null;
-            return true;
-        }
+            return "too many positional arguments";
 
-        assigned[..arguments.PositionalCount].Fill(true);
+        var positionalEnd = firstParameterIndex + arguments.PositionalCount;
+        var keywordSlotCount = arguments.Keywords.Count == 0 ? 0 : parameters.Count;
+        Span<bool> keywordSlots = keywordSlotCount <= 128 ? stackalloc bool[keywordSlotCount] : new bool[keywordSlotCount];
+        keywordSlots.Clear();
         foreach (var (keyword, expression) in arguments.Keywords)
         {
             if (!layout.LayoutParameterIndex.TryGetValue(keyword, out var parameterIndex) ||
                 parameterIndex < firstParameterIndex || parameterIndex < layout.PositionalOnlyCount ||
                 parameterIndex >= layout.NamedLayoutCount)
             {
-                reason = $"unexpected keyword '{keyword}'";
                 offendingExpression = expression;
-                return true;
+                return $"unexpected keyword '{keyword}'";
             }
 
-            var effectiveIndex = parameterIndex - firstParameterIndex;
-            if (assigned[effectiveIndex])
+            if (parameterIndex < positionalEnd)
             {
-                reason = $"duplicate binding for '{keyword}'";
                 offendingExpression = expression;
-                return true;
+                return $"duplicate binding for '{keyword}'";
             }
 
-            assigned[effectiveIndex] = true;
+            keywordSlots[parameterIndex] = true;
         }
 
-        for (var parameterIndex = firstParameterIndex; parameterIndex < parameters.Count; parameterIndex++)
+        var start = inference.HasValue ? firstParameterIndex : positionalEnd;
+        for (var parameterIndex = start; parameterIndex < parameters.Count; parameterIndex++)
         {
             var parameter = parameters[parameterIndex];
-            if (parameter.DefaultValue is null && !assigned[parameterIndex - firstParameterIndex])
+            var fromPosition = parameterIndex < positionalEnd;
+            var fromKeyword = !keywordSlots.IsEmpty && keywordSlots[parameterIndex];
+            if (!fromPosition && !fromKeyword && parameter.DefaultValue is null)
+                return $"missing required argument '{parameter.Name}'";
+
+            if (inference is { } binding)
             {
-                reason = $"missing required argument '{parameter.Name}'";
-                offendingExpression = null;
-                return true;
+                var value = fromPosition
+                    ? arguments.ResolvePositionalValue(parameterIndex - firstParameterIndex, binding.Call)
+                    : fromKeyword
+                        ? arguments.ResolveKeywordValue(parameter.Name, binding.Call)
+                        : StaticAbstractValueResolver.ResolveOrUnknown(parameter.DefaultValue!, summary.CapturedBindings);
+                binding.Parameters.Set(parameter.Name, value);
             }
         }
 
-        reason = string.Empty;
-        offendingExpression = null;
-        return false;
+        return null;
     }
 
     private static bool TryBindFunctionArguments(
@@ -202,66 +202,8 @@ internal static partial class StaticBindingEngine
             parameterBindings.Set(summary.Parameters[0].Name, receiver.Value.WithSpan(summary.Span));
         }
 
-        var consumedKeywordCount = 0;
-        var positionalIndex = 0;
-
-        for (var parameterIndex = firstParameterIndex; parameterIndex < summary.Parameters.Count; parameterIndex++)
-        {
-            var parameter = summary.Parameters[parameterIndex];
-            if (parameter.Kind == FunctionParameterKind.KeywordOnly)
-            {
-                if (parameter.Kind != FunctionParameterKind.PositionalOnly && arguments.Keywords.ContainsKey(parameter.Name))
-                {
-                    consumedKeywordCount++;
-                    parameterBindings.Set(parameter.Name, arguments.ResolveKeywordValue(parameter.Name, callBindings));
-                }
-                else if (parameter.DefaultValue is not null)
-                {
-                    parameterBindings.Set(parameter.Name, ResolveArgumentValue(parameter.DefaultValue, summary.CapturedBindings));
-                }
-                else
-                {
-                    return false;
-                }
-
-                continue;
-            }
-
-            if (parameter.Kind is not (FunctionParameterKind.Positional or FunctionParameterKind.PositionalOnly))
-            {
-                return false;
-            }
-
-            if (positionalIndex < arguments.PositionalCount)
-            {
-                if (parameter.Kind != FunctionParameterKind.PositionalOnly && arguments.Keywords.ContainsKey(parameter.Name))
-                {
-                    return false;
-                }
-
-                parameterBindings.Set(parameter.Name, arguments.ResolvePositionalValue(positionalIndex, callBindings));
-                positionalIndex++;
-            }
-            else if (parameter.Kind != FunctionParameterKind.PositionalOnly && arguments.Keywords.ContainsKey(parameter.Name))
-            {
-                consumedKeywordCount++;
-                parameterBindings.Set(parameter.Name, arguments.ResolveKeywordValue(parameter.Name, callBindings));
-            }
-            else if (parameter.DefaultValue is not null)
-            {
-                parameterBindings.Set(parameter.Name, ResolveArgumentValue(parameter.DefaultValue, summary.CapturedBindings));
-            }
-            else
-            {
-                return false;
-            }
-        }
-
-        return positionalIndex == arguments.PositionalCount && consumedKeywordCount == arguments.Keywords.Count;
+        return MatchParameterArguments(summary, firstParameterIndex, arguments, out _, (callBindings, parameterBindings)) is null;
     }
-
-    private static AbstractValue ResolveArgumentValue(ExpressionSyntax expression, AbstractState bindings)
-        => StaticAbstractValueResolver.ResolveOrUnknown(expression, bindings);
 
     private static bool TryInferStraightLineReturn(
         IReadOnlyList<StatementSyntax> statements,

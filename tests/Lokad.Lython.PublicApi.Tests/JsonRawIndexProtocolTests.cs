@@ -16,6 +16,18 @@ public sealed class JsonRawIndexProtocolTests
             ("index-size-before-text-negative-after-text", "import json\nevents=[]\nclass Index:\n def __init__(self,n):self.n=n\n def __index__(self):events.append('index');return self.n\nd=json.JSONDecoder()\nfor text,index in [(None,Index(1)),(None,Index(-1)),(None,Index(1<<80)),(None,-1),(None,1<<80)]:\n try:d.raw_decode(text,index)\n except (TypeError,ValueError,OverflowError) as error:print(type(error).__name__)\nprint(events)", "TypeError\nTypeError\nOverflowError\nTypeError\nOverflowError\n['index', 'index', 'index']\n"),
             ("range-errors-and-recovery", "import json\nevents=[]\nclass Index:\n def __init__(self,n):self.n=n\n def __index__(self):events.append(self.n);return self.n\nd=json.JSONDecoder()\nfor n in [-1,1<<80,4]:\n try:d.raw_decode('x7',Index(n))\n except json.JSONDecodeError as error:print('J',error.pos)\n except OverflowError:print('O')\n except ValueError:print('V')\nprint(d.raw_decode('x7tail',idx=Index(1)),len(events))\nclass Bad:\n def __index__(self):return 1.0\ntry:d.raw_decode('x7',Bad())\nexcept TypeError as error:print(str(error))", "V\nO\nJ 4\n(7, 2) 4\n__index__ returned non-int (type float)\n"),
             ("guest-memory-error-is-catchable", "import json\nclass Index:\n def __index__(self):raise MemoryError('guest')\nd=json.JSONDecoder()\ntry:d.raw_decode('x7',Index())\nexcept MemoryError as error:print(str(error))\nprint(d.raw_decode('x7',1))", "guest\n(7, 2)\n"),
+            ("wide-error-coordinates", """
+                import json
+                decoder = json.JSONDecoder()
+                for doc, idx in [('{}', 2**31), ('{}', 2**63 - 1), ('ø\n😀', 2**63 - 1)]:
+                    try:
+                        decoder.raw_decode(doc, idx)
+                    except json.JSONDecodeError as error:
+                        print(error.doc is doc, error.pos, error.lineno, error.colno)
+                        print(str(error))
+                """, "True 2147483648 1 2147483649\nExpecting value: line 1 column 2147483649 (char 2147483648)\n" +
+                "True 9223372036854775807 1 9223372036854775808\nExpecting value: line 1 column 9223372036854775808 (char 9223372036854775807)\n" +
+                "True 9223372036854775807 2 9223372036854775806\nExpecting value: line 2 column 9223372036854775806 (char 9223372036854775807)\n"),
         };
         foreach (var program in programs)
         foreach (var asynchronous in new[] { false, true })
@@ -36,6 +48,32 @@ public sealed class JsonRawIndexProtocolTests
             Assert.Equal(expected, result.StandardOutput);
         }
         Assert.Equal(baseline, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ErrorDoesNotNeedExtraScalarStorage(bool pastEnd, bool asynchronous)
+    {
+        var call = pastEnd ? "json.JSONDecoder().raw_decode(doc, 20000)" : "json.loads(doc)";
+        using var script = new LythonEngine().Compile("import json\ntry:\n    " + call +
+            "\nexcept json.JSONDecodeError as error:\n    print(error.doc is doc, error.pos, error.lineno, error.colno)\n");
+        Assert.True(script.IsValid);
+        var budget = new LythonMemoryBudget(64 * 1024);
+        var options = new LythonRunOptions
+        {
+            MemoryBudget = budget,
+            Globals = new Dictionary<string, object?> { ["doc"] = "\"" + new string('é', 16384) + "\n\"" }
+        };
+        var host = new MockLythonHost();
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(pastEnd ? "True 20000 2 3615\n" : "True 16385 1 16386\n", result.StandardOutput);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     public static IEnumerable<object[]> HostCases()

@@ -78,7 +78,7 @@ internal sealed partial class LythonRuntime
 
             internal bool TryRead(string name, [MaybeNullWhen(false)] out object value)
             {
-                if (_bindings is not null) return _bindings.Frame.TryGetVariable(name, out value);
+                if (_bindings is not null) return _bindings.TryGetVariable(name, out value);
                 value = _forwardedItem;
                 return value is not null;
             }

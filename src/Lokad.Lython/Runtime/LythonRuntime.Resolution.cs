@@ -14,7 +14,7 @@ internal sealed partial class LythonRuntime
     {
         if (inlinedBindings && context.TryGetInlinedBinding(name, out var binding))
         {
-            if (binding.Frame.TryGetVariable(name, out var bound)) return bound;
+            if (binding.TryGetVariable(name, out var bound)) return bound;
             throw RuntimeErrors.UnboundLocalVariable(name, span);
         }
         if (inlinedBindings && context.InlinedComprehensionLookup is { } comprehensionLookup)
@@ -22,13 +22,7 @@ internal sealed partial class LythonRuntime
         if (context.ScopeFacts.IsGlobal(name))
         {
             var globalContext = GetGlobalContext(context);
-            if (globalContext.CurrentExecutableFrame is not null &&
-                globalContext.CurrentExecutableFrame.TryResolveLocalOrClosure(name, out var executableValue))
-            {
-                return executableValue;
-            }
-
-            if (globalContext.Frame.TryGetVariable(name, out var globalValue))
+            if (globalContext.TryReadLexicalBinding(name, out var globalValue))
             {
                 return globalValue;
             }
@@ -42,9 +36,9 @@ internal sealed partial class LythonRuntime
         {
             if (context.TryGetStandaloneCapture(name, out var cell))
                 return cell.Value ?? throw RuntimeErrors.FreeVariableNotAssociated(name, span);
-            if (context.TryGetNonlocalTarget(name, out _))
+            if (context.TryGetNonlocalTarget(name, out var target))
             {
-                if (context.TryReadNonlocalValue(name, out var nonlocalValue)) return nonlocalValue;
+                if (target.TryReadLexicalBinding(name, out var nonlocalValue)) return nonlocalValue;
                 throw RuntimeErrors.FreeVariableNotAssociated(name, span);
             }
         }
@@ -65,7 +59,7 @@ internal sealed partial class LythonRuntime
 
             var found = context.IsAnnotationScope && current.AnnotationClassNamespace is { } classNamespace
                 ? classNamespace.TryGetValue(name, out var value)
-                : current.Frame.TryGetVariable(name, out value);
+                : current.TryGetVariable(name, out value);
             if (found)
             {
                 return value!;

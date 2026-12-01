@@ -383,7 +383,7 @@ internal sealed partial class LythonRuntime
                 await target.OpenAsync(path, new LythonFileOpenOptions(request.Mode == "a" ? LythonFileAccess.ReadWrite : LythonFileAccess.Write,
                     create: true, truncate: request.Mode == "w"), span, asynchronous).ConfigureAwait(false);
             }
-            var directory = new ZipArchiveDirectory([], [], false, 0);
+            var directory = new ZipArchiveDirectory([], [], 0);
             List<ZipRecordWriter.PreservedEntry>? preserved = null;
             var freshAppend = false;
             if (request.Mode != "w")
@@ -425,7 +425,7 @@ internal sealed partial class LythonRuntime
                 request.DefaultLevel, request.StrictTimestamps, comment, directory, infos, payload, preserved,
                 target, source, context, freshAppend);
             context.CheckExecution(span);
-            context.State.TrackOpenFile(archive);
+            context.State.TrackOpenResource(archive);
             shell.Commit(512);
             return archive;
         }

@@ -138,10 +138,10 @@ internal sealed partial class LythonRuntime
                 : ReadWithHeaderAsync(hasInteger, asynchronous);
         }
 
-        private async ValueTask<PyIterationResult> ReadWithHeaderAsync(bool nativeZero, bool asynchronous)
+        private async ValueTask<PyIterationResult> ReadWithHeaderAsync(bool lineNumberIsIntegerZero, bool asynchronous)
         {
-            var needsHeader = nativeZero;
-            if (!nativeZero)
+            var needsHeader = lineNumberIsIntegerZero;
+            if (!lineNumberIsIntegerZero)
             {
                 // DictReader allows guest-assigned values and honors their protocols.
                 var lineNumber = _lineNumber.Object.RequireNotNull();

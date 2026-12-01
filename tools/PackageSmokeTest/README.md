@@ -54,6 +54,8 @@ The former third_party/Python.LICENSE.txt entry is rejected. The optional
 Utf8Regex adapter remains a non-packable repository project, exercised by the
 public-API suite. That coverage does not clear separate backend qualification.
 
-Packing derives README.md from the root guide and turns relative documentation
-links into GitHub URLs for the package source commit. The gate verifies that
-this changes only links, preserving code examples and all other guide content.
+Packing derives the package guides from the repository Markdown. Relative links
+lead to files or directories at the package source commit. The gate verifies the
+canonical text and the revision-pinned destinations. The repository
+[test guide](../../tests/README.md) remains available from the package README
+through its source-revision link.

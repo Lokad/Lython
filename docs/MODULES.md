@@ -37,8 +37,8 @@ imports. File, process and clock operations also require the corresponding host 
 
 | Module | Supported use and limits |
 | --- | --- |
-| `os`, `os.path`, `pathlib` | POSIX lexical paths, mediated filesystem work, stat and directory traversal. `Path` is concrete and `PurePath` is lexical. Windows path flavors are unsupported. |
-| `shutil`, `filecmp` | Contained copy, move, removal and comparison. `copyfileobj` drains text or binary streams with bounded default read requests. |
+| `os`, `os.path`, `pathlib` | POSIX lexical paths, mediated filesystem work including removal, stat and directory traversal. `Path` is concrete and `PurePath` is lexical. Windows path flavors are unsupported. |
+| `shutil`, `filecmp` | Contained copy, move and comparison. `copyfileobj` drains text or binary streams with bounded default read requests. |
 | `io` | In-memory `StringIO` and `BytesIO`, seek constants and `UnsupportedOperation`. Exported aliases retain their storage after close. |
 | `zipfile` | Read, create and append with STORED or DEFLATED data, CRC checks, ordered duplicate names, one open member writer and contained extraction. Symlinks, passwords, other codecs, exclusive creation and archive imports are unsupported. |
 | `zlib`, `gzip` | Zlib-wrapped compression/decompression and sequential gzip files. Gzip supports binary and text interfaces. Closing a writer finishes the compressed member. |

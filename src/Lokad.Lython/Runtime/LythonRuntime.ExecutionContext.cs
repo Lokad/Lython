@@ -13,9 +13,9 @@ namespace Lokad.Lython.Runtime;
 
 internal sealed partial class LythonRuntime
 {
-    internal sealed partial class ExecutionContext : ExecutionFrame
+    internal sealed partial class ExecutionContext
     {
-
+        private Dictionary<string, object>? _variables;
         internal PyDict? GlobalNamespace;
         internal GlobalNamespaceStorage? GlobalNamespaceBacking;
         // Only populated on roots of local modules with prepared patterns.
@@ -30,7 +30,7 @@ internal sealed partial class LythonRuntime
             State = new ExecutionState(host, options, regexProvider, regexPrograms);
             var sourcePath = options?.SourcePath is null ? null : PathOps.Normalize(options.SourcePath, host.Cwd);
             SourcePath = sourcePath;
-            InitializeFrameVariables(CreateModuleVariables(sourcePath, "__main__"));
+            _variables = CreateModuleVariables(sourcePath, "__main__");
             FunctionClosureContext = this;
             ScopeFacts = ScopeDirectiveFacts.Empty;
 
@@ -46,18 +46,12 @@ internal sealed partial class LythonRuntime
             using var memoScratch = MemoryGovernor.ReserveTemporary(0, null);
             foreach (var pair in globals)
             {
-                Frame.Variables[pair.Key] = NormalizeRuntimeValue(pair.Value, this, normalizedContainers, memoScratch);
+                Variables[pair.Key] = NormalizeRuntimeValue(pair.Value, this, normalizedContainers, memoScratch);
             }
         }
 
         public ExecutionContext(ExecutionContext parent)
-            : base(parent.Frame, new Dictionary<string, object>(StringComparer.Ordinal))
-        {
-            State = parent.State;
-            SourcePath = parent.SourcePath;
-            FunctionClosureContext = this;
-            ScopeFacts = ScopeDirectiveFacts.Empty;
-        }
+            : this(parent, new Dictionary<string, object>(StringComparer.Ordinal), ScopeDirectiveFacts.Empty) { }
 
         public static ExecutionContext CreateComprehension(ExecutionContext parent, ScopeDirectiveFacts? facts = null)
         {
@@ -67,27 +61,24 @@ internal sealed partial class LythonRuntime
                 // Comprehension bodies skip class dictionaries. Functions
                 // they create still capture the class cell,
                 // and share the comprehension's changing iteration variables.
-                scope.FunctionClosureContext = new ExecutionContext(parent.FunctionClosureContext, scope.Variables, facts);
+                scope.FunctionClosureContext = new ExecutionContext(parent.FunctionClosureContext, scope.Variables, scope.ScopeFacts);
             }
             return scope;
         }
 
-        private ExecutionContext(ExecutionContext parent, Dictionary<string, object> variables, ScopeDirectiveFacts? facts = null)
-            : base(parent.Frame, variables)
+        private ExecutionContext(ExecutionContext parent, Dictionary<string, object>? variables, ScopeDirectiveFacts facts)
         {
+            ParentContext = parent;
+            _variables = variables;
             State = parent.State;
             SourcePath = parent.SourcePath;
             FunctionClosureContext = this;
-            ScopeFacts = facts ?? ScopeDirectiveFacts.Empty;
+            ScopeFacts = facts;
         }
 
         public ExecutionContext(ExecutionContext parent, ScopeDirectiveFacts scopeFacts, bool nonlocalsAreCaptured = false)
-            : base(parent.Frame)
+            : this(parent, variables: null, scopeFacts)
         {
-            State = parent.State;
-            SourcePath = parent.SourcePath;
-            FunctionClosureContext = this;
-            ScopeFacts = scopeFacts;
             if (!nonlocalsAreCaptured) ValidateNonlocalTargets();
         }
 
@@ -148,15 +139,15 @@ internal sealed partial class LythonRuntime
         {
             State = template.State;
             SourcePath = scope.SourcePath;
-            InitializeFrameVariables(CreateModuleVariables(scope.SourcePath, scope.Name));
+            _variables = CreateModuleVariables(scope.SourcePath, scope.Name);
             FunctionClosureContext = this;
             ScopeFacts = ScopeDirectiveFacts.Empty;
         }
 
         private ExecutionContext(ExecutionContext parent, ClassBodyScope _, ScopeDirectiveFacts facts)
-            : base((parent.IsClassBody ? parent.FunctionClosureContext : parent).Frame,
-                new Dictionary<string, object>(StringComparer.Ordinal))
         {
+            ParentContext = parent.IsClassBody ? parent.FunctionClosureContext : parent;
+            _variables = new Dictionary<string, object>(StringComparer.Ordinal);
             IsClassBody = true;
             State = parent.State;
             SourcePath = parent.SourcePath;
@@ -176,16 +167,11 @@ internal sealed partial class LythonRuntime
 
         public ExecutionState State { get; }
 
-        // The namespace frame shares this context's identity and lifetime.
-        public ExecutionFrame Frame => this;
-
         public string? SourcePath { get; }
 
         public ILythonHost Host => State.Host;
 
-        // Context constructors already give the inherited frame this same
-        // lexical parent; roots/modules leave it null. Keep one immutable link.
-        public ExecutionContext? ParentContext => (ExecutionContext?)Parent;
+        public ExecutionContext? ParentContext { get; }
         internal bool IsClassBody { get; }
         internal bool IsAnnotationScope { get; init; }
         internal bool IsTypeParameterScope { get; init; }
@@ -220,7 +206,7 @@ internal sealed partial class LythonRuntime
                     return true;
                 }
                 if (current.ScopeFacts.IsGlobal("__class__") || current.ScopeFacts.LocalNames.Contains("__class__") ||
-                    current.FunctionName is not null && current.Frame.ContainsVariable("__class__")) break;
+                    current.FunctionName is not null && current.ContainsVariable("__class__")) break;
             }
             cell = null;
             return false;
@@ -231,10 +217,8 @@ internal sealed partial class LythonRuntime
         private bool _executableSlotsActive;
         internal ExecutionContext? CurrentExecutableFrame => _executableSlotsActive ? this : null;
 
-        // Set once a lambda is born below this frame: executable locals live in
-        // slots that vanish on return, so flagged frames also mirror slot stores
-        // into Variables (catch-up at creation seeds current values), letting
-        // escaped lambdas keep reading finals through the parent chain.
+        // Namespace consumers can outlive executable slots. Seed current values
+        // before enabling mirroring so later stores also reach the namespace.
         internal bool MirrorLocalStores { get; set; }
 
         // Lexically enclosing except handlers entered but not yet exited, innermost
@@ -250,7 +234,25 @@ internal sealed partial class LythonRuntime
 
         public MemoryGovernor MemoryGovernor => State.MemoryGovernor;
 
-        public new Dictionary<string, object> Variables => base.Variables;
+        // Most executable locals stay in slots. Allocate and publish a single
+        // ordinal namespace on first access by a dictionary consumer.
+        public Dictionary<string, object> Variables => _variables ?? InitializeVariables();
+
+        internal int VariableCount => _variables?.Count ?? 0;
+        internal bool ContainsVariable(string name) => _variables?.ContainsKey(name) == true;
+
+        internal bool TryGetVariable(string name, [MaybeNullWhen(false)] out object value)
+        {
+            if (_variables is { } variables) return variables.TryGetValue(name, out value);
+            value = null;
+            return false;
+        }
+
+        private Dictionary<string, object> InitializeVariables()
+        {
+            var variables = new Dictionary<string, object>(StringComparer.Ordinal);
+            return Interlocked.CompareExchange(ref _variables, variables, null) ?? variables;
+        }
 
         public PyDecimalContext DecimalContext => State.DecimalContext;
 
@@ -272,14 +274,14 @@ internal sealed partial class LythonRuntime
 
         internal bool TryReadNonlocalValue(string name, [MaybeNullWhen(false)] out object value)
         {
-            if (TryGetNonlocalTarget(name, out var target))
-            {
-                if (target.CurrentExecutableFrame is { } frame && frame.TryResolveLocalOrClosure(name, out value)) return true;
-                if (target.Frame.TryGetVariable(name, out value)) return true;
-            }
+            if (TryGetNonlocalTarget(name, out var target)) return target.TryReadLexicalBinding(name, out value);
             value = null;
             return false;
         }
+
+        internal bool TryReadLexicalBinding(string name, [MaybeNullWhen(false)] out object value)
+            => (CurrentExecutableFrame is { } frame && frame.TryResolveLocalOrClosure(name, out value))
+                || TryGetVariable(name, out value);
 
         internal bool MirrorsExecutableLocals { get; private set; }
 
@@ -300,8 +302,8 @@ internal sealed partial class LythonRuntime
 
         internal bool TryResolveOwnLocal(string name, [MaybeNullWhen(false)] out object value)
         {
-            if (TryGetInlinedBinding(name, out var scope)) return scope.Frame.TryGetVariable(name, out value);
-            return CurrentExecutableFrame is { } frame ? frame.TryReadExecutableLocal(name, out value) : Frame.TryGetVariable(name, out value);
+            if (TryGetInlinedBinding(name, out var scope)) return scope.TryGetVariable(name, out value);
+            return CurrentExecutableFrame is { } frame ? frame.TryReadExecutableLocal(name, out value) : TryGetVariable(name, out value);
         }
 
         internal bool TryResolveImplicitClassValue(out object? value)
@@ -327,7 +329,7 @@ internal sealed partial class LythonRuntime
                         value = parent.TryResolveOwnLocal("__class__", out var local) ? local : null;
                         return true;
                     }
-                    if (parent.FunctionName is not null && parent.Frame.ContainsVariable("__class__")) break;
+                    if (parent.FunctionName is not null && parent.ContainsVariable("__class__")) break;
                 }
             }
             if (!MissingImplicitSuperClassCell && ImplicitSuperClassCell is { } bound)
@@ -373,12 +375,6 @@ internal sealed partial class LythonRuntime
         public ValueTask HostMkDirAsync(string path, LythonSourceSpan? span)
             => AwaitHostAsync(() => Host.MkDirAsync(PathOps.HostPathRequest(path, Host.Cwd, span, State.CancellationToken), State.CancellationToken), "mkdir", span);
 
-        public void HostRemove(string path, LythonSourceSpan? span)
-            => AwaitHost(Host, () => Host.RemoveAsync(PathOps.HostPathRequest(path, Host.Cwd, span, State.CancellationToken), State.CancellationToken), "remove", span);
-
-        public ValueTask HostRemoveAsync(string path, LythonSourceSpan? span)
-            => AwaitHostAsync(() => Host.RemoveAsync(PathOps.HostPathRequest(path, Host.Cwd, span, State.CancellationToken), State.CancellationToken), "remove", span);
-
         public void HostRemoveFile(string path, bool missingOk, LythonSourceSpan? span)
             => AwaitHost(Host, () => Host.RemoveFileAsync(PathOps.HostPathRequest(path, Host.Cwd, span, State.CancellationToken), missingOk, State.CancellationToken), "unlink", span);
         public ValueTask HostRemoveFileAsync(string path, bool missingOk, LythonSourceSpan? span)
@@ -391,6 +387,11 @@ internal sealed partial class LythonRuntime
             => AwaitHost(Host, () => Host.ReplaceAsync(PathOps.HostPathRequest(source, Host.Cwd, span, State.CancellationToken), PathOps.HostPathRequest(destination, Host.Cwd, span, State.CancellationToken), State.CancellationToken), "replace", span);
         public ValueTask HostReplaceAsync(string source, string destination, LythonSourceSpan? span)
             => AwaitHostAsync(() => Host.ReplaceAsync(PathOps.HostPathRequest(source, Host.Cwd, span, State.CancellationToken), PathOps.HostPathRequest(destination, Host.Cwd, span, State.CancellationToken), State.CancellationToken), "replace", span);
+
+        public void HostRename(string source, string destination, LythonRenameDestination destinationPolicy, LythonSourceSpan? span)
+            => AwaitHost(Host, () => Host.RenameAsync(PathOps.HostPathRequest(source, Host.Cwd, span, State.CancellationToken), PathOps.HostPathRequest(destination, Host.Cwd, span, State.CancellationToken), destinationPolicy, State.CancellationToken), "rename", span);
+        public ValueTask HostRenameAsync(string source, string destination, LythonRenameDestination destinationPolicy, LythonSourceSpan? span)
+            => AwaitHostAsync(() => Host.RenameAsync(PathOps.HostPathRequest(source, Host.Cwd, span, State.CancellationToken), PathOps.HostPathRequest(destination, Host.Cwd, span, State.CancellationToken), destinationPolicy, State.CancellationToken), "rename", span);
 
         public void HostCopy(string source, string destination, LythonSourceSpan? span)
             => AwaitHost(Host, () => Host.CopyAsync(PathOps.HostPathRequest(source, Host.Cwd, span, State.CancellationToken), PathOps.HostPathRequest(destination, Host.Cwd, span, State.CancellationToken), State.CancellationToken), "copy", span);

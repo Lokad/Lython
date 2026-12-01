@@ -135,11 +135,10 @@ internal sealed record AbstractRegexMatchSummary(
     int? CaptureSlotCount,
     IReadOnlyDictionary<PyString, int> NamedGroups);
 
-internal sealed record AbstractClassSummary(
+internal sealed record AbstractDataclassSummary(
     string Name,
     IReadOnlyList<AbstractClassFieldSummary> Fields,
     IReadOnlyDictionary<string, AbstractFunctionSummary> Methods,
-    bool IsDataclass,
     LythonSourceSpan Span)
 {
     public IReadOnlyDictionary<string, AbstractClassFieldSummary> FieldsByName { get; } =
@@ -150,9 +149,6 @@ internal sealed record AbstractClassSummary(
 
     public AbstractClassFieldSummary[] PositionalInitFields { get; } =
         Fields.Where(static field => field.IncludeInInit && !field.KeywordOnly).ToArray();
-
-    public AbstractClassFieldSummary[] StoredFields { get; } =
-        Fields.Where(static field => field.StoreOnInstance).ToArray();
 }
 
 internal readonly record struct AbstractClassFieldSummary(
@@ -165,7 +161,7 @@ internal readonly record struct AbstractClassFieldSummary(
     LythonSourceSpan Span);
 
 internal sealed record AbstractInstanceSummary(
-    AbstractClassSummary Class,
+    AbstractDataclassSummary Class,
     IReadOnlyDictionary<string, AbstractValue> Fields,
     LythonSourceSpan Span);
 
@@ -235,7 +231,7 @@ internal readonly record struct AbstractValue
     public AbstractRegexMatchSummary RequireRegexMatchSummary() => _payload is RegexMatchPayload payload ? payload.Summary : ThrowPayloadMismatch<AbstractRegexMatchSummary>();
     public AbstractDataclassFieldSummary RequireDataclassFieldSummary() => _payload is DataclassFieldPayload payload ? payload.Summary : ThrowPayloadMismatch<AbstractDataclassFieldSummary>();
     public AbstractFunctionSummary RequireFunctionSummary() => _payload is FunctionPayload payload ? payload.Summary : ThrowPayloadMismatch<AbstractFunctionSummary>();
-    public AbstractClassSummary RequireClassSummary() => _payload is ClassPayload payload ? payload.Summary : ThrowPayloadMismatch<AbstractClassSummary>();
+    public AbstractDataclassSummary RequireDataclassSummary() => _payload is ClassPayload payload ? payload.Summary : ThrowPayloadMismatch<AbstractDataclassSummary>();
     public AbstractInstanceSummary RequireInstanceSummary() => _payload is InstancePayload payload ? payload.Summary : ThrowPayloadMismatch<AbstractInstanceSummary>();
 
     public bool HasSamePayload(AbstractValue other) => Equals(_payload, other._payload);
@@ -420,7 +416,7 @@ internal readonly record struct AbstractValue
     public static AbstractValue Function(AbstractFunctionSummary summary, LythonSourceSpan span)
         => new(AbstractValueKind.Function, new FunctionPayload(summary), span);
 
-    public static AbstractValue UserClass(AbstractClassSummary summary, LythonSourceSpan span, StaticAnalysisContext? context = null)
+    public static AbstractValue UserClass(AbstractDataclassSummary summary, LythonSourceSpan span, StaticAnalysisContext? context = null)
     {
         var facts = AbstractValueFacts.None;
         context?.CheckExecution();
@@ -542,7 +538,7 @@ internal readonly record struct AbstractValue
     private sealed record RegexMatchPayload(AbstractRegexMatchSummary Summary) : AbstractPayload;
     private sealed record DataclassFieldPayload(AbstractDataclassFieldSummary Summary) : AbstractPayload;
     private sealed record FunctionPayload(AbstractFunctionSummary Summary) : AbstractPayload;
-    private sealed record ClassPayload(AbstractClassSummary Summary) : AbstractPayload;
+    private sealed record ClassPayload(AbstractDataclassSummary Summary) : AbstractPayload;
     private sealed record InstancePayload(AbstractInstanceSummary Summary) : AbstractPayload;
 
 }

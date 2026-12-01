@@ -4,7 +4,7 @@ namespace Lokad.Lython.Runtime;
 
 internal sealed partial class LythonRuntime
 {
-    private static (TextFileOperation Operation, bool Binary) ParseFileOpenMode(
+    private static (FileOpenMode Operation, bool Binary) ParseFileOpenMode(
         PyString mode, string owner, LythonSourceSpan span)
     {
         var text = mode.AsString();
@@ -14,9 +14,9 @@ internal sealed partial class LythonRuntime
             throw new LythonRuntimeException("NotImplementedError", owner + " does not support updating file modes", span);
         return text switch
         {
-            "rb" or "br" => (TextFileOperation.Read, true),
-            "wb" or "bw" => (TextFileOperation.Write, true),
-            "ab" or "ba" => (TextFileOperation.Append, true),
+            "rb" or "br" => (FileOpenMode.Read, true),
+            "wb" or "bw" => (FileOpenMode.Write, true),
+            "ab" or "ba" => (FileOpenMode.Append, true),
             _ => throw new LythonRuntimeException("ValueError", "invalid binary mode: '" + text + "'", span),
         };
     }

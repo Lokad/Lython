@@ -53,10 +53,10 @@ public sealed class TextFileScopeLifetimeTests
         frame.Variables["unrelated"] = payload;
         var handle = mode switch
         {
-            "r" => Handle.ForRead("/text", frame, LythonRuntime.TextEncodingMode.Utf8,
+            "r" => Handle.Open("/text", LythonRuntime.FileOpenMode.Read, frame, LythonRuntime.TextEncodingMode.Utf8,
                 LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal),
-            "w" => Handle.ForWrite("/text", frame),
-            _ => Handle.ForAppend("/text", frame, LythonRuntime.TextEncodingMode.Utf8,
+            "w" => Handle.Open("/text", LythonRuntime.FileOpenMode.Write, frame),
+            _ => Handle.Open("/text", LythonRuntime.FileOpenMode.Append, frame, LythonRuntime.TextEncodingMode.Utf8,
                 LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal),
         };
         if (close) handle.Exit();

@@ -49,7 +49,11 @@ internal sealed partial class LythonRuntime
         }
         internal async ValueTask<object> InvokeMemberAsync(string name, object[] args, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
-            if (name == "__exit__") return await CloseFromRuntimeAsync(context, span, asynchronous).ConfigureAwait(false);
+            if (name == "__exit__")
+            {
+                await CloseFromRuntimeAsync(context, span, asynchronous).ConfigureAwait(false);
+                return false;
+            }
             _services.CheckExecution(span);
             if (name == "readable") return _reading;
             if (name == "writable") return !_reading;
@@ -123,15 +127,13 @@ internal sealed partial class LythonRuntime
             finally { _operationContext = null; }
         }
 
-        object IExecutionFile.Exit(ExecutionContext context)
-            => CloseFromRuntimeAsync(context, _creationSpan, false).GetAwaiter().GetResult();
-        async ValueTask<object> IExecutionFile.ExitAsync(ExecutionContext context)
-            => await CloseFromRuntimeAsync(context, _creationSpan, true).ConfigureAwait(false);
+        ValueTask IExecutionResource.CloseForExecutionAsync(ExecutionContext context, bool asynchronous)
+            => CloseFromRuntimeAsync(context, _creationSpan, asynchronous);
 
-        internal async ValueTask<bool> CloseFromRuntimeAsync(ExecutionContext context, LythonSourceSpan span, bool asynchronous)
+        internal async ValueTask CloseFromRuntimeAsync(ExecutionContext context, LythonSourceSpan span, bool asynchronous)
         {
             BeginOperation(context, span);
-            try { await CloseAsync(span, asynchronous).ConfigureAwait(false); return false; }
+            try { await CloseAsync(span, asynchronous).ConfigureAwait(false); }
             finally { _operationContext = null; }
         }
 

@@ -17,7 +17,7 @@ internal static partial class StaticAbstractValueResolver
                         break;
                     case AbstractValueKind.UserClass when StaticCallArguments.TryGetConcreteArguments(call, bindings, out var classArguments):
                         if (StaticBindingEngine.TryInstantiateUserClass(
-                                target.RequireClassSummary(), classArguments, bindings, call.Span, out value))
+                                target.RequireDataclassSummary(), classArguments, bindings, call.Span, out value))
                             return true;
                         break;
                 }

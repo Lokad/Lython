@@ -12,7 +12,7 @@ internal sealed partial class LythonRuntime
     /// code-object invocation. Keeping this state together makes opcode handlers
     /// independently reviewable without extending the runtime entry-point method.
     /// </summary>
-    internal sealed partial class ExecutionContext : ExecutionFrame
+    internal sealed partial class ExecutionContext
     {
         private static bool TryLoadDirectCallReceiver(ref ExecutableWorkState execution, ExecutionContext scope,
             ExecutionContext? invocation, in ExecutableInstruction instruction)
@@ -719,10 +719,8 @@ internal sealed partial class LythonRuntime
         // Ordinary returns deliver without throwing: a cleanup that handles
         // them in-frame routes through TryHandleAbrupt, otherwise the frame
         // records the value and exits normally at that control-flow instruction.
-        // Frames without protected regions skip the routing scan
-        // (and its per-return signal box) entirely. Propagated signals from
-        // nested calls still arrive through the per-instruction catch below,
-        // which stays as the routing backstop.
+        // Frames without protected regions skip the routing scan and its
+        // pending return entirely.
         private static bool DeliverReturn(ref ExecutableWorkState execution, ExecutionContext? invocation, ExecutableSlot value, LythonSourceSpan span)
         {
             if (execution.Code.ExceptionRegions.Count != 0 &&
@@ -815,17 +813,15 @@ internal sealed partial class LythonRuntime
                         return true;
                     }
                     if (invocation!._pendingAbrupt is PendingJump pendingJump) return invocation!.DeliverJump(pendingJump, instruction.Span);
-                    if (invocation!._pendingAbrupt is PendingException)
+                    if (invocation!._pendingAbrupt is PendingReturn returned)
+                        return DeliverReturn(ref execution, invocation, ExecutableSlot.FromObject(returned.Value), instruction.Span);
+                    if (invocation!._pendingAbrupt is PendingException exception)
                     {
                         // An exception-routed finally suite exits: restore the
                         // active exception saved when the suite was entered.
                         scope.State.SetCurrentException(
                             invocation!._savedActiveExceptions is { Count: > 0 } restored ? restored.Pop().SavedException : null);
-                    }
-
-                    if (invocation!._pendingAbrupt is not null)
-                    {
-                        PropagatePendingAbrupt(invocation!._pendingAbrupt);
+                        throw exception.Exception;
                     }
 
                     execution.InstructionIndex = instruction.TargetIndex;
@@ -878,11 +874,6 @@ internal sealed partial class LythonRuntime
                             jumped = true; // The call published and advanced its opcode.
                         }
                         else jumped = await pending.ConfigureAwait(false);
-                    }
-                    catch (ReturnSignal signal)
-                    {
-                        if (!TryRouteReturn(signal, operationSpan)) return null;
-                        jumped = true;
                     }
                     catch (LythonRuntimeException error)
                     {

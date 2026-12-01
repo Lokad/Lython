@@ -183,6 +183,13 @@ internal sealed class DelayedLythonHost : ILythonHost
         await _inner.ReplaceAsync(source, destination, cancellationToken).ConfigureAwait(false);
     }
 
+    public async ValueTask RenameAsync(LythonPathRequest source, LythonPathRequest destination,
+        LythonRenameDestination destinationPolicy, CancellationToken cancellationToken)
+    {
+        await Delay(cancellationToken).ConfigureAwait(false);
+        await _inner.RenameAsync(source, destination, destinationPolicy, cancellationToken).ConfigureAwait(false);
+    }
+
     public async ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken)
     {
         await Delay(cancellationToken).ConfigureAwait(false);

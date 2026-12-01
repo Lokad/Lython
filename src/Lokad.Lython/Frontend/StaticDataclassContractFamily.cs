@@ -100,11 +100,6 @@ internal static class StaticDataclassContractFamily
         }
 
         var instance = objValue.RequireInstanceSummary();
-        if (!instance.Class.IsDataclass)
-        {
-            return false;
-        }
-
         var emitted = false;
         foreach (var (keyword, expression) in arguments.Keywords)
         {
@@ -150,7 +145,7 @@ internal static class StaticDataclassContractFamily
             target.Kind == AbstractValueKind.UserInstance)
         {
             instance = target.RequireInstanceSummary();
-            return instance.Class.IsDataclass;
+            return true;
         }
 
         instance = default;

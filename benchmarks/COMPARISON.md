@@ -643,9 +643,11 @@ references: [CPU accounting](https://docs.kernel.org/filesystems/proc.html),
 five-second wait after initial/final noise. The original wall deadline includes
 all attempts. Run it in a dedicated systemd service with `RuntimeMaxSec=600`,
 `TimeoutStopSec=0` and `KillMode=control-group`; this hard limit also covers
-stuck processes and descendants. Supply absolute .NET/Python/toolchain paths,
-an output directory, a common VM lock file and the lane name as positional
-arguments; an optional seventh argument selects `quick` (default) or `core-loop`.
+stuck processes and descendants. Supply absolute .NET and Python executables,
+the frozen Release worker DLL, the matching toolchain receipt, an output
+directory, a common VM lock file and the lane, in that order. The optional
+eighth argument selects `quick` (default) or `core-loop`. The worker and
+toolchain receipt must use the same target framework.
 Collect lanes sequentially, with no builds/tests/transfers during
 timing, then render receipts offline. Do not extend the budget after a timeout.
 

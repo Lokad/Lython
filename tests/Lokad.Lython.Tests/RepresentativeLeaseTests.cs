@@ -52,8 +52,8 @@ public sealed class RepresentativeLeaseTests
             // guest work, then native resource cleanup is awaited independently.
             try
             {
-                if (asynchronous) await context.State.TryCloseOpenFilesAsync(context);
-                else context.State.TryCloseOpenFiles(context);
+                if (asynchronous) await context.State.CloseOpenResourcesAsync(context, bestEffort: true);
+                else context.State.CloseOpenResources(context, bestEffort: true);
             }
             finally { context.State.CloseResources(); }
         }

@@ -173,7 +173,7 @@ internal static class SyntaxValidityDiagnostics
         // These validators can report only on the syntax discovered above/below.
         // Keep their independent scope rules and diagnostic ordering when needed,
         // without repeating complete walks over ordinary scripts.
-        if (hasYield) diagnostics.AddRange(GeneratorSyntaxFacts.Prepare(script, cancellationToken));
+        if (hasYield) diagnostics.AddRange(GeneratorSyntaxFacts.Prepare(script, postponedAnnotations, cancellationToken));
         if (hasModernTypes) diagnostics.AddRange(ModernTypeSyntaxFacts.Validate(script));
         // Preserve future diagnostics after the independent syntax families.
         if (futureDiagnostics is not null) diagnostics.AddRange(futureDiagnostics);

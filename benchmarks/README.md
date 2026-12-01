@@ -16,7 +16,7 @@ runtime documentation.
 
 ```powershell
 dotnet build benchmarks/Lokad.Lython.Benchmarks/Lokad.Lython.Benchmarks.csproj -c Release
-dotnet run --project benchmarks/Lokad.Lython.Benchmarks -c Release --no-build -- --list flat
+dotnet run --project benchmarks/Lokad.Lython.Benchmarks -c Release -f net11.0 --no-build -- --list flat
 ```
 
 Build before measurement. Use focused short diagnostics during development;

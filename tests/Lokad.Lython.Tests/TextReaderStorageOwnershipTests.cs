@@ -67,9 +67,9 @@ public sealed class TextReaderStorageOwnershipTests
         var host = new MockLythonHost(); host.SeedRawTextUtf8("/file", [0xff]);
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(Cap) },regexProvider:Utf8RegexProvider.Instance);
         var file = asynchronous
-            ? await Handle.ForReadAsync("/file", context, LythonRuntime.TextEncodingMode.Utf8,
+            ? await Handle.OpenAsync("/file", LythonRuntime.FileOpenMode.Read, context, LythonRuntime.TextEncodingMode.Utf8,
                 LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal)
-            : Handle.ForRead("/file", context, LythonRuntime.TextEncodingMode.Utf8,
+            : Handle.Open("/file", LythonRuntime.FileOpenMode.Read, context, LythonRuntime.TextEncodingMode.Utf8,
                 LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
         var opened = context.MemoryGovernor.CurrentCommittedBytes;
         var error = asynchronous
@@ -100,7 +100,7 @@ public sealed class TextReaderStorageOwnershipTests
         using var cancellation = new CancellationTokenSource();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions
         { MemoryBudget = new LythonMemoryBudget(Cap), CancellationToken = cancellation.Token },regexProvider:Utf8RegexProvider.Instance);
-        var file = await Handle.ForReadAsync("/file", context, LythonRuntime.TextEncodingMode.Utf8,
+        var file = await Handle.OpenAsync("/file", LythonRuntime.FileOpenMode.Read, context, LythonRuntime.TextEncodingMode.Utf8,
             LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
         var opened = context.MemoryGovernor.CurrentCommittedBytes;
         var read = file.ReadAsync(1).AsTask();

@@ -22,7 +22,7 @@ public sealed class BinaryFileScopeLifetimeTests
         var budget = new LythonMemoryBudget(28000);
         using var owner = budget.CreateScope();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = owner },regexProvider:Utf8RegexProvider.Instance);
-        var (handle, frame, payload) = CreateHandle(context, Enum.Parse<LythonRuntime.TextFileOperation>(mode), close);
+        var (handle, frame, payload) = CreateHandle(context, Enum.Parse<LythonRuntime.FileOpenMode>(mode), close);
         var funded = budget.ReservedBytes;
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -44,7 +44,7 @@ public sealed class BinaryFileScopeLifetimeTests
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (LythonRuntime.ExecutionContext.BinaryFileHandle Handle, WeakReference<LythonRuntime.ExecutionContext> Frame,
-        WeakReference<PyString> Payload) CreateHandle(LythonRuntime.ExecutionContext parent, LythonRuntime.TextFileOperation mode, bool close)
+        WeakReference<PyString> Payload) CreateHandle(LythonRuntime.ExecutionContext parent, LythonRuntime.FileOpenMode mode, bool close)
     {
         var frame = new LythonRuntime.ExecutionContext(parent);
         var payload = PyString.FromString(new string('x', 16000), parent.MemoryGovernor);

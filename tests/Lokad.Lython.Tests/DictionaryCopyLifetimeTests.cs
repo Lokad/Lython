@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Lokad.Lython.Runtime;
 using Lokad.Lython.Tests.Harness;
@@ -8,73 +9,42 @@ public sealed class DictionaryCopyLifetimeTests
 {
     private static readonly LythonSourceSpan Span = new(0, 1, 1, 1);
 
-    [Fact]
-    public void UnknownLengthCopyAdmitsGrowthBeforeDrainingInputAndRefundsFailure()
-    {
-        var root = new LythonMemoryBudget(2048);
-        var produced = 0;
-        var disposed = false;
-        IEnumerable<KeyValuePair<object, object>> Pairs()
-        {
-            try
-            {
-                for (var index = 0; index < 64; index++)
-                {
-                    produced++;
-                    yield return new(new BigInteger(index), PyNone.Instance);
-                }
-            }
-            finally { disposed = true; }
-        }
-
-        using (var owner = root.CreateScope())
-        {
-            var governor = new MemoryGovernor(owner);
-            var failure = Assert.Throws<LythonRuntimeException>(() => PyDict.CopyStorage(Pairs(), governor, Span));
-            Assert.Equal(LythonFailureReason.SharedMemoryAllowance, failure.Attribution?.Reason);
-            Assert.InRange(produced, 1, 63);
-            Assert.True(disposed);
-            Assert.Equal(0, governor.CurrentAccountedBytes);
-            Assert.Equal(0, root.ReservedBytes);
-        }
-        using (var owner = root.CreateScope())
-            Assert.Equal(0, new PyDict(0, new MemoryGovernor(owner), Span).Count);
-        Assert.Equal(0, root.ReservedBytes);
-    }
-
-    [Fact]
-    public void CancellationDuringManagedCopyStopsTheInputAndReturnsPrivateStorage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NamespaceCopyReturnsPrivateStorageAndKeepsSourceFunded(bool refuse)
     {
         var root = new LythonMemoryBudget(1024 * 1024);
         using var cancellation = new CancellationTokenSource();
-        var produced = 0;
-        var disposed = false;
-        IEnumerable<KeyValuePair<object, object>> Pairs()
+        using (var sourceOwner = root.CreateScope())
+        using (var copyOwner = root.CreateScope())
         {
-            try
-            {
-                for (var index = 0; index < 16384; index++)
-                {
-                    if (++produced == 10) cancellation.Cancel();
-                    yield return new(new BigInteger(index), PyNone.Instance);
-                }
-            }
-            finally { disposed = true; }
-        }
-
-        using (var owner = root.CreateScope())
-        {
+            var sourceBudget = new AdmissionHookMemoryBudget(sourceOwner);
+            var sourceGovernor = new MemoryGovernor(sourceBudget);
             var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions
-            { MemoryBudget = owner, CancellationToken = cancellation.Token });
-            var baseline = root.ReservedBytes;
+            { MemoryBudget = copyOwner, CancellationToken = cancellation.Token });
+
+            var attributes = new Dictionary<string, object>(StringComparer.Ordinal);
+            for (var index = 0; index < 80; index++)
+                attributes.Add("label_" + index.ToString(CultureInfo.InvariantCulture), new BigInteger(index));
+            var source = new PyDict(new ObjectNamespaceStorage(attributes, null, sourceGovernor, Span), sourceGovernor, Span);
+            var copyBaseline = context.MemoryGovernor.CurrentAccountedBytes;
+            var sourceBaseline = sourceGovernor.CurrentAccountedBytes;
+            var attempts = 0;
+            if (refuse) sourceBudget.RefuseGrowth = _ => ++attempts == 4;
+            else sourceBudget.AfterGrowth = _ => { if (++attempts == 4) cancellation.Cancel(); };
+
             using var ambient = PyStructuralGuard.PushAmbient(context, Span);
-            var failure = Assert.Throws<LythonRuntimeException>(() =>
-                PyDict.CopyStorage(Pairs(), context.MemoryGovernor, Span));
-            Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
-            Assert.InRange(produced, 10, 138);
-            Assert.True(disposed);
+            var failure = Assert.Throws<LythonRuntimeException>(() => new PyDict(source, context.MemoryGovernor, Span));
+            Assert.Equal(refuse ? LythonFailureReason.SharedMemoryAllowance : LythonFailureReason.Cancelled,
+                failure.Attribution?.Reason);
+            Assert.InRange(attempts, 4, attributes.Count - 1);
+            Assert.Equal(80, source.Count);
+            Assert.Equal(new BigInteger(0), attributes["label_0"]);
+            Assert.True(sourceGovernor.CurrentAccountedBytes > sourceBaseline);
+            Assert.Equal(copyBaseline, context.MemoryGovernor.CurrentAccountedBytes);
             Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
-            Assert.Equal(baseline, root.ReservedBytes);
+            Assert.Equal(copyBaseline + sourceGovernor.CurrentAccountedBytes, root.ReservedBytes);
         }
         Assert.Equal(0, root.ReservedBytes);
     }

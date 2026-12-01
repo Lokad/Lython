@@ -46,6 +46,101 @@ public sealed class OwnedByteFileTests
     }
 
     [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task TextAppendTellPublishesPendingBytesBeforeReadingTheCursor(bool asynchronous)
+    {
+        var host = new MockLythonHost();
+        host.SeedFile("/target", "base");
+        using var script = new LythonEngine().Compile("""
+            with open('target','a',encoding='utf-8') as first, open('target','a',encoding='utf-8') as second:
+                first.write('A')
+                first.flush()
+                print(second.tell())
+                second.write('B')
+                print(second.tell())
+                with open('target',encoding='utf-8') as current:
+                    print(current.read())
+                second.flush()
+                print(second.tell())
+            """);
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("4\n6\nbaseAB\n6\n", result.StandardOutput);
+        Assert.Equal("baseAB", host.ReadText("/target"));
+        Assert.Equal(host.OpenFileCount, host.ClosedFileCount);
+    }
+
+    [Theory]
+    [InlineData("complete"), InlineData("cancel"), InlineData("refuse")]
+    public async Task TextTellJoinsPendingPublicationAndDisposal(string outcome)
+    {
+        var entered = Signal(); var release = Signal(); var closing = Signal(); var closeRelease = Signal();
+        var host = new FileHost { CompletesSynchronously = false };
+        host.Inner.SeedFile("/target", "base");
+        using var cancellation = new CancellationTokenSource();
+        host.Write = async (file, buffer, token) =>
+        {
+            Assert.Equal(cancellation.Token, token);
+            entered.TrySetResult();
+            await release.Task;
+            Assert.Equal("pending"u8.ToArray(), buffer.ToArray());
+            if (outcome == "refuse")
+                return new(0, new LythonHostException(LythonHostFailureKind.MemoryAdmission,
+                    "tell publication refused", requestedBytes: 12345));
+            token.ThrowIfCancellationRequested();
+            return await file.WriteAsync(buffer, token);
+        };
+        host.Dispose = async file =>
+        {
+            closing.TrySetResult();
+            await closeRelease.Task;
+            await file.DisposeAsync();
+        };
+        var budget = new LythonMemoryBudget(256 * 1024);
+        using var script = new LythonEngine().Compile("""
+            with open('target','a',encoding='utf-8') as target:
+                target.write('pending')
+                print(target.tell())
+            """, budget);
+        var baseline = budget.ReservedBytes;
+        var run = script.RunAsync(host, new LythonRunOptions { CancellationToken = cancellation.Token });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("base", host.Inner.ReadText("/target"));
+            Assert.True(budget.ReservedBytes > baseline);
+            if (outcome == "cancel") cancellation.Cancel();
+            Assert.False(run.IsCompleted);
+            release.TrySetResult();
+            await closing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(run.IsCompleted);
+            Assert.True(budget.ReservedBytes > baseline);
+            closeRelease.TrySetResult();
+            using (var result = await run.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                if (outcome == "complete")
+                {
+                    Assert.True(result.Success, result.Failure?.Message);
+                    Assert.Equal("11\n", result.StandardOutput);
+                }
+                else
+                {
+                    Assert.False(result.Success);
+                    Assert.Empty(result.StandardOutput);
+                    Assert.Equal(outcome == "cancel" ? LythonFailureReason.Cancelled : LythonFailureReason.SharedMemoryAllowance,
+                        result.FailureAttribution?.Reason);
+                    if (outcome == "refuse") Assert.Contains("tell publication refused", result.Failure?.Message);
+                }
+            }
+            Assert.Equal(outcome == "complete" ? "basepending" : "base", host.Inner.ReadText("/target"));
+            Assert.Equal(1, host.WriteCalls);
+            Assert.Equal(1, host.Inner.ClosedFileCount);
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+        finally { release.TrySetResult(); closeRelease.TrySetResult(); using var drained = await run; }
+    }
+
+    [Theory]
     [InlineData("readline", "complete"), InlineData("readline", "cancel"), InlineData("readline", "refuse")]
     [InlineData("iterate", "complete"), InlineData("iterate", "cancel"), InlineData("iterate", "refuse")]
     [InlineData("csv", "complete"), InlineData("csv", "cancel"), InlineData("csv", "refuse")]

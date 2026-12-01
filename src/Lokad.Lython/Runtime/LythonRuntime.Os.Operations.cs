@@ -354,7 +354,7 @@ internal sealed partial class LythonRuntime
         var source = GetPath(arguments[0], "os.rename", span, context, pathScratch);
         var destination = GetPath(arguments[1], "os.rename", span, context, pathScratch);
         context.CheckExecution(span);
-        context.HostMove(source, destination, span);
+        context.HostRename(source, destination, LythonRenameDestination.HostDefault, span);
         return PyNone.Instance;
     }
 
@@ -369,7 +369,7 @@ internal sealed partial class LythonRuntime
         var source = await GetPathAsync(arguments[0], "os.rename", span, context, pathScratch).ConfigureAwait(false);
         var destination = await GetPathAsync(arguments[1], "os.rename", span, context, pathScratch).ConfigureAwait(false);
         context.CheckExecution(span);
-        await context.HostMoveAsync(source, destination, span).ConfigureAwait(false);
+        await context.HostRenameAsync(source, destination, LythonRenameDestination.HostDefault, span).ConfigureAwait(false);
         return PyNone.Instance;
     }
 

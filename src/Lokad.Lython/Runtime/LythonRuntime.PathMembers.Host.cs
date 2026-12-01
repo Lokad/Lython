@@ -219,7 +219,7 @@ internal sealed partial class LythonRuntime
                         var target = RequirePath(arguments[0], "Path.rename(target)", span, context, path.IsPure);
                         using var targetScratch = PathOps.ReserveWorking(target.Value, context, span);
                         context.CheckExecution(span);
-                        context.HostMove(path.Value.AsString(), target.Value.AsString(), span);
+                        context.HostRename(path.Value.AsString(), target.Value.AsString(), LythonRenameDestination.HostDefault, span);
                         return target;
                     },
                     PathRenameSignature, async (arguments, span, context) =>
@@ -233,7 +233,7 @@ internal sealed partial class LythonRuntime
                         var target = await RequirePathAsync(arguments[0], "Path.rename(target)", span, context, path.IsPure).ConfigureAwait(false);
                         using var targetScratch = PathOps.ReserveWorking(target.Value, context, span);
                         context.CheckExecution(span);
-                        await context.HostMoveAsync(path.Value.AsString(), target.Value.AsString(), span).ConfigureAwait(false);
+                        await context.HostRenameAsync(path.Value.AsString(), target.Value.AsString(), LythonRenameDestination.HostDefault, span).ConfigureAwait(false);
                         return target;
                     }),
                     "replace" => BoundCallable.Create((arguments, span, context) =>

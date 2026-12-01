@@ -102,16 +102,38 @@ internal sealed partial class LythonRuntime
         var destinationStat = asynchronous ? await HostStatAsync(destination, context, span).ConfigureAwait(false) : HostStat(destination, context, span);
         var directoryDestination = destinationStat.IsDir;
         var resolved = directoryDestination ? PathOps.Combine(destination, PathOps.BaseName(source)) : destination;
-        EnsureDistinctFiles(source, resolved, "shutil.move", context, span);
-        if (directoryDestination) destinationStat = asynchronous ? await HostStatAsync(resolved, context, span).ConfigureAwait(false) : HostStat(resolved, context, span);
-        if (destinationStat.Exists) throw new LythonRuntimeException("RuntimeError", $"shutil.move() destination already exists: {resolved}", span);
+        if (directoryDestination)
+        {
+            var child = asynchronous ? await HostStatAsync(resolved, context, span).ConfigureAwait(false) : HostStat(resolved, context, span);
+            if (child.Exists) throw ShutilMoveDestinationExists(resolved, span);
+        }
         var result = directoryDestination ? PyString.FromString(resolved, context.MemoryGovernor, span) : arguments[1];
         context.CheckExecution(span);
-        if (asynchronous) await context.HostMoveAsync(source, resolved, span).ConfigureAwait(false);
-        else context.HostMove(source, resolved, span);
+        if (!directoryDestination)
+        {
+            if (asynchronous) await context.HostRenameAsync(source, resolved, LythonRenameDestination.AllowFileReplacement, span).ConfigureAwait(false);
+            else context.HostRename(source, resolved, LythonRenameDestination.AllowFileReplacement, span);
+        }
+        else
+        {
+            try
+            {
+                if (asynchronous) await context.HostMoveAsync(source, resolved, span).ConfigureAwait(false);
+                else context.HostMove(source, resolved, span);
+            }
+            catch (HostOperationException error) when (error.InnerException is LythonHostException { Kind: LythonHostFailureKind.AlreadyExists })
+            {
+                // The destination may appear after the stat. The host move is
+                // always no-overwrite on this route.
+                throw ShutilMoveDestinationExists(resolved, span);
+            }
+        }
         context.CheckExecution(span);
         return result;
     }
+
+    private static LythonRuntimeException ShutilMoveDestinationExists(string destination, LythonSourceSpan span)
+        => new(ModuleException("shutil", "Error"), $"Destination path '{destination}' already exists", span);
 
     private static object ShutilCopyFileObj(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         => ShutilCopyFileObjCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();

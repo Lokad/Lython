@@ -1,5 +1,14 @@
 namespace Lokad.Lython;
 
+/// <summary>Specifies the destination policy for a contained rename.</summary>
+public enum LythonRenameDestination
+{
+    /// <summary>Use the host's default rename behavior for an existing destination.</summary>
+    HostDefault,
+    /// <summary>Permit replacing an existing regular-file destination.</summary>
+    AllowFileReplacement,
+}
+
 /// <summary>
 /// Defines every ambient capability visible to a Lython execution.
 /// </summary>
@@ -72,6 +81,17 @@ public interface ILythonHost
     ValueTask ReplaceAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken)
         => throw new LythonHostCapabilityUnavailableException("path replacement");
 
+    /// <summary>Changes one contained name as a single host operation.</summary>
+    /// <remarks>Python os.rename and Path.rename use the host's default collision
+    /// policy. A direct shutil.move destination permits regular-file replacement.
+    /// A valid existing entry renamed to itself succeeds without mutation. The host
+    /// resolves actual paths and aliases and enforces kind, collision and permission
+    /// checks before changing either entry. Unsupported cross-device operations may
+    /// fail. The default retains the host's existing non-overwriting MoveAsync behavior.</remarks>
+    ValueTask RenameAsync(LythonPathRequest source, LythonPathRequest destination,
+        LythonRenameDestination destinationPolicy, CancellationToken cancellationToken)
+        => MoveAsync(source, destination, cancellationToken);
+
     /// <summary>Copies one contained file, overwriting a regular-file destination.</summary>
     /// <remarks>Validate both actual paths and kinds, reject aliases to the same file,
     /// and admit replacement storage before effects. Refusal or rejected source must
@@ -79,6 +99,8 @@ public interface ILythonHost
     ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken);
 
     /// <summary>Moves one contained file without overwriting an existing destination.</summary>
+    /// <remarks>Report an existing destination as <see cref="LythonHostFailureKind.AlreadyExists"/> so Lython can
+    /// expose the collision to a caller moving into a directory.</remarks>
     ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken);
 
     /// <summary>Returns precise metadata for a contained path, including missing paths.</summary>

@@ -267,13 +267,11 @@ internal sealed partial class ExecutionState
         return new BigInteger(box.Value);
     }
 
-    // Outstanding files (including owned binary readers) not yet
-    // closed. Successful execution publishes them (flush + close) instead of
-    // silently discarding accepted writes; the registry lives on the shared
-    // run state so handles opened under any child scope are covered. Handles
-    // unregister on explicit close. Failed close always retires the handle;
-    // terminal admission refusal/cancellation only releases storage/resources.
-    private readonly List<IExecutionFile> _openFiles = new();
+    // Outstanding native resources live on the shared run state. Handles
+    // unregister on explicit close. At execution end writers publish staged
+    // writes unless admission refusal or cancellation requires retirement only.
+    private readonly List<IExecutionResource> _openResources = new();
+    private IExecutionResource? _poppedResource;
 
     // Active provider resources only: no guest-reference inventory or tracing.
     private LythonRuntime.PyRegexFindIterator? _regexIterators;
@@ -370,14 +368,18 @@ internal sealed partial class ExecutionState
         while (_regexIterators is { } iterator) iterator.Dispose();
     }
 
-    internal void TrackOpenFile(IExecutionFile handle)
-    {
-        _openFiles.Add(handle);
-    }
+    internal void TrackOpenResource(IExecutionResource resource) => _openResources.Add(resource);
 
-    internal void UntrackOpenFile(IExecutionFile handle)
+    internal void UntrackOpenResource(IExecutionResource resource)
     {
-        _openFiles.Remove(handle);
+        if (ReferenceEquals(_poppedResource, resource)) return;
+        // Most closes retire the newest handle, including all normal drains.
+        for (var index = _openResources.Count - 1; index >= 0; index--)
+        {
+            if (!ReferenceEquals(_openResources[index], resource)) continue;
+            _openResources.RemoveAt(index);
+            return;
+        }
     }
 
     internal bool CancellationRequested => CancellationToken.IsCancellationRequested;
@@ -386,57 +388,34 @@ internal sealed partial class ExecutionState
     // exactly like an implicit close() on each handle, so a publication failure
     // surfaces as a failure rather than silent success. Flushes consume
     // cancellation and memory admission like explicit closes.
-    internal void CloseOpenFiles(LythonRuntime.ExecutionContext context)
-    {
-        CloseRegexIterators();
-        while (_openFiles.Count > 0)
-        {
-            var handle = _openFiles[^1];
-            handle.Exit(context);
-        }
-    }
+    internal void CloseOpenResources(LythonRuntime.ExecutionContext context, bool bestEffort = false)
+        => DrainOpenResourcesAsync(context, asynchronous: false, bestEffort).GetAwaiter().GetResult();
 
-    internal async ValueTask CloseOpenFilesAsync(LythonRuntime.ExecutionContext context)
-    {
-        CloseRegexIterators();
-        while (_openFiles.Count > 0)
-        {
-            var handle = _openFiles[^1];
-            await handle.ExitAsync(context).ConfigureAwait(false);
-        }
-    }
+    internal ValueTask CloseOpenResourcesAsync(LythonRuntime.ExecutionContext context, bool bestEffort = false)
+        => DrainOpenResourcesAsync(context, asynchronous: true, bestEffort);
 
-    internal void TryCloseOpenFiles(LythonRuntime.ExecutionContext context)
+    private async ValueTask DrainOpenResourcesAsync(
+        LythonRuntime.ExecutionContext context, bool asynchronous, bool bestEffort)
     {
         CloseRegexIterators();
-        while (_openFiles.Count > 0)
+        while (_openResources.Count > 0)
         {
-            var handle = _openFiles[^1];
-            _openFiles.RemoveAt(_openFiles.Count - 1);
+            var resource = _openResources[^1];
+            // After a failure, retire each registration before invoking the
+            // close so even an early cleanup exception cannot stall the drain.
+            if (bestEffort)
+            {
+                _openResources.RemoveAt(_openResources.Count - 1);
+                _poppedResource = resource;
+            }
             try
             {
-                handle.Exit(context);
+                var close = resource.CloseForExecutionAsync(context, asynchronous);
+                if (asynchronous) await close.ConfigureAwait(false);
+                else close.GetAwaiter().GetResult();
             }
-            catch (Exception)
-            {
-            }
-        }
-    }
-
-    internal async ValueTask TryCloseOpenFilesAsync(LythonRuntime.ExecutionContext context)
-    {
-        CloseRegexIterators();
-        while (_openFiles.Count > 0)
-        {
-            var handle = _openFiles[^1];
-            _openFiles.RemoveAt(_openFiles.Count - 1);
-            try
-            {
-                await handle.ExitAsync(context).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-            }
+            catch (Exception) when (bestEffort) { }
+            finally { _poppedResource = null; }
         }
     }
 

@@ -64,87 +64,57 @@ internal sealed partial class LythonRuntime
         // the same original UTF-8 coordinates; no backend remapping is needed.
         private static LythonRuntimeException NewJsonDecodeFailure(PyString document, string message, int bytePosition, LythonSourceSpan span, ExecutionContext context)
         {
-            var position = document.ByteIndexToRuneIndex(bytePosition);
-            var location = ComputeJsonErrorLocation(document, bytePosition, context, span);
+            var prefix = document.Utf8Span[..Math.Clamp(bytePosition, 0, document.ByteLength)];
+            var (position, line, lineStart) = CountJsonPrefix(prefix, context, span);
+            return PublishJsonDecodeFailure(document, message, position, line, lineStart, span, context);
+        }
+
+        // Every newline in the document precedes a raw_decode index past its end.
+        private static LythonRuntimeException CreateJsonExpectingErrorAtRune(PyString document, long position, LythonSourceSpan span, ExecutionContext context)
+        {
+            var (_, line, lineStart) = CountJsonPrefix(document.Utf8Span, context, span);
+            return PublishJsonDecodeFailure(document, "Expecting value", position, line, lineStart, span, context);
+        }
+
+        private static LythonRuntimeException PublishJsonDecodeFailure(PyString document, string message,
+            BigInteger position, long line, int lineStart, LythonSourceSpan span, ExecutionContext context)
+        {
+            context.CheckExecution(span);
+            var column = position - lineStart + BigInteger.One;
             var payload = new PyDict(context.MemoryGovernor, span);
             var errorMessage = CreateString(message, context, span);
             payload.SetItem(PyString.FromString("msg"), errorMessage);
             payload.SetItem(PyString.FromString("doc"), document);
-            payload.SetItem(PyString.FromString("pos"), new BigInteger(position));
-            payload.SetItem(PyString.FromString("lineno"), new BigInteger(location.Line));
-            payload.SetItem(PyString.FromString("colno"), new BigInteger(location.Column));
+            payload.SetItem(PyString.FromString("pos"), position);
+            payload.SetItem(PyString.FromString("lineno"), new BigInteger(line));
+            payload.SetItem(PyString.FromString("colno"), column);
             var summary = string.Create(CultureInfo.InvariantCulture,
-                $"{message}: line {location.Line} column {location.Column} (char {position})");
+                $"{message}: line {line} column {column} (char {position})");
             return new LythonRuntimeException(ModuleException("json", "JSONDecodeError"), summary, span, innerException: null, payload);
         }
 
-        // Builds the catchable JSONDecodeError for an explicit Python string
-        // index (used when the index lies past the end, where no parse byte
-        // position maps to it). Lines and columns count like the byte path.
-        private static LythonRuntimeException NewJsonDecodeFailureAtRune(PyString input, string message, long runePosition, LythonSourceSpan span, ExecutionContext context)
-        {
-            var location = ComputeJsonRuneLocation(input, runePosition);
-            var payload = new PyDict(context.MemoryGovernor, span);
-            var errorMessage = CreateString(message, context, span);
-            payload.SetItem(PyString.FromString("msg"), errorMessage);
-            payload.SetItem(PyString.FromString("doc"), input);
-            payload.SetItem(PyString.FromString("pos"), new BigInteger(runePosition));
-            payload.SetItem(PyString.FromString("lineno"), new BigInteger(location.Line));
-            payload.SetItem(PyString.FromString("colno"), new BigInteger(location.Column));
-            var summary = string.Create(CultureInfo.InvariantCulture,
-                $"{message}: line {location.Line} column {location.Column} (char {runePosition})");
-            return new LythonRuntimeException(ModuleException("json", "JSONDecodeError"), summary, span, innerException: null, payload);
-        }
-
-        // Reports a prefix index past the end with CPython coordinates: every
-        // newline in the document precedes it.
-        private static LythonRuntimeException CreateJsonExpectingErrorAtRune(PyString input, long runePosition, LythonSourceSpan span, ExecutionContext context)
-            => NewJsonDecodeFailureAtRune(input, "Expecting value", runePosition, span, context);
-
-        private static JsonSourceLocation ComputeJsonRuneLocation(PyString document, long runePosition)
-        {
-            var line = 1;
-            var lineStart = 0L;
-            var index = 0L;
-            foreach (var rune in document.EnumerateRunes())
-            {
-                if (index >= runePosition)
-                {
-                    break;
-                }
-
-                // Newlines are single-byte, so no multi-byte sequence can
-                // start with this byte.
-                if (rune.Utf8Span[0] == (byte)'\n')
-                {
-                    line++;
-                    lineStart = index + 1;
-                }
-
-                index++;
-            }
-
-            return new JsonSourceLocation(line, (int)(runePosition - lineStart + 1));
-        }
-
-        private static JsonSourceLocation ComputeJsonErrorLocation(PyString document, int bytePosition,
+        private static (int Position, long Line, int LineStart) CountJsonPrefix(ReadOnlySpan<byte> prefix,
             ExecutionContext context, LythonSourceSpan span)
         {
-            var line = 1;
+            var position = 0;
+            var line = 1L;
             var lineStart = 0;
-            var bytes = document.Utf8Span;
-            for (var position = 0; position < Math.Min(bytePosition, bytes.Length); position++)
+            // Guest strings hold valid UTF-8. Each scalar contributes one leading
+            // byte and newline is always a single byte.
+            for (var i = 0; i < prefix.Length; i++)
             {
-                if ((position & 1023) == 0) context.CheckExecution(span);
-                if (bytes[position] == (byte)'\n')
+                if ((i & 1023) == 0) context.CheckExecution(span);
+                var value = prefix[i];
+                if ((value & 0xc0) == 0x80) continue;
+                position++;
+                if (value == (byte)'\n')
                 {
                     line++;
-                    lineStart = position + 1;
+                    lineStart = position;
                 }
             }
 
-            var column = document.ByteIndexToRuneIndex(bytePosition) - document.ByteIndexToRuneIndex(lineStart) + 1;
-            return new JsonSourceLocation(line, column);
+            return (position, line, lineStart);
         }
 
         internal static object InvokeJsonCallback(object callable, object argument, ExecutionContext context, LythonSourceSpan span)
@@ -236,9 +206,6 @@ internal sealed partial class LythonRuntime
             Dump,
             Dumps
         }
-
-
-        private readonly record struct JsonSourceLocation(int Line, int Column);
 
 
         private sealed class UnsupportedJsonClassFactory : ICallable, INamedRuntimeCallable, IPyRenderableValue

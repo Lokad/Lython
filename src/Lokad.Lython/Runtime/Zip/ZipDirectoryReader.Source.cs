@@ -12,15 +12,14 @@ internal static partial class ZipDirectoryReader
     internal static async ValueTask<ZipArchiveDirectory> ReadAsync(ZipReadSource source, bool forceUtf8Names,
         LythonRuntime.ExecutionContext context, LythonSourceSpan? span, bool asynchronous)
     {
-        var tailSize = (int)Math.Min(source.Length, EndRecordMinimumLength + MaxCommentLength + 20UL);
+        var tailSize = (int)Math.Min(source.Length, EndRecordMinimumLength + MaxCommentLength + (ulong)Zip64LocatorLength);
         var tailOffset = source.Length - (ulong)tailSize;
         using var tail = await source.ReadAsync(tailOffset, tailSize, context, span, asynchronous).ConfigureAwait(false);
         var endOffset = FindEndRecordOffset(tail.Memory.Span, context, span);
         var endRecord = tail.Memory[endOffset..];
-        var absoluteEnd = checked(tailOffset + (ulong)endOffset);
         var zip64 = RequiresZip64(endRecord.Span);
         using var wide = zip64
-            ? await ReadZip64Async(source, absoluteEnd, context, span, asynchronous).ConfigureAwait(false)
+            ? await ReadZip64Async(source, tail.Memory, tailOffset, endOffset, context, span, asynchronous).ConfigureAwait(false)
             : default;
         var commentCharge = PyBytes.EstimateApproximateBytes(BinaryPrimitives.ReadUInt16LittleEndian(endRecord.Span[20..]));
         using var commentStorage = context.MemoryGovernor.ReserveTemporary(commentCharge, span);
@@ -44,23 +43,21 @@ internal static partial class ZipDirectoryReader
                 var entry = ReadCentralEntry(central.Memory.Span, ref offset, end.DirectorySize,
                     entries.Count, context, span, ref metadataCharge);
                 using var local = await ReadLocalHeaderAsync(source, entry.HeaderOffset, context, span, asynchronous).ConfigureAwait(false);
-                var dataOffset = ValidateLocalHeader(local.Memory.Span, entry.HeaderOffset, source.Length,
-                    entry.CompressionMethod, entry.GeneralPurposeFlags, entry.NameBytes,
-                    entry.CompressedSize, entry.UncompressedSize, entry.DirectoryOrdinal);
+                ValidateLocalHeader(local, entry, source.Length);
                 entries.Add(entry with
                 {
-                    DataOffset = dataOffset,
+                    DataOffset = local.DataOffset,
                     Name = DecodeEntryName(entry.NameBytes, forceUtf8Names || entry.Utf8Flag, entry.DirectoryOrdinal)
                 });
             }
             if (offset != end.DirectorySize) throw Malformed("central directory has trailing bytes");
             SetDataEndLimits(entries, end.DirectoryOffset, context, span);
-            return new ZipArchiveDirectory(entries, end.Comment, end.IsZip64, metadataCharge);
+            return new ZipArchiveDirectory(entries, end.Comment, metadataCharge);
         }
         catch { context.MemoryGovernor.Release(metadataCharge); throw; }
     }
 
-    private readonly record struct EndRecord(ulong DirectoryOffset, ulong DirectorySize, ulong EntryCount, byte[] Comment, bool IsZip64);
+    private readonly record struct EndRecord(ulong DirectoryOffset, ulong DirectorySize, ulong EntryCount, byte[] Comment);
 
     private static void SetDataEndLimits(List<ZipDirectoryEntry> entries, ulong directoryOffset,
         LythonRuntime.ExecutionContext context, LythonSourceSpan? span)
@@ -120,18 +117,23 @@ internal static partial class ZipDirectoryReader
         || BinaryPrimitives.ReadUInt32LittleEndian(record[12..]) == uint.MaxValue
         || BinaryPrimitives.ReadUInt32LittleEndian(record[16..]) == uint.MaxValue;
 
-    private static async ValueTask<ZipReadSource.Region> ReadZip64Async(ZipReadSource source, ulong end,
+    private static async ValueTask<ZipReadSource.Region> ReadZip64Async(
+        ZipReadSource source, ReadOnlyMemory<byte> tail, ulong tailOffset, int endOffset,
         LythonRuntime.ExecutionContext context, LythonSourceSpan? span, bool asynchronous)
     {
-        if (end < 20) throw Malformed("ZIP64 locator extends beyond the start of data");
-        using var locator = await source.ReadAsync(end - 20, 20, context, span, asynchronous).ConfigureAwait(false);
-        var offset = ParseZip64Locator(locator.Memory.Span);
-        if (offset > source.Length || source.Length - offset < 56)
+        const int recordLength = 56;
+        if (endOffset < Zip64LocatorLength) throw Malformed("ZIP64 locator extends beyond the start of data");
+        var locatorInTail = endOffset - Zip64LocatorLength;
+        var locatorOffset = tailOffset + (ulong)locatorInTail;
+        var offset = ParseZip64Locator(tail.Span.Slice(locatorInTail, Zip64LocatorLength));
+        if (offset > source.Length || source.Length - offset < recordLength)
             throw Malformed("ZIP64 end record extends beyond the end of data");
-        var record = await source.ReadAsync(offset, 56, context, span, asynchronous).ConfigureAwait(false);
+        var record = offset >= tailOffset
+            ? new ZipReadSource.Region(tail.Slice((int)(offset - tailOffset), recordLength), null)
+            : await source.ReadAsync(offset, recordLength, context, span, asynchronous).ConfigureAwait(false);
         try
         {
-            ValidateZip64Extent(record.Memory.Span, offset, end - 20, source.Length);
+            ValidateZip64Extent(record.Memory.Span, offset, locatorOffset, source.Length);
             return record;
         }
         catch { record.Dispose(); throw; }
@@ -165,8 +167,7 @@ internal static partial class ZipDirectoryReader
         var size = (ulong)BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
         var offset = (ulong)BinaryPrimitives.ReadUInt32LittleEndian(record[16..]);
         var count = (ulong)totalEntries;
-        var zip64 = RequiresZip64(record);
-        if (zip64)
+        if (!wide.IsEmpty)
         {
             var diskCount = BinaryPrimitives.ReadUInt64LittleEndian(wide[24..]);
             count = BinaryPrimitives.ReadUInt64LittleEndian(wide[32..]);
@@ -176,22 +177,40 @@ internal static partial class ZipDirectoryReader
             offset = BinaryPrimitives.ReadUInt64LittleEndian(wide[48..]);
         }
         var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(record[20..]);
-        return new(offset, size, count, record.Slice(EndRecordMinimumLength, commentLength).ToArray(), zip64);
+        return new(offset, size, count, record.Slice(EndRecordMinimumLength, commentLength).ToArray());
     }
 
-    internal static async ValueTask<ZipReadSource.Region> ReadLocalHeaderAsync(ZipReadSource source, ulong offset,
+    private readonly record struct LocalHeader(ushort Flags, ushort Method, uint CompressedSize, uint UncompressedSize,
+        ushort NameLength, ulong DataOffset, ZipReadSource.Region Suffix) : IDisposable
+    {
+        internal ReadOnlySpan<byte> Name => Suffix.Memory.Span[..NameLength];
+        internal ReadOnlySpan<byte> Extra => Suffix.Memory.Span[NameLength..];
+        public void Dispose() => Suffix.Dispose();
+    }
+
+    private static async ValueTask<LocalHeader> ReadLocalHeaderAsync(ZipReadSource source, ulong offset,
         LythonRuntime.ExecutionContext context, LythonSourceSpan? span, bool asynchronous)
     {
-        if (offset > source.Length || source.Length - offset < 30) throw Malformed("local header extends beyond the end of data");
-        using var header = await source.ReadAsync(offset, 30, context, span, asynchronous).ConfigureAwait(false);
-        var length = LocalHeaderLength(header.Memory.Span);
-        return await source.ReadAsync(offset, length, context, span, asynchronous).ConfigureAwait(false);
-    }
-
-    private static int LocalHeaderLength(ReadOnlySpan<byte> header)
-    {
+        const int fixedLength = 30;
+        if (offset > source.Length || source.Length - offset < fixedLength)
+            throw Malformed("local header extends beyond the end of data");
+        using var fixedHeader = await source.ReadAsync(offset, fixedLength, context, span, asynchronous).ConfigureAwait(false);
+        var header = fixedHeader.Memory.Span;
         if (BinaryPrimitives.ReadUInt32LittleEndian(header) != LocalHeaderSignature)
             throw Malformed("local header has a bad signature");
-        return checked(30 + BinaryPrimitives.ReadUInt16LittleEndian(header[26..]) + BinaryPrimitives.ReadUInt16LittleEndian(header[28..]));
+
+        var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(header[26..]);
+        var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(header[28..]);
+        var suffixOffset = offset + fixedLength;
+        var suffixLength = nameLength + extraLength;
+        return new(
+            BinaryPrimitives.ReadUInt16LittleEndian(header[6..]),
+            BinaryPrimitives.ReadUInt16LittleEndian(header[8..]),
+            BinaryPrimitives.ReadUInt32LittleEndian(header[18..]),
+            BinaryPrimitives.ReadUInt32LittleEndian(header[22..]),
+            nameLength,
+            suffixOffset + (ulong)suffixLength,
+            suffixLength == 0 ? default
+                : await source.ReadAsync(suffixOffset, suffixLength, context, span, asynchronous).ConfigureAwait(false));
     }
 }

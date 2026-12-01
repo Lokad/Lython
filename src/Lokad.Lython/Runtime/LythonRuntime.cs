@@ -39,24 +39,12 @@ internal sealed partial class LythonRuntime
         => ReferenceEquals(left, right) || left is bool leftBoolean && right is bool rightBoolean && leftBoolean == rightBoolean;
 
     internal static PyString ReadGovernedHostText(string path, ExecutionContext context, LythonSourceSpan? span)
-        => ReadGovernedHostText(path, context, span, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal);
-
-    internal static PyString ReadGovernedHostText(string path, ExecutionContext context, LythonSourceSpan? span, TextErrorMode errors)
-        => ReadGovernedHostText(path, context, span, errors, TextNewlineMode.TranslateUniversal);
-
-    internal static PyString ReadGovernedHostText(string path, ExecutionContext context, LythonSourceSpan? span,
-        TextErrorMode errors, TextNewlineMode newline)
-        => ReadGovernedHostTextCoreAsync(path,context,span,errors,newline,TextEncodingMode.Utf8,false).GetAwaiter().GetResult();
+        => ReadGovernedHostTextCoreAsync(path, context, span, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal,
+            TextEncodingMode.Utf8, asynchronous: false).GetAwaiter().GetResult();
 
     internal static ValueTask<PyString> ReadGovernedHostTextAsync(string path, ExecutionContext context, LythonSourceSpan? span)
-        => ReadGovernedHostTextAsync(path, context, span, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal);
-
-    internal static ValueTask<PyString> ReadGovernedHostTextAsync(string path, ExecutionContext context, LythonSourceSpan? span, TextErrorMode errors)
-        => ReadGovernedHostTextAsync(path, context, span, errors, TextNewlineMode.TranslateUniversal);
-
-    internal static ValueTask<PyString> ReadGovernedHostTextAsync(string path, ExecutionContext context, LythonSourceSpan? span,
-        TextErrorMode errors, TextNewlineMode newline)
-        => ReadGovernedHostTextCoreAsync(path,context,span,errors,newline,TextEncodingMode.Utf8,true);
+        => ReadGovernedHostTextCoreAsync(path, context, span, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal,
+            TextEncodingMode.Utf8, asynchronous: true);
 
     private static async ValueTask<PyString> ReadGovernedHostTextCoreAsync(string path,ExecutionContext context,LythonSourceSpan? span,
         TextErrorMode errors,TextNewlineMode newline,TextEncodingMode encoding,bool asynchronous)
@@ -218,9 +206,9 @@ internal sealed partial class LythonRuntime
     internal static Task<LythonExecutionResult> RunAsyncOnDedicatedStack(Func<Task<LythonExecutionResult>> runner)
         => ExecutionWorkers.RunAsync(runner);
 
-    private static LythonExecutionResult CreateSuccessfulResult(ExecutionContext? context, object? returnValue, LythonRunOptions? options)
+    private static LythonExecutionResult CreateSuccessfulResult(ExecutionContext context, object? returnValue, LythonRunOptions? options)
     {
-        if (context?.MemoryGovernor.AdmissionFailure is { } admissionFailure)
+        if (context.MemoryGovernor.AdmissionFailure is { } admissionFailure)
             return CreateRuntimeFailureResult(admissionFailure, context, options);
         // One projection budget covers the return value and both captures.
         // Captures run first so partial output survives a return-value overrun
@@ -231,8 +219,8 @@ internal sealed partial class LythonRuntime
         try
         {
             budget = CreateProjectionBudget(options, options?.CancellationToken ?? default);
-            standardOutput = CaptureStandardOutput(context, budget);
-            standardError = CaptureStandardError(context, budget);
+            standardOutput = CaptureStandardStream(context.State.StandardOutput, budget);
+            standardError = CaptureStandardStream(context.State.StandardError, budget);
             var projected = NormalizePublicValue(returnValue, budget);
             budget.CheckCancellation();
             return AttachAccounting(LythonExecutionResult.Succeeded(
@@ -289,7 +277,7 @@ internal sealed partial class LythonRuntime
         try { message = await RuntimeFailureProjection.RenderFailureMessageAsync(exception, context).ConfigureAwait(false); }
         finally { context?.ReleaseOwnedModuleExecution(); }
         if (context is not null && !context.State.CancellationRequested)
-            await context.State.TryCloseOpenFilesAsync(context).ConfigureAwait(false);
+            await context.State.CloseOpenResourcesAsync(context, bestEffort: true).ConfigureAwait(false);
         return CreateRuntimeFailureResult(exception, context, options, message);
     }
 
@@ -307,7 +295,7 @@ internal sealed partial class LythonRuntime
             try { message = RuntimeFailureProjection.RenderFailureMessage(exception, context); }
             finally { context?.ReleaseOwnedModuleExecution(); }
             if (context is not null && !context.State.CancellationRequested)
-                context.State.TryCloseOpenFiles(context);
+                context.State.CloseOpenResources(context, bestEffort: true);
         }
         if (context?.MemoryGovernor.AdmissionFailure is { } refusal)
         {
@@ -326,8 +314,8 @@ internal sealed partial class LythonRuntime
         string standardError = string.Empty;
         try
         {
-            standardOutput = CaptureStandardOutput(context, budget);
-            standardError = CaptureStandardError(context, budget);
+            standardOutput = CaptureStandardStream(context?.State.StandardOutput, budget);
+            standardError = CaptureStandardStream(context?.State.StandardError, budget);
         }
         catch (ProjectionException)
         {
@@ -398,42 +386,16 @@ internal sealed partial class LythonRuntime
         return result;
     }
 
-    private static string CaptureStandardOutput(ExecutionContext? context, ProjectionBudget? budget)
+    private static string CaptureStandardStream(GovernedByteBuilder? capture, ProjectionBudget? budget)
     {
-        if (context is null)
-        {
-            return string.Empty;
-        }
+        if (capture is null) return string.Empty;
 
         try
         {
-            var written = context.State.StandardOutput.WrittenSpan;
+            var written = capture.WrittenSpan;
             // UTF-8 bytes upper-bound the decoded UTF-16 units, so reserve
             // before decoding; an overrun surfaces as ProjectionError above.
             // Empty output stays free like other empty values.
-            if (written.Length > 0)
-            {
-                budget?.Reserve(32L + (2L * written.Length));
-            }
-
-            return Encoding.UTF8.GetString(written);
-        }
-        catch (LythonRuntimeException)
-        {
-            return string.Empty;
-        }
-    }
-
-    private static string CaptureStandardError(ExecutionContext? context, ProjectionBudget? budget)
-    {
-        if (context is null)
-        {
-            return string.Empty;
-        }
-
-        try
-        {
-            var written = context.State.StandardError.WrittenSpan;
             if (written.Length > 0)
             {
                 budget?.Reserve(32L + (2L * written.Length));
@@ -470,33 +432,8 @@ internal sealed partial class LythonRuntime
             // Successful execution publishes outstanding writers instead of
             // silently discarding accepted writes; the await keeps delayed hosts
             // honest, and a publication failure converts to a failure result below.
-            await context.State.CloseOpenFilesAsync(context).ConfigureAwait(false);
-
-            if (returned is not null)
-            {
-                return CreateSuccessfulResult(context, returned, options);
-            }
-
-            return CreateSuccessfulResult(context, null, options);
-        }
-        catch (ReturnSignal signal)
-        {
-            context?.ReleaseOwnedModuleExecution();
-            // A top-level return still publishes outstanding writers; a
-            // publication failure replaces the return with a failure.
-            try
-            {
-                if (context is not null)
-                {
-                    await context.State.CloseOpenFilesAsync(context).ConfigureAwait(false);
-                }
-            }
-            catch (LythonRuntimeException ex)
-            {
-                return await CreateRuntimeFailureResultAsync(ex, context, options).ConfigureAwait(false);
-            }
-
-            return CreateSuccessfulResult(context, signal.Value, options);
+            await context.State.CloseOpenResourcesAsync(context).ConfigureAwait(false);
+            return CreateSuccessfulResult(context, returned, options);
         }
         catch (LythonRuntimeException ex)
         {
@@ -510,7 +447,7 @@ internal sealed partial class LythonRuntime
                 finally
                 {
                     if (context is not null)
-                        await context.State.TryCloseOpenFilesAsync(context).ConfigureAwait(false);
+                        await context.State.CloseOpenResourcesAsync(context, bestEffort: true).ConfigureAwait(false);
                 }
             }
             finally { context?.State.CloseResources(); }

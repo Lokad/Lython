@@ -190,20 +190,11 @@ internal sealed partial class LythonRuntime
     }
 
     // Producer storage remains owned until the actual staged/host users finish.
-    internal static async ValueTask<object> InvokeFileWriteAsync(ExecutionContext.TextFileHandle receiver, ReadOnlyMemory<byte> utf8,
+    internal static async ValueTask<BigInteger> InvokeFileWriteUtf8Async(ExecutionContext.TextFileHandle receiver, ReadOnlyMemory<byte> utf8,
         LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
         context.EnterInterpreterFrame(span);
         try { return await receiver.WriteUtf8Async(utf8, asynchronous).ConfigureAwait(false); }
-        catch (Exception ex) when (TryTranslateCallableException(ex, span, out var translated)) { throw translated; }
-        finally { context.LeaveInterpreterFrame(); }
-    }
-
-    internal static async ValueTask InvokeFileWriteChunkAsync(ExecutionContext.TextFileHandle receiver, ReadOnlyMemory<byte> utf8,
-        LythonSourceSpan span, ExecutionContext context, bool asynchronous)
-    {
-        context.EnterInterpreterFrame(span);
-        try { await receiver.WriteUtf8Async(utf8, asynchronous).ConfigureAwait(false); }
         catch (Exception ex) when (TryTranslateCallableException(ex, span, out var translated)) { throw translated; }
         finally { context.LeaveInterpreterFrame(); }
     }

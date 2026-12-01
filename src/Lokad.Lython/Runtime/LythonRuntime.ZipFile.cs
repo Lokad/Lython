@@ -14,7 +14,7 @@ internal sealed partial class LythonRuntime
     /// metadata stays available afterwards (CPython answers listings from its
     /// cache too), while data operations fail explicitly once closed.
     /// </summary>
-    private sealed class PyZipFile : IPyDynamicAttributes, IPyMutableDynamicAttributes, IPyAsyncContextManager, IPyRenderableValue, IPyHashableValue, IExecutionFile
+    private sealed class PyZipFile : IPyDynamicAttributes, IPyMutableDynamicAttributes, IPyAsyncContextManager, IPyRenderableValue, IPyHashableValue, IExecutionResource
     {
         private const long StagedEntryBaseBytes = 128;
 
@@ -707,7 +707,7 @@ internal sealed partial class LythonRuntime
         private async ValueTask RetireAsync(LythonSourceSpan? span, bool asynchronous)
         {
             IsClosed = true;
-            _context.State.UntrackOpenFile(this);
+            _context.State.UntrackOpenResource(this);
             var target = _target;
             _target = null;
             try
@@ -729,10 +729,7 @@ internal sealed partial class LythonRuntime
             catch (Exception error) when (error is not OutOfMemoryException) { }
         }
 
-        object IExecutionFile.Exit(ExecutionContext context) => FinishExecutionAsync(false).GetAwaiter().GetResult();
-        ValueTask<object> IExecutionFile.ExitAsync(ExecutionContext context) => FinishExecutionAsync(true);
-
-        private async ValueTask<object> FinishExecutionAsync(bool asynchronous)
+        async ValueTask IExecutionResource.CloseForExecutionAsync(ExecutionContext context, bool asynchronous)
         {
             if (_activeWriter is not null || _context.State.CancellationRequested || _context.MemoryGovernor.AdmissionFailure is not null)
             {
@@ -740,7 +737,6 @@ internal sealed partial class LythonRuntime
                 await RetireAfterFailureAsync(null, asynchronous).ConfigureAwait(false);
             }
             else await CloseCoreAsync(null, asynchronous).ConfigureAwait(false);
-            return PyNone.Instance;
         }
 
         private void EnsureWriteMode(LythonSourceSpan? span)
@@ -1322,10 +1318,8 @@ internal sealed partial class LythonRuntime
             ulong dataOffset;
             try
             {
-                using var header = await ZipDirectoryReader.ReadLocalHeaderAsync(_readSource!, fields.HeaderOffset,
-                    _context, span, asynchronous).ConfigureAwait(false);
-                dataOffset = checked(fields.HeaderOffset + ZipDirectoryReader.ReadLocalDataOffset(
-                    header.Memory, 0, fields.Name, (fields.Flags & 0x0800) != 0, span));
+                dataOffset = await ZipDirectoryReader.ReadLocalDataOffsetAsync(_readSource!, fields.HeaderOffset,
+                    fields.Name, (fields.Flags & 0x0800) != 0, _context, span, asynchronous).ConfigureAwait(false);
             }
             catch (InvalidDataException error)
             { throw new LythonRuntimeException(ModuleException("zipfile", "BadZipFile"), error.Message, span); }

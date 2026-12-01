@@ -318,7 +318,7 @@ internal static partial class StaticAbstractInterpreter
                 return true;
             }
 
-            if (targetValue.Kind == AbstractValueKind.UserClass && StaticBindingEngine.TryGetDataclassConstructorShapeFailure(targetValue.RequireClassSummary(), arguments, out var constructorReason, out var constructorOffendingExpression))
+            if (targetValue.Kind == AbstractValueKind.UserClass && StaticBindingEngine.TryGetDataclassConstructorShapeFailure(targetValue.RequireDataclassSummary(), arguments, out var constructorReason, out var constructorOffendingExpression))
             {
                 AddDiagnostic(diagnostics, "LA3149", $"Constructor for '{identifier.Name}' does not match its dataclass fields: {constructorReason}.", constructorOffendingExpression?.Span ?? call.Span);
                 return true;

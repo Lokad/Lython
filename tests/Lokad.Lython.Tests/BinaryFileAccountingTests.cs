@@ -14,7 +14,7 @@ public sealed class BinaryFileAccountingTests
         var host = new MockLythonHost();
         host.SeedBytes("/blob", []);
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(1024) },regexProvider:Utf8RegexProvider.Instance);
-        var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.TextFileOperation.Read,
+        var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.FileOpenMode.Read,
             context, Span, false);
         Assert.True(handle.TryGetMember("read", out var method));
         var result = Assert.IsType<PyBytes>(Assert.IsAssignableFrom<LythonRuntime.ICallable>(method).Invoke([], Span, context));
@@ -33,7 +33,7 @@ public sealed class BinaryFileAccountingTests
         for (var index = 0; index < 50; index++)
         {
             var failure = Assert.Throws<LythonRuntimeException>(() =>
-                LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.TextFileOperation.Read,
+                LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.FileOpenMode.Read,
                     context, Span, false).GetAwaiter().GetResult());
             Assert.Equal("MemoryError", failure.ExceptionType);
             Assert.Equal(0, context.MemoryGovernor.CurrentCommittedBytes);
@@ -59,7 +59,7 @@ public sealed class BinaryFileAccountingTests
                     Assert.True(budget.ReservedBytes >= 1024);
                     Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
                 }
-                finally { context.State.TryCloseOpenFiles(context); }
+                finally { context.State.CloseOpenResources(context, bestEffort: true); }
                 Assert.Equal(index + 1, host.ClosedFileCount);
             }
             Assert.Equal(0, budget.ReservedBytes);
@@ -76,7 +76,7 @@ public sealed class BinaryFileAccountingTests
         var context = new LythonRuntime.ExecutionContext(host,
             new LythonRunOptions { MemoryBudget = budget }, regexProvider: Utf8RegexProvider.Instance);
         var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob",
-            LythonRuntime.TextFileOperation.Read, context, Span, false);
+            LythonRuntime.FileOpenMode.Read, context, Span, false);
         // Deny the read window, or its result-copy overlap, independently of
         // acquisition metadata and changing tiny-budget construction thresholds.
         Assert.True(budget.TryReserve(16 * 1024 - budget.ReservedBytes - readHeadroom, out var withheld));
@@ -98,7 +98,7 @@ public sealed class BinaryFileAccountingTests
         var host = new MockLythonHost();
         host.SeedBytes("/blob", new byte[1024]);
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(16 * 1024) },regexProvider:Utf8RegexProvider.Instance);
-        var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.TextFileOperation.Read,
+        var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.FileOpenMode.Read,
             context, Span, false);
         Assert.True(handle.TryGetMember("read", out var method));
         var value = Assert.IsType<PyBytes>(Assert.IsAssignableFrom<LythonRuntime.ICallable>(method)
@@ -119,7 +119,7 @@ public sealed class BinaryFileAccountingTests
     {
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(16 * 1024) },regexProvider:Utf8RegexProvider.Instance);
-        var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.TextFileOperation.Write,
+        var handle = await LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.FileOpenMode.Write,
             context, Span, false);
         var input = new PyBytes(new byte[1024], context.MemoryGovernor, Span);
         Assert.True(handle.TryGetMember("write", out var method));
@@ -144,7 +144,7 @@ public sealed class BinaryFileAccountingTests
 
     private static void ReadWithoutGuestClose(LythonRuntime.ExecutionContext context)
     {
-        var handle = LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.TextFileOperation.Read,
+        var handle = LythonRuntime.ExecutionContext.BinaryFileHandle.OpenAsync("/blob", LythonRuntime.FileOpenMode.Read,
             context, Span, false).GetAwaiter().GetResult();
         Assert.True(handle.TryGetMember("read", out var method));
         var result = Assert.IsType<PyBytes>(Assert.IsAssignableFrom<LythonRuntime.ICallable>(method).Invoke([], Span, context));

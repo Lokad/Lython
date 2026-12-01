@@ -70,7 +70,7 @@ internal sealed partial class LythonRuntime
             var request = ParseLoadWorkbookArguments(arguments, span);
             var path = NormalizeWorkbookPath(request.Filename, context, span);
             using var payload = ReadGovernedHostBytes(path, context, span);
-            return OpenPyxlPackage.Load(payload.Memory, request.Options, span, context);
+            return OpenPyxlPackage.Load(payload, request.Options, span, context);
         }
 
         private static async ValueTask<object> LoadWorkbookAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -78,7 +78,7 @@ internal sealed partial class LythonRuntime
             var request = ParseLoadWorkbookArguments(arguments, span);
             var path = NormalizeWorkbookPath(request.Filename, context, span);
             using var payload = await ReadGovernedHostBytesAsync(path, context, span).ConfigureAwait(false);
-            return OpenPyxlPackage.Load(payload.Memory, request.Options, span, context);
+            return OpenPyxlPackage.Load(payload, request.Options, span, context);
         }
 
         private static LoadWorkbookRequest ParseLoadWorkbookArguments(object[] arguments, LythonSourceSpan span)

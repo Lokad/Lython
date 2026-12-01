@@ -110,9 +110,9 @@ provider work; cached patterns must not retain prior caller tokens. No regex
 work/time quotas, silent dialect fallback or abandoned background matching.
 
 Memory work follows cooperative admission and explicit ownership lifetimes.
-Do not introduce general guest-heap tracing, root inventories or dormant collector
-scaffolding. Replace weak reclamation and forced GC with working ownership scopes;
-do not wrap the old subsystem in a new scope API. Preserve conservative estimates,
+Keep accounting independent of CLR collection. General guest-heap tracing,
+root inventories, weak reclamation, forced GC and collector scaffolding are
+outside this model. Preserve conservative estimates,
 allocation rollback, deterministic cleanup and funding for retained aliases.
 Use Lython-owned budget/scope/reservation hooks sharing the borrowed host root.
 Scope creation reserves nothing and introduces no independent allowance. Establish

@@ -44,7 +44,8 @@ internal sealed partial class LythonRuntime
                         throw new LythonRuntimeException("TypeError", "__exit__(exc_type, exc, tb) expects three arguments.", span);
                     }
 
-                    return handle.Exit();
+                    handle.Exit();
+                    return false;
                 },
                 async (arguments, span, _) =>
                 {
@@ -53,7 +54,8 @@ internal sealed partial class LythonRuntime
                         throw new LythonRuntimeException("TypeError", "__exit__(exc_type, exc, tb) expects three arguments.", span);
                     }
 
-                    return await handle.ExitAsync().ConfigureAwait(false);
+                    await handle.ExitAsync().ConfigureAwait(false);
+                    return false;
                 }),
                 "close" => BoundCallable.CreateNoArguments(handle, "file.close", static (receiver, _, _) =>
                 {
@@ -68,7 +70,9 @@ internal sealed partial class LythonRuntime
                 "readable" => BoundCallable.CreateNoArguments(handle, "file.readable", static (receiver, _, _) => receiver.IsReadable()),
                 "writable" => BoundCallable.CreateNoArguments(handle, "file.writable", static (receiver, _, _) => receiver.IsWritable()),
                 "seekable" => BoundCallable.CreateNoArguments(handle, "file.seekable", static (receiver, _, _) => receiver.IsSeekable()),
-                "tell" => BoundCallable.CreateNoArguments(handle, "file.tell", static (receiver, _, _) => receiver.Tell()),
+                "tell" => BoundCallable.CreateNoArguments(handle, "file.tell",
+                    static (receiver, _, _) => receiver.Tell(),
+                    static async (receiver, _, _) => await receiver.TellAsync().ConfigureAwait(false)),
                 "seek" => BoundCallable.Create((arguments, span, _) =>
                 {
                     if (arguments.Length is < 1 or > 2)
@@ -133,7 +137,7 @@ internal sealed partial class LythonRuntime
             var size = arguments.Length == 0 || arguments[0] is PyNone && name != "readline" ? -1
                 : await CoerceIoIntegerAsync(arguments[0], span, context, asynchronous).ConfigureAwait(false);
             if (name == "readlines")
-                return asynchronous ? await handle.ReadLinesAsync(size).ConfigureAwait(false) : handle.ReadLines(size);
+                return await handle.ReadLinesAsync(size, asynchronous).ConfigureAwait(false);
             // Requests can exceed one string's representation; grow only for
             // actual input, with the same admitted builder as an unbounded read.
             var count = size < 0 ? -1 : (int)Math.Min(size, int.MaxValue);

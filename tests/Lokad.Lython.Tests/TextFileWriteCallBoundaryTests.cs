@@ -93,7 +93,7 @@ public sealed class TextFileWriteCallBoundaryTests
         using (var owner = budget.CreateScope())
         {
             var (context, handle, argument, host) = Prepare(owner);
-            var other = Handle.ForWrite("/other", context);
+            var other = Handle.Open("/other", LythonRuntime.FileOpenMode.Write, context);
             argument.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var pending = Run(context, true).AsTask();
             try
@@ -134,7 +134,7 @@ public sealed class TextFileWriteCallBoundaryTests
     {
         var host = new MockLythonHost();
         var context = new Context(host, new LythonRunOptions { MemoryBudget = owner},regexProvider:Utf8RegexProvider.Instance);
-        var handle = Handle.ForWrite("/out", context);
+        var handle = Handle.Open("/out", LythonRuntime.FileOpenMode.Write, context);
         var argument = new Argument { Value = PyString.FromString("a\n😀", context.MemoryGovernor, null) };
         context.Variables["file"] = handle;
         context.Variables["argument"] = argument;

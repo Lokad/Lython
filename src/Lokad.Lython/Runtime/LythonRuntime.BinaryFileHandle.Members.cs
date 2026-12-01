@@ -90,8 +90,8 @@ internal sealed partial class LythonRuntime
                     case "flush":
                         await FlushAsync(span, asynchronous).ConfigureAwait(false); return PyNone.Instance;
                     case "tell": EnsureOpen(span); return _position;
-                    case "readable": EnsureOpen(span); return _operation == TextFileOperation.Read;
-                    case "writable": EnsureOpen(span); return _operation != TextFileOperation.Read;
+                    case "readable": EnsureOpen(span); return _operation == FileOpenMode.Read;
+                    case "writable": EnsureOpen(span); return _operation != FileOpenMode.Read;
                     case "seekable": EnsureOpen(span); return false;
                     case "seek":
                         throw new LythonRuntimeException("NotImplementedError", "file.seek(...) is not supported by Lython sequential binary handles", span);

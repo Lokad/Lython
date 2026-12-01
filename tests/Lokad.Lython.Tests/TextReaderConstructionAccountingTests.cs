@@ -29,10 +29,10 @@ public sealed class TextReaderConstructionAccountingTests
     private static async Task<string> DeniedOpen(LythonRuntime.ExecutionContext context, bool asynchronous)
     {
         var failure = asynchronous
-            ? await Assert.ThrowsAsync<LythonRuntimeException>(async () => await LythonRuntime.ExecutionContext.TextFileHandle.ForReadAsync(
-                "/invalid", context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.PreserveUniversal))
-            : Assert.Throws<LythonRuntimeException>(() => LythonRuntime.ExecutionContext.TextFileHandle.ForRead(
-                "/invalid", context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.PreserveUniversal));
+            ? await Assert.ThrowsAsync<LythonRuntimeException>(async () => await LythonRuntime.ExecutionContext.TextFileHandle.OpenAsync(
+                "/invalid", LythonRuntime.FileOpenMode.Read, context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.PreserveUniversal))
+            : Assert.Throws<LythonRuntimeException>(() => LythonRuntime.ExecutionContext.TextFileHandle.Open(
+                "/invalid", LythonRuntime.FileOpenMode.Read, context, LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.PreserveUniversal));
         return failure.ExceptionType;
     }
 }

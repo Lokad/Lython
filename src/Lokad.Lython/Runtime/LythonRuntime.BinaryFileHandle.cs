@@ -8,7 +8,7 @@ internal sealed partial class LythonRuntime
     internal sealed partial class ExecutionContext
     {
         internal sealed partial class BinaryFileHandle : IPyAsyncContextManager, IPyIteratorValue,
-            IPyAsyncIteratorValue, IPyDynamicAttributes, IExecutionFile
+            IPyAsyncIteratorValue, IPyDynamicAttributes, IExecutionResource
         {
             // Byte backing, offsets and run capabilities contain no guest values.
             // Covers the handle, its builder and retained array headers beside
@@ -18,7 +18,7 @@ internal sealed partial class LythonRuntime
             // A file can escape its creating function, or stay registered for
             // final publication. Keep authority/limits without pinning that frame.
             private readonly ExecutionState _services;
-            private readonly TextFileOperation _operation;
+            private readonly FileOpenMode _operation;
             private readonly GovernedByteBuilder _writeBuffer;
             private int _windowBytes;
             private readonly OpenedByteFile _file;
@@ -29,7 +29,7 @@ internal sealed partial class LythonRuntime
             private BigInteger _position;
             private bool _eof;
 
-            private BinaryFileHandle(string path, TextFileOperation operation, ExecutionContext context,
+            private BinaryFileHandle(string path, FileOpenMode operation, ExecutionContext context,
                 LythonSourceSpan span)
             {
                 Path = path;
@@ -42,11 +42,11 @@ internal sealed partial class LythonRuntime
             }
 
             public string Path { get; }
-            public string Mode => TextOpenModeName(_operation) + "b";
+            public string Mode => FileOpenModeName(_operation) + "b";
             public bool IsClosed => _closed || _file.IsClosed;
             internal long OwnedBytes => ShellBytes + _window.Length + _writeBuffer.CommittedCapacity;
 
-            internal static async ValueTask<BinaryFileHandle> OpenAsync(string path, TextFileOperation operation,
+            internal static async ValueTask<BinaryFileHandle> OpenAsync(string path, FileOpenMode operation,
                 ExecutionContext context, LythonSourceSpan span, bool asynchronous)
             {
                 context.CheckExecution(span);
@@ -54,13 +54,8 @@ internal sealed partial class LythonRuntime
                 var handle = new BinaryFileHandle(path, operation, context, span);
                 try
                 {
-                    context.State.TrackOpenFile(handle);
-                    var options = operation == TextFileOperation.Read
-                        ? new LythonFileOpenOptions(LythonFileAccess.Read)
-                        : new LythonFileOpenOptions(LythonFileAccess.Write, create: true,
-                            truncate: operation == TextFileOperation.Write,
-                            append: operation == TextFileOperation.Append);
-                    await handle._file.OpenAsync(path, options, span, asynchronous).ConfigureAwait(false);
+                    context.State.TrackOpenResource(handle);
+                    await handle._file.OpenAsync(path, HostOpenOptions(operation), span, asynchronous).ConfigureAwait(false);
                     context.CheckExecution(span);
                     var length = handle._file.LengthHint(span);
                     handle._windowBytes = length is >= 0 and < DefaultWindowBytes
@@ -86,14 +81,14 @@ internal sealed partial class LythonRuntime
             private void EnsureReadable(LythonSourceSpan? span)
             {
                 EnsureOpen(span);
-                if (_operation != TextFileOperation.Read)
+                if (_operation != FileOpenMode.Read)
                     throw new LythonRuntimeException(ModuleException("io", "UnsupportedOperation"), "File not open for reading", span);
             }
 
             private void EnsureWritable(LythonSourceSpan? span)
             {
                 EnsureOpen(span);
-                if (_operation == TextFileOperation.Read)
+                if (_operation == FileOpenMode.Read)
                     throw new LythonRuntimeException(ModuleException("io", "UnsupportedOperation"), "File not open for writing", span);
             }
 
@@ -116,7 +111,7 @@ internal sealed partial class LythonRuntime
             private async ValueTask FlushAsync(LythonSourceSpan? span, bool asynchronous)
             {
                 EnsureOpen(span);
-                if (_operation == TextFileOperation.Read) return;
+                if (_operation == FileOpenMode.Read) return;
                 try
                 {
                     if (_writeBuffer.Length != 0)
@@ -162,7 +157,7 @@ internal sealed partial class LythonRuntime
             {
                 if (_closed) return;
                 _closed = true;
-                _services.UntrackOpenFile(this);
+                _services.UntrackOpenResource(this);
                 try { await _file.CloseAsync(span, asynchronous).ConfigureAwait(false); }
                 finally { ReleaseBuffers(); }
             }
@@ -175,8 +170,8 @@ internal sealed partial class LythonRuntime
                 _writeBuffer.Release();
             }
 
-            object IExecutionFile.Exit(LythonRuntime.ExecutionContext context) => Exit();
-            ValueTask<object> IExecutionFile.ExitAsync(LythonRuntime.ExecutionContext context) => ExitAsync();
+            ValueTask IExecutionResource.CloseForExecutionAsync(ExecutionContext context, bool asynchronous)
+                => CloseAsync(null, asynchronous);
 
             object IPyContextManager.Enter() { EnsureOpen(null); return this; }
             ValueTask<object> IPyAsyncContextManager.EnterAsync()

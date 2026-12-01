@@ -409,26 +409,25 @@ internal sealed partial class LythonRuntime
             return stringReversedResult;
         }
 
-        // Dict-backed mappings reverse over governed key snapshots with
-        // the shared size-change discipline.
+        // Dict-backed mappings use the same live reverse cursor.
         if (target is PyDict dict)
         {
             PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-            var dictReversedResult = dict.CreateReversedKeysIterator(context.MemoryGovernor, span);
+            var dictReversedResult = dict.CreateReversedKeysIterator(context.State, span);
             return dictReversedResult;
         }
 
         if (target is PyDefaultDict defaultDict)
         {
             PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-            var defaultDictReversedResult = defaultDict.InnerDict.CreateReversedKeysIterator(context.MemoryGovernor, span);
+            var defaultDictReversedResult = defaultDict.InnerDict.CreateReversedKeysIterator(context.State, span);
             return defaultDictReversedResult;
         }
 
         if (target is PyCounter counter)
         {
             PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-            var counterReversedResult = counter.InnerDict.CreateReversedKeysIterator(context.MemoryGovernor, span);
+            var counterReversedResult = counter.InnerDict.CreateReversedKeysIterator(context.State, span);
             return counterReversedResult;
         }
 

@@ -90,34 +90,14 @@ internal partial class PyDict
         }
     }
 
-    internal static PyDict CopyStorage(IEnumerable<KeyValuePair<object, object>> entries,
-        MemoryGovernor? governor, LythonSourceSpan? span)
-    {
-        if (entries is PyDict source) return new PyDict(source, governor, span);
-        var capacity = entries is PyDict dictionary ? dictionary.Count
-            : entries.TryGetNonEnumeratedCount(out var count) ? count : 0;
-        var copy = new PyDict(capacity, governor, span);
-        copy.CopyNativeEntries(entries, governor, span);
-        return copy;
-    }
-
     private void CopyNativeEntries(IEnumerable<KeyValuePair<object, object>> entries,
         MemoryGovernor? governor, LythonSourceSpan? span)
     {
-        try
+        foreach (var pair in entries)
         {
-            foreach (var pair in entries)
-            {
-                PyStructuralGuard.NoteWork(null, span);
-                EnsureNativeCapacity(checked(_nativeCount + 1), governor, span);
-                _ = SetNativeItem(pair.Key, pair.Value);
-            }
-        }
-        catch
-        {
-            var released = ReleaseNativeStorage();
-            if (released > 0) governor!.Release(released);
-            throw;
+            PyStructuralGuard.NoteWork(null, span);
+            EnsureNativeCapacity(checked(_nativeCount + 1), governor, span);
+            _ = SetNativeItem(pair.Key, pair.Value);
         }
     }
 

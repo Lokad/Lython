@@ -385,7 +385,7 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         }
         catch
         {
-            RefundAbortedConstruction();
+            DiscardUnpublishedStorage();
             throw;
         }
     }
@@ -605,7 +605,7 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
             result._committedNodeBytes = bytes;
             return result;
         }
-        catch { result.RefundAbortedConstruction(); throw; }
+        catch { result.DiscardUnpublishedStorage(); throw; }
     }
 
     private void FillRepeatedNodes(LinkedList<object> target, int length, int offset,
@@ -890,19 +890,13 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
 
     // Releases every shell and node charge when construction
     // aborts: the orphaned deque publishes nothing.
-    private void RefundAbortedConstruction()
+    internal void DiscardUnpublishedStorage()
     {
-        if (_memoryGovernor is not null)
-        {
-            var release = CommittedStorageBytes;
-            if (release > 0)
-            {
-                _memoryGovernor.Release(release);
-            }
-        }
-
+        _items.Clear();
+        var release = CommittedStorageBytes;
         _committedNodeBytes = 0;
         _shellCharged = false;
+        if (release > 0) _memoryGovernor!.Release(release);
     }
 
     private LinkedListNode<object> GetNodeAt(int index)

@@ -29,7 +29,7 @@ public sealed class FunctionClassCellBoundaryTests
             Assert.Null(frame.ImplicitSuperClassCell);
             Assert.Equal("value", frame.FirstPositionalParameterName);
             Assert.False(frame.MissingImplicitSuperClassCell);
-            Assert.Equal(mirror, frame.Frame.ContainsVariable("value"));
+            Assert.Equal(mirror, frame.ContainsVariable("value"));
             if (mirror) Assert.Same(receiver, frame.Variables["value"]);
             Assert.Equal(1, root.State.CurrentRecursionDepth);
         }

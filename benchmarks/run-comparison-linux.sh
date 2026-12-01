@@ -4,15 +4,15 @@ set -euo pipefail
 # One lane, one ten-minute wall budget, including catalog preparation and retries.
 # Build/test first. Run this in a dedicated systemd service with RuntimeMaxSec=600,
 # TimeoutStopSec=0 and KillMode=control-group to enforce the bound on all children.
-if (( $# < 6 || $# > 7 )); then
-  printf '%s\n' 'Usage: run-comparison-linux.sh <dotnet> <python> <toolchains.json> <output-directory> <shared-lock-file> <lane> [quick|core-loop]' >&2
+if (( $# < 7 || $# > 8 )); then
+  printf '%s\n' 'Usage: run-comparison-linux.sh <dotnet> <python> <worker.dll> <toolchains.json> <output-directory> <shared-lock-file> <lane> [quick|core-loop]' >&2
   exit 2
 fi
-dotnet=$1 python=$2 toolchains=$3 notes=$4 lock=$5 lane=$6
-profile=${7:-quick}
+dotnet=$1 python=$2 assembly=$3 toolchains=$4 notes=$5 lock=$6 lane=$7
+profile=${8:-quick}
 case "$profile" in quick|core-loop) ;; *) exit 2 ;; esac
 case "$lane" in warm|compile-run|compile|fresh-process) ;; *) exit 2 ;; esac
-for path in "$dotnet" "$python" "$toolchains" "$notes" "$lock"; do
+for path in "$dotnet" "$python" "$assembly" "$toolchains" "$notes" "$lock"; do
   [[ "$path" == /* ]] || { printf '%s\n' 'All paths must be absolute.' >&2; exit 2; }
 done
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -26,7 +26,6 @@ exec 9>"$lock"
 date -u +%FT%TZ > "$notes/$lane-started.utc"
 trap 'result=$?; printf "%s\n" "$result" > "$notes/$lane-exit-code.txt"; date -u +%FT%TZ > "$notes/$lane-stopped.utc"' EXIT
 [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { printf '%s\n' 'A clean checkout is required.' >&2; exit 5; }
-assembly="$root/benchmarks/Lokad.Lython.Benchmarks/bin/Release/net10.0/Lokad.Lython.Benchmarks.dll"
 helper="$root/benchmarks/cpython-worker.py"
 catalog="$notes/$lane-catalog.json"
 "$dotnet" "$assembly" --compare list --profile "$profile" --out "$catalog" > "$notes/$lane-catalog.log" 2>&1

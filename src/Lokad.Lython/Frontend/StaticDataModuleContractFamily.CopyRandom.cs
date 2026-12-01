@@ -89,11 +89,6 @@ internal static partial class StaticDataModuleContractFamily
         }
 
         var instance = value.RequireInstanceSummary();
-        if (!instance.Class.IsDataclass)
-        {
-            return false;
-        }
-
         foreach (var keyword in arguments.Keywords)
         {
             if (!instance.Class.FieldsByName.TryGetValue(keyword.Key, out var field))

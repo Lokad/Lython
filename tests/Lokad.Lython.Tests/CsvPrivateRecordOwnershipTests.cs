@@ -63,7 +63,7 @@ public sealed class CsvPrivateRecordOwnershipTests
         using var owner = budget.CreateScope();
         var hook = new AdmissionHookMemoryBudget(owner);
         var context = new LythonRuntime.ExecutionContext(host, new() { MemoryBudget = hook });
-        var file = await LythonRuntime.ExecutionContext.TextFileHandle.ForReadAsync("/csv", context,
+        var file = await LythonRuntime.ExecutionContext.TextFileHandle.OpenAsync("/csv", LythonRuntime.FileOpenMode.Read, context,
             LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
         var source = new LythonRuntime.CsvRecordSource(file, Options(), Span, context);
         var reader = new LythonRuntime.CsvReaderObject(source);

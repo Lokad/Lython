@@ -221,21 +221,15 @@ internal sealed partial class MockLythonHost : ILythonHost, ILythonSynchronousHo
         return RemoveAsync(new LythonPathRequest(path, Cwd), cancellationToken);
     }
 
-    public ValueTask ReplaceAsync(LythonPathRequest sourceRequest, LythonPathRequest destinationRequest, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var source = ResolvePath(sourceRequest); var destination = ResolvePath(destinationRequest);
-        if (_directories.Contains(NormalizeDirectory(source)))
-            throw new LythonHostCapabilityUnavailableException("directory replacement");
-        if (!_files.ContainsKey(source))
-            throw new FileNotFoundException("File does not exist: " + source);
-        if (source == destination) return ValueTask.CompletedTask;
-        if (_directories.Contains(NormalizeDirectory(destination))) throw new IOException("Is a directory: " + destination);
-        if (!_directories.Contains(ParentOf(destination))) throw new DirectoryNotFoundException(ParentOf(destination));
-        _files[destination] = _files[source];
-        _files.Remove(source);
-        return ValueTask.CompletedTask;
-    }
+    public bool RenameReplacesFiles { get; set; } = true;
+
+    public ValueTask ReplaceAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken)
+        => MoveFile(source, destination, overwrite: true, samePathSucceeds: true, cancellationToken);
+
+    public ValueTask RenameAsync(LythonPathRequest source, LythonPathRequest destination,
+        LythonRenameDestination destinationPolicy, CancellationToken cancellationToken)
+        => MoveFile(source, destination, RenameReplacesFiles || destinationPolicy == LythonRenameDestination.AllowFileReplacement,
+            samePathSucceeds: true, cancellationToken);
 
     public ValueTask CopyAsync(LythonPathRequest sourceRequest, LythonPathRequest destinationRequest, CancellationToken cancellationToken)
     {
@@ -250,12 +244,23 @@ internal sealed partial class MockLythonHost : ILythonHost, ILythonSynchronousHo
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask MoveAsync(LythonPathRequest sourceRequest, LythonPathRequest destinationRequest, CancellationToken cancellationToken)
+    public ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken)
+        => MoveFile(source, destination, overwrite: false, samePathSucceeds: false, cancellationToken);
+
+    private ValueTask MoveFile(LythonPathRequest sourceRequest, LythonPathRequest destinationRequest,
+        bool overwrite, bool samePathSucceeds, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var source = ResolvePath(sourceRequest); var destination = ResolvePath(destinationRequest);
-        if (!_files.TryGetValue(source, out var payload)) throw new InvalidOperationException($"File does not exist: {source}");
-        if (Exists(destination)) throw new InvalidOperationException($"Destination already exists: {destination}");
+        var source = ResolvePath(sourceRequest);
+        var destination = ResolvePath(destinationRequest);
+        if (_directories.Contains(source)) throw new LythonHostCapabilityUnavailableException("directory rename");
+        if (!_files.TryGetValue(source, out var payload))
+            throw new LythonHostException(LythonHostFailureKind.NotFound, "File does not exist: " + source);
+        if (samePathSucceeds && source == destination) return ValueTask.CompletedTask;
+        if (_directories.Contains(destination))
+            throw new LythonHostException(LythonHostFailureKind.IsDirectory, "Destination is a directory: " + destination);
+        if (!overwrite && _files.ContainsKey(destination))
+            throw new LythonHostException(LythonHostFailureKind.AlreadyExists, "Destination already exists: " + destination);
         if (!_directories.Contains(ParentOf(destination)))
             throw new LythonHostException(LythonHostFailureKind.NotFound, "No such parent directory: " + destination);
         _files[destination] = payload;

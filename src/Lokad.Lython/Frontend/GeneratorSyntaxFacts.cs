@@ -7,11 +7,9 @@ internal static class GeneratorSyntaxFacts
             ? lambda.Parameters.Any(parameter => parameter.DefaultValue is not null && ContainsYield(parameter.DefaultValue))
             : expression is YieldExpressionSyntax || ExpressionSyntaxTraversal.EnumerateChildren(expression).Any(ContainsYield);
 
-    public static IEnumerable<LythonDiagnostic> Prepare(ScriptSyntax script, CancellationToken cancellationToken)
+    public static IEnumerable<LythonDiagnostic> Prepare(ScriptSyntax script, bool postponedAnnotations, CancellationToken cancellationToken)
     {
         var errors = new List<LythonDiagnostic>();
-        var postponed = script.Statements.OfType<ImportStatementSyntax>().Any(i =>
-            i.ModuleName == "__future__" && i.ImportedMembers?.Any(m => m.Name == "annotations") == true);
         Statements(script.Statements, null);
         return errors;
 
@@ -20,7 +18,7 @@ internal static class GeneratorSyntaxFacts
             foreach (var statement in statements)
             {
                 PythonTokenization.CheckCancellation(cancellationToken, statement.Span.Start);
-                if (postponed)
+                if (postponedAnnotations)
                 {
                     var annotations = statement switch
                     {

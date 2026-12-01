@@ -31,28 +31,66 @@
     <EmbeddedResource Include="Runtime\Text\Data\html5.json" LogicalName="Lokad.Lython.html5.json" />
     <None Include="..\..\THIRD_PARTY_NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" Visible="false" />
-    <None Include="..\..\CHANGELOG.md" Pack="true" PackagePath="\" Visible="false" />
-    <None Include="..\..\tests\README.md" Pack="true" PackagePath="tests/" Visible="false" />
-    <None Include="..\..\docs\*.md" Pack="true" PackagePath="docs/" Visible="false" />
     <None Include="..\..\icon.png" Pack="true" PackagePath="\" Visible="false" />
+    <PackageGuide Include="..\..\README.md;..\..\CHANGELOG.md" />
+    <PackageGuide Include="..\..\docs\*.md" GuideDirectory="docs/" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="All" />
   </ItemGroup>
 
-  <Target Name="PreparePackageReadme" BeforeTargets="_GetPackageFiles" DependsOnTargets="InitializeSourceControlInformation">
+  <UsingTask TaskName="WritePackageGuide" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+      <RepositoryRoot ParameterType="System.String" Required="true" />
+      <RepositoryUrl ParameterType="System.String" Required="true" />
+      <Revision ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // The guides use simple inline Markdown links. Anchors and absolute URLs stay intact.
+        var text = File.ReadAllText(Source, Encoding.UTF8);
+        var repositoryPrefix = Path.GetFullPath(RepositoryRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var pathComparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var guide = Regex.Replace(text, @"\]\((?!#|[a-zA-Z][a-zA-Z0-9+.-]*:)([^)\s]+)\)", match =>
+        {
+            var link = match.Groups[1].Value;
+            var anchor = link.IndexOf('#');
+            var path = anchor < 0 ? link : link.Substring(0, anchor);
+            var fullPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Source), path));
+            var kind = File.Exists(fullPath) ? "blob" : Directory.Exists(fullPath) ? "tree" : null;
+            if (kind == null || !fullPath.StartsWith(repositoryPrefix, pathComparison))
+            {
+                Log.LogError("Package guide link '{0}' in '{1}' does not resolve inside the repository.", link, Source);
+                return match.Value;
+            }
+            var repositoryPath = fullPath.Substring(repositoryPrefix.Length).Replace('\\', '/');
+            var fragment = anchor < 0 ? "" : link.Substring(anchor);
+            return "](" + RepositoryUrl + "/" + kind + "/" + Revision + "/" + repositoryPath + fragment + ")";
+        });
+        Directory.CreateDirectory(Path.GetDirectoryName(Destination));
+        File.WriteAllText(Destination, guide, Encoding.UTF8);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="PreparePackageGuides" BeforeTargets="_GetPackageFiles"
+          DependsOnTargets="InitializeSourceControlInformation" Outputs="%(PackageGuide.Identity)">
     <PropertyGroup>
-      <_ReadmeCommit Condition="'$(SourceRevisionId)' != ''">$(SourceRevisionId)</_ReadmeCommit>
-      <_ReadmeCommit Condition="'$(_ReadmeCommit)' == ''">$(RepositoryCommit)</_ReadmeCommit>
-      <_PackageReadmePath>$(IntermediateOutputPath)nuget/README.md</_PackageReadmePath>
-      <_SourceReadme>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../README.md'))</_SourceReadme>
-      <_PackageReadme>$([System.Text.RegularExpressions.Regex]::Replace('$(_SourceReadme)', '\]\((?!https?://|#)([^)]+)\)', ']($(PackageProjectUrl)/blob/$(_ReadmeCommit)/$1)'))</_PackageReadme>
+      <_GuideCommit Condition="'$(SourceRevisionId)' != ''">$(SourceRevisionId)</_GuideCommit>
+      <_GuideCommit Condition="'$(_GuideCommit)' == ''">$(RepositoryCommit)</_GuideCommit>
+      <_GuidePackagePath>%(PackageGuide.GuideDirectory)%(PackageGuide.Filename)%(PackageGuide.Extension)</_GuidePackagePath>
+      <_GeneratedGuide>$(IntermediateOutputPath)nuget/$(_GuidePackagePath)</_GeneratedGuide>
     </PropertyGroup>
-    <Error Condition="'$(_ReadmeCommit)' == ''" Text="Package documentation requires a source revision; supply RepositoryCommit when packing a source archive." />
-    <MakeDir Directories="$(IntermediateOutputPath)nuget" />
-    <WriteLinesToFile File="$(_PackageReadmePath)" Lines="$([MSBuild]::Escape('$(_PackageReadme)'))" Overwrite="true" Encoding="UTF-8" />
-    <ItemGroup><None Include="$(_PackageReadmePath)" Pack="true" PackagePath="README.md" /></ItemGroup>
+    <Error Condition="'$(_GuideCommit)' == ''" Text="Package documentation requires a source revision; supply RepositoryCommit when packing a source archive." />
+    <WritePackageGuide Source="%(PackageGuide.FullPath)" Destination="$(_GeneratedGuide)"
+                       RepositoryRoot="$(MSBuildProjectDirectory)/../.." RepositoryUrl="$(PackageProjectUrl)" Revision="$(_GuideCommit)" />
+    <ItemGroup><None Include="$(_GeneratedGuide)" Pack="true" PackagePath="$(_GuidePackagePath)" /></ItemGroup>
   </Target>
 
 </Project>

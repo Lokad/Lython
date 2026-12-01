@@ -174,6 +174,10 @@ owners. [Subprocess request](../src/Lokad.Lython/Host/LythonSubprocessRequest.cs
   explicit host methods. Copy validates both operands, rejects same-file aliases and admits
   replacement storage before effects. Copy refusal or an invalid source preserves the
   destination. Replacement is one host operation.
+- **Rename and move.** `RenameAsync` lets the host apply its rename collision policy.
+  Direct `shutil.move` permits replacing an existing file. Moves into a destination
+  directory use the non-overwriting `MoveAsync` hook. Hosts can reject cross-device
+  moves. The default `RenameAsync` uses the existing no-overwrite hook.
 - **Opened files.** `OpenFileAsync` returns one owned `ILythonByteFile`. Path rename or
   replacement does not redirect it. Reads fill admitted caller buffers. Short reads are
   allowed and zero means EOF. Hosts reserve acquisition scratch through the supplied
@@ -190,7 +194,8 @@ owners. [Subprocess request](../src/Lokad.Lython/Host/LythonSubprocessRequest.cs
   finish before the handle is retired. Synchronous runs require synchronous completion.
   Ordinary guest file reads use the sequential cursor.
 - **Text and archives.** Lython handles codecs, newline translation and bounded write
-  batches. Writes can publish before flush. Abandoned or failed operations may leave an
+  batches. Writable text `tell()` publishes pending text before querying the opened
+  cursor. Writes can publish before flush. Abandoned or failed operations may leave an
   accepted prefix. Modified ZIP append admits output before rewriting the same opened
   identity through `RewindAndTruncateAsync`.
 

@@ -18,7 +18,7 @@ internal static class LythonOnceWorker
         long? firstCallElapsedTicks = status == "Equivalent" ? Stopwatch.GetTimestamp() - started : null;
         await ComparisonProtocol.WriteAsync(output, new
         {
-            identity = LythonComparisonWorker.CreateIdentity(manifest, includeFileDigests: false),
+            identity = LythonComparisonWorker.CreateIdentity(manifest, firstCall: true),
             firstCallElapsedTicks,
             response = new WorkerResponse(ComparisonProtocol.Version, 1, workload.Id, status, status == "Equivalent" ? 1 : 0, null,
                 Stopwatch.Frequency, workload.SourceSha256, workload.FixtureSha256, workload.ExpectedOutputSha256,

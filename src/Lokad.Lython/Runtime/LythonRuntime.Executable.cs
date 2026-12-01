@@ -186,7 +186,7 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    internal sealed partial class ExecutionContext : ExecutionFrame
+    internal sealed partial class ExecutionContext
     {
         internal ExecutableWorkState _execution = new();
 
@@ -637,31 +637,15 @@ internal sealed partial class LythonRuntime
             {
                 context = new ExecutionContext(host, options, _regexProvider, _regexPrograms, ownsModuleNamespace: true);
                 InitializeModuleAnnotations(script.AnnotationInitializationSpan, context);
-                ExecuteExecutableCodeObject(script.EntryPoint, context);
+                var returned = ExecuteExecutableCodeObject(script.EntryPoint, context);
                 context.ReleaseOwnedModuleExecution();
 
                 // Successful execution publishes outstanding writers instead of
                 // silently discarding accepted writes; a publication failure
                 // converts to a failure result below.
-                context.State.CloseOpenFiles(context!);
+                context.State.CloseOpenResources(context);
 
-                return CreateSuccessfulResult(context, null, options);
-            }
-            catch (ReturnSignal signal)
-            {
-                context?.ReleaseOwnedModuleExecution();
-                // A top-level return still publishes outstanding writers; a
-                // publication failure replaces the return with a failure.
-                try
-                {
-                    context?.State.CloseOpenFiles(context!);
-                }
-                catch (LythonRuntimeException ex)
-                {
-                    return CreateRuntimeFailureResult(ex, context, options);
-                }
-
-                return CreateSuccessfulResult(context, signal.Value, options);
+                return CreateSuccessfulResult(context, returned, options);
             }
             catch (LythonRuntimeException ex)
             {
@@ -672,23 +656,15 @@ internal sealed partial class LythonRuntime
                 try
                 {
                     try { context?.ReleaseOwnedModuleExecution(); }
-                    finally { if (context is not null) context.State.TryCloseOpenFiles(context); }
+                    finally { if (context is not null) context.State.CloseOpenResources(context, bestEffort: true); }
                 }
                 finally { context?.State.CloseResources(); }
             }
         });
     }
 
-    internal static void ExecuteExecutableCodeObject(ExecutableCodeObject codeObject, ExecutionContext context)
-    {
-        // Module top-level keeps the historical contract: an explicit frame
-        // return surfaces once as a signal for Run to project (sync function
-        // bodies consume the value directly instead).
-        if (ExecuteExecutableCodeObject(codeObject, context, default, default) is { } returnValue)
-        {
-            throw new ReturnSignal(returnValue);
-        }
-    }
+    internal static object? ExecuteExecutableCodeObject(ExecutableCodeObject codeObject, ExecutionContext context)
+        => ExecuteExecutableCodeObject(codeObject, context, default, default);
 
     // Bound arguments occupy the compiler's parameter prefix in plan layout order.
     // Returns the frame's explicit return value, or null when the body fell

@@ -48,7 +48,7 @@ internal sealed partial class LythonRuntime
             var iterator = new XmlEventIterator(context, span, start, end);
             try
             {
-                context.State.TrackOpenFile(iterator);
+                context.State.TrackOpenResource(iterator);
                 var member = asynchronous
                     ? await TryResolveRuntimeMemberAsync(arguments[0], "read", context, span).ConfigureAwait(false)
                     : TryResolveRuntimeMember(arguments[0], "read", context, span, out var read) ? (true, read) : (false, PyNone.Instance);
@@ -72,7 +72,7 @@ internal sealed partial class LythonRuntime
             }
         }
 
-        private sealed class XmlEventIterator : PyIteratorBase, IPyAsyncIteratorValue, IExecutionFile, IPyMutableDynamicAttributes
+        private sealed class XmlEventIterator : PyIteratorBase, IPyAsyncIteratorValue, IExecutionResource, IPyMutableDynamicAttributes
         {
             private readonly ExecutionContext _context;
             private readonly LythonSourceSpan _span;
@@ -154,17 +154,18 @@ internal sealed partial class LythonRuntime
                 return PyIterationResult.Yield(pair);
             }
 
-            private ValueTask<object> CloseAsync(bool asynchronous)
+            private async ValueTask<object> CloseAsync(bool asynchronous)
             {
                 if (_stepping) throw new LythonRuntimeException("ValueError", "generator already executing", _span);
-                return CloseCoreAsync(asynchronous);
+                await CloseCoreAsync(asynchronous).ConfigureAwait(false);
+                return PyNone.Instance;
             }
 
-            internal async ValueTask<object> CloseCoreAsync(bool asynchronous)
+            internal async ValueTask CloseCoreAsync(bool asynchronous)
             {
-                if (_closed) return PyNone.Instance;
+                if (_closed) return;
                 _closed = true;
-                _context.State.UntrackOpenFile(this);
+                _context.State.UntrackOpenResource(this);
                 var file = _file; _file = null;
                 var input = _input; _input = null;
                 var reader = _reader; _reader = null;
@@ -185,11 +186,10 @@ internal sealed partial class LythonRuntime
                         }
                     }
                 }
-                return PyNone.Instance;
             }
 
-            object IExecutionFile.Exit(ExecutionContext context) => CloseCoreAsync(false).GetAwaiter().GetResult();
-            ValueTask<object> IExecutionFile.ExitAsync(ExecutionContext context) => CloseCoreAsync(true);
+            ValueTask IExecutionResource.CloseForExecutionAsync(ExecutionContext context, bool asynchronous)
+                => CloseCoreAsync(asynchronous);
 
             public bool TrySetMember(string name, object value)
             {

@@ -451,140 +451,113 @@ internal partial class PyDict : IEnumerable<KeyValuePair<object, object>>, IPyDi
 
     public IEnumerable<object> Iterate() => Keys;
 
-    // Builds a reverse-keys iterator over a governed snapshot: the snapshot
-    // rides a transient reservation for its peak scratch while the retained
-    // backing stays on the shared per-run allowance like merged ChainMap
-    // iteration scratch. Size changes fail with the shared dictionary text.
-    public PyIteratorBase CreateReversedKeysIterator(MemoryGovernor? governor, LythonSourceSpan? span)
+    public PyIteratorBase CreateReversedKeysIterator(ExecutionState state, LythonSourceSpan span)
+        => CreateReversedIterator(ReversedProjection.Keys, state, span);
+
+    public PyIteratorBase CreateReversedItemsIterator(ExecutionState state, LythonSourceSpan span)
+        => CreateReversedIterator(ReversedProjection.Items, state, span);
+
+    public PyIteratorBase CreateReversedValuesIterator(ExecutionState state, LythonSourceSpan span)
+        => CreateReversedIterator(ReversedProjection.Values, state, span);
+
+    private enum ReversedProjection { Keys, Items, Values }
+
+    private PyIteratorBase CreateReversedIterator(ReversedProjection projection, ExecutionState state, LythonSourceSpan span)
     {
-        using var scratch = governor?.ReserveTemporary(checked(16L * Count), span);
-        return new ReversedKeysIterator(this, Keys.ToArray(), _version);
+        if (_nativeItems is not null) return new ReversedIterator(this, projection, state, span, null);
+
+        // Namespace bridges have no reverse index. Retain the ordered key labels
+        // only, and let each pull resolve its live value from the actual store.
+        var version = _version;
+        var count = Count;
+        if (count == 0) return new ReversedIterator(this, projection, state, span, []);
+        var bytes = checked(32L + 8L * count);
+        using var funding = state.MemoryGovernor.ReserveTemporary(bytes, span);
+        state.CheckExecution(span);
+        EnsureUnmodified(version);
+
+        var keys = new object[count];
+        var index = 0;
+        foreach (var key in Keys)
+        {
+            if ((index & 1023) == 0) state.CheckExecution(span);
+            EnsureUnmodified(version);
+            keys[index++] = key;
+        }
+
+        EnsureUnmodified(version);
+        var iterator = new ReversedIterator(this, projection, state, span, keys);
+        funding.Commit(bytes);
+        return iterator;
     }
 
-    private sealed class ReversedKeysIterator : PyIteratorBase
+    private sealed class ReversedIterator(
+        PyDict owner, ReversedProjection projection, ExecutionState state, LythonSourceSpan span, object[]? bridgeKeys)
+        : PyIteratorBase
     {
-        private readonly PyDict _owner;
-        private readonly object[] _snapshot;
-        private readonly int _expectedVersion;
-        private int _nextIndex;
-
-        public ReversedKeysIterator(PyDict owner, object[] snapshot, int expectedVersion)
-        {
-            _owner = owner;
-            _snapshot = snapshot;
-            _expectedVersion = expectedVersion;
-            _nextIndex = snapshot.Length - 1;
-        }
+        private PyDict? _owner = owner;
+        private object[]? _bridgeKeys = bridgeKeys;
+        private readonly int _version = owner._version;
+        private int _next = (bridgeKeys?.Length ?? owner.NativeExtent) - 1;
+        private int _remaining = owner.Count;
+        private int _sharedExtent = owner._recordKeys is null ? 0 : owner.NativeExtent;
 
         public override PyIterationResult TryMoveNext()
         {
-            object? value;
-            _owner.EnsureUnmodified(_expectedVersion);
-            if (_nextIndex < 0)
+            var dictionary = _owner;
+            if (dictionary is null) return PyIterationResult.End;
+            dictionary.EnsureUnmodified(_version);
+
+            if (_bridgeKeys is { } keys)
             {
-                return PyIterationResult.End;
+                if (_next < 0) return Exhaust();
+                var key = keys[_next--];
+                if (projection == ReversedProjection.Keys) return PyIterationResult.Yield(key);
+
+                var value = dictionary._items.GetRequired(key);
+                dictionary.EnsureUnmodified(_version);
+                return YieldValue(key, value);
             }
 
-            value = _snapshot[_nextIndex];
-            _nextIndex--;
-            return PyIterationResult.Yield(value!);
-        }
+            if (_remaining == 0) return Exhaust();
 
-        public override PyString RenderPython(PyRenderingContext context)
-        {
-            _ = context;
-            return PyString.FromString("<reversed object>");
-        }
-    }
-    // Builds a reverse-items iterator over a governed snapshot like the keys
-    // shape above; tuples materialize per step exactly like forward items
-    // iteration, and size changes fail with the same shared text.
-    public PyIteratorBase CreateReversedItemsIterator(MemoryGovernor? governor, LythonSourceSpan? span)
-    {
-        using var scratch = governor?.ReserveTemporary(checked(32L * Count), span);
-        return new ReversedItemsIterator(this, Items.ToArray(), _version);
-    }
-
-    private sealed class ReversedItemsIterator : PyIteratorBase
-    {
-        private readonly PyDict _owner;
-        private readonly KeyValuePair<object, object>[] _snapshot;
-        private readonly int _expectedVersion;
-        private int _nextIndex;
-
-        public ReversedItemsIterator(PyDict owner, KeyValuePair<object, object>[] snapshot, int expectedVersion)
-        {
-            _owner = owner;
-            _snapshot = snapshot;
-            _expectedVersion = expectedVersion;
-            _nextIndex = snapshot.Length - 1;
-        }
-
-        public override PyIterationResult TryMoveNext()
-        {
-            _owner.EnsureUnmodified(_expectedVersion);
-            if (_nextIndex < 0)
+            // Growth may compact a shared layout without changing the set of
+            // live entries. Compare extents since the table can then be shared
+            // again between two pulls.
+            if (_sharedExtent != 0 && dictionary.NativeExtent != _sharedExtent)
             {
-                return PyIterationResult.End;
+                _next = _remaining - 1;
+                _sharedExtent = 0;
             }
 
-            var pair = _snapshot[_nextIndex];
-            _nextIndex--;
-            var governor = _owner.OwnerMemoryGovernor;
-            return PyIterationResult.Yield(governor is null
-                ? new PyTuple([pair.Key, pair.Value])
-                : new PyTuple([pair.Key, pair.Value], governor, _owner.AllocationSpan));
-        }
-
-        public override PyString RenderPython(PyRenderingContext context)
-        {
-            _ = context;
-            return PyString.FromString("<reversed object>");
-        }
-    }
-
-    // Builds a reverse-values iterator over a governed snapshot like the
-    // keys shape above; size changes fail with the same shared text.
-    public PyIteratorBase CreateReversedValuesIterator(MemoryGovernor? governor, LythonSourceSpan? span)
-    {
-        using var scratch = governor?.ReserveTemporary(checked(16L * Count), span);
-        return new ReversedValuesIterator(this, Values.ToArray(), _version);
-    }
-
-    private sealed class ReversedValuesIterator : PyIteratorBase
-    {
-        private readonly PyDict _owner;
-        private readonly object[] _snapshot;
-        private readonly int _expectedVersion;
-        private int _nextIndex;
-
-        public ReversedValuesIterator(PyDict owner, object[] snapshot, int expectedVersion)
-        {
-            _owner = owner;
-            _snapshot = snapshot;
-            _expectedVersion = expectedVersion;
-            _nextIndex = snapshot.Length - 1;
-        }
-
-        public override PyIterationResult TryMoveNext()
-        {
-            object? value;
-            _owner.EnsureUnmodified(_expectedVersion);
-            if (_nextIndex < 0)
+            while (_next >= 0)
             {
-                return PyIterationResult.End;
+                var index = _next--;
+                if (dictionary.IsNativeLive(index))
+                {
+                    _remaining--;
+                    var key = dictionary._nativeItems![index].Key!;
+                    if (projection == ReversedProjection.Keys) return PyIterationResult.Yield(key);
+                    return YieldValue(key, dictionary.ReadNativeValue(index));
+                }
+                if ((index & 1023) == 0) state.CheckExecution(span);
             }
 
-            value = _snapshot[_nextIndex];
-            _nextIndex--;
-            return PyIterationResult.Yield(value!);
+            return Exhaust();
         }
 
-        public override PyString RenderPython(PyRenderingContext context)
+        private PyIterationResult YieldValue(object key, object value)
+            => PyIterationResult.Yield(projection == ReversedProjection.Values
+                ? value : new PyTuple([key, value], state.MemoryGovernor, span));
+
+        private PyIterationResult Exhaust()
         {
-            _ = context;
-            return PyString.FromString("<reversed object>");
+            _owner = null;
+            _bridgeKeys = null;
+            return PyIterationResult.End;
         }
+
+        public override PyString RenderPython(PyRenderingContext context) => PyString.FromString("<reversed object>");
     }
 
     public PyString RenderPython(PyRenderingContext context) => PyRendering.ToReprPyString(this, context);

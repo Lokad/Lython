@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Numerics;
 using Lokad.Lython.Runtime.Text;
 
@@ -8,7 +7,7 @@ internal sealed partial class LythonRuntime
 {
     internal sealed partial class ExecutionContext
     {
-        internal sealed class TextFileHandle : IPyAsyncContextManager, IPyIteratorValue, IPyAsyncIteratorValue, IExecutionFile
+        internal sealed class TextFileHandle : IPyAsyncContextManager, IPyIteratorValue, IPyAsyncIteratorValue, IExecutionResource
         {
             private TextFileHandle(
                 string path,
@@ -37,13 +36,7 @@ internal sealed partial class LythonRuntime
 
             public string Path { get; }
 
-            public string Mode => _state.Mode switch
-            {
-                TextFileMode.Read => "r",
-                TextFileMode.Write => "w",
-                TextFileMode.Append => "a",
-                _ => throw new UnreachableException(),
-            };
+            public string Mode => FileOpenModeName(_state.Mode);
 
             public string EncodingName => TextEncodingName(_encoding);
 
@@ -69,17 +62,26 @@ internal sealed partial class LythonRuntime
                 return false;
             }
 
-            public BigInteger Tell()
+            public BigInteger Tell() => TellCoreAsync(false).GetAwaiter().GetResult();
+
+            public ValueTask<BigInteger> TellAsync() => TellCoreAsync(true);
+
+            private ValueTask<BigInteger> TellCoreAsync(bool asynchronous)
             {
+                if (_state is TextFileWriteState) return TellWriterAsync(asynchronous);
                 EnsureOpen();
-                return _state switch
-                {
-                    ChunkedTextFileReadState when IsUtf16Encoding(_encoding) => throw new LythonRuntimeException(
-                        "NotImplementedError", "file.tell() decoding-position cookies are unsupported for UTF-16 readers.", null),
-                    ChunkedTextFileReadState reader => reader.Position,
-                    TextFileWriteState writer => writer.Position,
-                    _ => throw new UnreachableException(),
-                };
+                if (IsUtf16Encoding(_encoding))
+                    throw new LythonRuntimeException(
+                        "NotImplementedError", "file.tell() decoding-position cookies are unsupported for UTF-16 readers.", null);
+                return new ValueTask<BigInteger>(RequireReader().Position);
+            }
+
+            private async ValueTask<BigInteger> TellWriterAsync(bool asynchronous)
+            {
+                // Publish pending text before consulting the cursor. In append
+                // mode only the host knows where the accepted bytes landed.
+                await FlushCoreAsync(asynchronous).ConfigureAwait(false);
+                return new BigInteger(_file.Position(null));
             }
 
             public object Flush() => FlushCoreAsync(false).GetAwaiter().GetResult();
@@ -115,35 +117,14 @@ internal sealed partial class LythonRuntime
                 governor.Commit(FileHandleValueBytes);
             }
 
-            public static TextFileHandle ForRead(string path, ExecutionContext context,
-                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline)
-                => OpenAsync(path, TextFileMode.Read, context, encoding, errors, newline, false).GetAwaiter().GetResult();
+            internal static TextFileHandle Open(string path, FileOpenMode mode, ExecutionContext context,
+                TextEncodingMode encoding = TextEncodingMode.Utf8, TextErrorMode errors = TextErrorMode.Strict,
+                TextNewlineMode newline = TextNewlineMode.TranslateUniversal)
+                => OpenAsync(path, mode, context, encoding, errors, newline, false).GetAwaiter().GetResult();
 
-            public static ValueTask<TextFileHandle> ForReadAsync(string path, ExecutionContext context,
-                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline)
-                => OpenAsync(path, TextFileMode.Read, context, encoding, errors, newline, true);
-
-            public static TextFileHandle ForWrite(string path, ExecutionContext context)
-                => ForWrite(path, context, TextEncodingMode.Utf8, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal);
-
-            public static TextFileHandle ForWrite(string path, ExecutionContext context,
-                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline)
-                => OpenAsync(path, TextFileMode.Write, context, encoding, errors, newline, false).GetAwaiter().GetResult();
-
-            public static ValueTask<TextFileHandle> ForWriteAsync(string path, ExecutionContext context,
-                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline)
-                => OpenAsync(path, TextFileMode.Write, context, encoding, errors, newline, true);
-
-            public static TextFileHandle ForAppend(string path, ExecutionContext context,
-                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline)
-                => OpenAsync(path, TextFileMode.Append, context, encoding, errors, newline, false).GetAwaiter().GetResult();
-
-            public static ValueTask<TextFileHandle> ForAppendAsync(string path, ExecutionContext context,
-                TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline)
-                => OpenAsync(path, TextFileMode.Append, context, encoding, errors, newline, true);
-
-            private static async ValueTask<TextFileHandle> OpenAsync(string path, TextFileMode mode,
-                ExecutionContext context, TextEncodingMode encoding, TextErrorMode errors, TextNewlineMode newline, bool asynchronous)
+            internal static async ValueTask<TextFileHandle> OpenAsync(string path, FileOpenMode mode, ExecutionContext context,
+                TextEncodingMode encoding = TextEncodingMode.Utf8, TextErrorMode errors = TextErrorMode.Strict,
+                TextNewlineMode newline = TextNewlineMode.TranslateUniversal, bool asynchronous = true)
             {
                 context.CheckExecution(null);
                 ChargeFileHandleValue(context.MemoryGovernor, null);
@@ -152,18 +133,14 @@ internal sealed partial class LythonRuntime
                 TextFileHandle? handle = null;
                 try
                 {
-                    state = mode == TextFileMode.Read
+                    state = mode == FileOpenMode.Read
                         ? new ChunkedTextFileReadState(file, context, encoding, errors, newline, ChunkedTextFileReadState.DefaultWindowBytes)
                         : new TextFileWriteState(file, mode, context, encoding, errors, newline);
                     handle = new TextFileHandle(path, state, file, context, encoding, errors);
-                    context.State.TrackOpenFile(handle);
-                    var options = mode == TextFileMode.Read
-                        ? new LythonFileOpenOptions(LythonFileAccess.Read)
-                        : new LythonFileOpenOptions(LythonFileAccess.Write, create: true,
-                            truncate: mode == TextFileMode.Write, append: mode == TextFileMode.Append);
-                    await file.OpenAsync(path, options, null, asynchronous).ConfigureAwait(false);
+                    context.State.TrackOpenResource(handle);
+                    await file.OpenAsync(path, HostOpenOptions(mode), null, asynchronous).ConfigureAwait(false);
                     if (state is ChunkedTextFileReadState reader) reader.SetLengthHint(file.LengthHint(null));
-                    else ((TextFileWriteState)state).InitializePosition(file.Position(null));
+                    else if (mode == FileOpenMode.Append) ((TextFileWriteState)state).InitializePreamble(file.Position(null));
                     context.CheckExecution(null);
                     return handle;
                 }
@@ -183,8 +160,8 @@ internal sealed partial class LythonRuntime
 
             public object Enter() { EnsureOpen(); return this; }
 
-            object IExecutionFile.Exit(LythonRuntime.ExecutionContext context) => Exit();
-            ValueTask<object> IExecutionFile.ExitAsync(LythonRuntime.ExecutionContext context) => ExitAsync();
+            ValueTask IExecutionResource.CloseForExecutionAsync(ExecutionContext context, bool asynchronous)
+                => CloseAsync(asynchronous);
 
             object IPyContextManager.Enter() => Enter();
 
@@ -192,17 +169,17 @@ internal sealed partial class LythonRuntime
 
             bool IPyContextManager.Exit(object exceptionType, object exceptionValue, object traceback)
             {
-                _ = Exit();
+                Exit();
                 return false;
             }
 
-            public object Exit() => CloseAsync(false).GetAwaiter().GetResult();
+            public void Exit() => CloseAsync(false).GetAwaiter().GetResult();
 
-            public ValueTask<object> ExitAsync() => CloseAsync(true);
+            public ValueTask ExitAsync() => CloseAsync(true);
 
-            private async ValueTask<object> CloseAsync(bool asynchronous)
+            private async ValueTask CloseAsync(bool asynchronous)
             {
-                if (_closed) return false;
+                if (_closed) return;
                 try
                 {
                     if (!_file.IsClosed && _state is TextFileWriteState writer &&
@@ -210,14 +187,13 @@ internal sealed partial class LythonRuntime
                         await writer.FlushAsync(null, asynchronous).ConfigureAwait(false);
                 }
                 finally { await CompleteCloseAsync(asynchronous).ConfigureAwait(false); }
-                return false;
             }
 
             private async ValueTask CompleteCloseAsync(bool asynchronous)
             {
                 if (_closed) return;
                 _closed = true;
-                _services.UntrackOpenFile(this);
+                _services.UntrackOpenResource(this);
                 try { await _file.CloseAsync(null, asynchronous).ConfigureAwait(false); }
                 finally
                 {
@@ -228,7 +204,7 @@ internal sealed partial class LythonRuntime
 
             async ValueTask<bool> IPyAsyncContextManager.ExitAsync(object exceptionType, object exceptionValue, object traceback)
             {
-                _ = await ExitAsync().ConfigureAwait(false);
+                await ExitAsync().ConfigureAwait(false);
                 return false;
             }
 
@@ -270,44 +246,9 @@ internal sealed partial class LythonRuntime
                 return RequireReader().ReadCsvLine(source, destination, asynchronous, dictionary);
             }
 
-            public PyList ReadLines() => ReadLines(-1);
-
-            public PyList ReadLines(long hint)
-            {
-                EnsureOpen();
-                var reader = RequireReader();
-                var items = new PyList([], _services.MemoryGovernor, null);
-                long totalCharacters = 0;
-                while (true)
-                {
-                    var line = reader.ReadLine(-1);
-                    if (!line.IsTruthy())
-                    {
-                        break;
-                    }
-
-                    items.Add(line);
-                    if (hint > 0 && (totalCharacters += line.Length) > hint)
-                    {
-                        break;
-                    }
-                }
-
-                return items;
-            }
-
             public IEnumerable<object> Iterate() => PyIteration.EnumerateIterator(this);
 
-            public PyIterationResult TryMoveNext()
-            {
-                var line = ReadLine();
-                if (!line.IsTruthy())
-                {
-                    return PyIterationResult.End;
-                }
-
-                return PyIterationResult.Yield(line);
-            }
+            public PyIterationResult TryMoveNext() => LineResult(ReadLine());
 
             public ValueTask<PyIterationResult> TryMoveNextAsync()
             {
@@ -333,7 +274,7 @@ internal sealed partial class LythonRuntime
                 return RequireReader().ReadLineAsync(size);
             }
 
-            public async ValueTask<PyList> ReadLinesAsync(long hint)
+            public async ValueTask<PyList> ReadLinesAsync(long hint, bool asynchronous)
             {
                 EnsureOpen();
                 var reader = RequireReader();
@@ -341,7 +282,7 @@ internal sealed partial class LythonRuntime
                 long totalCharacters = 0;
                 while (true)
                 {
-                    var line = await reader.ReadLineAsync(-1).ConfigureAwait(false);
+                    var line = asynchronous ? await reader.ReadLineAsync(-1).ConfigureAwait(false) : reader.ReadLine(-1);
                     if (!line.IsTruthy())
                     {
                         break;
@@ -421,16 +362,9 @@ internal sealed partial class LythonRuntime
 
         }
 
-        internal enum TextFileMode
+        internal abstract class TextFileState(FileOpenMode mode)
         {
-            Read,
-            Write,
-            Append,
-        }
-
-        internal abstract class TextFileState(TextFileMode mode)
-        {
-            public TextFileMode Mode { get; } = mode;
+            public FileOpenMode Mode { get; } = mode;
         }
     }
 }

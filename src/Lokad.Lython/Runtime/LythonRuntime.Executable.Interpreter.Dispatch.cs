@@ -479,12 +479,6 @@ internal sealed partial class LythonRuntime
                             throw new InvalidOperationException($"Unknown executable opcode: {instruction.OpCode}");
                     }
                 }
-                catch (ReturnSignal signal)
-                {
-                    if (invocation is null) throw;
-                    if (!invocation.TryRouteReturn(signal, instruction.Span)) return InstructionPause.Boundary;
-                    jumped = true;
-                }
                 catch (LythonRuntimeException error)
                 {
                     if (!RouteInstructionFailure(error, scope, invocation, operationSpan)) throw;

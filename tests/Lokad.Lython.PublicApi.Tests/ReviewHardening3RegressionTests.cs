@@ -129,11 +129,12 @@ return [calls, error, sorted(C(), key=None)]
         Assert.Equal("TypeError", outer[1]);
     }
 
-    [Fact]
-    public async Task SortedValidatesKeyAfterIterableEffectsAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SortedInvalidKeyHandlerRunsAfterIterableEffects(bool asynchronous)
     {
-        var result = await new LythonEngine(Utf8RegexProvider.Instance).RunAsync(
-            """
+        const string source = """
 calls = []
 class C:
     def __iter__(self):
@@ -144,8 +145,10 @@ try:
 except TypeError:
     calls.append("caught")
 return calls
-""",
-            new MockLythonHost());
+""";
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await engine.RunAsync(source, host) : engine.Run(source, host);
         Assert.True(result.Success, Describe(result));
         Assert.Equal(new List<object?> { "iter", "caught" }, Assert.IsType<List<object?>>(result.ReturnValue));
     }

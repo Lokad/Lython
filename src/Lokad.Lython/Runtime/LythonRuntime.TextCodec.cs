@@ -68,11 +68,11 @@ internal sealed partial class LythonRuntime
 
         if (StaticTextContractFacts.IsAsciiEncodingName(encodingName)) return TextEncodingMode.Ascii;
         if (StaticTextContractFacts.IsWindows1252EncodingName(encodingName)) return TextEncodingMode.Windows1252;
-        switch (StaticTextContractFacts.Utf16EncodingKind(encodingName))
+        switch (StaticTextContractFacts.ClassifyUtf16(encodingName))
         {
-            case 1: return TextEncodingMode.Utf16;
-            case 2: return TextEncodingMode.Utf16LittleEndian;
-            case 3: return TextEncodingMode.Utf16BigEndian;
+            case StaticTextContractFacts.Utf16Encoding.ByteOrderMark: return TextEncodingMode.Utf16;
+            case StaticTextContractFacts.Utf16Encoding.LittleEndian: return TextEncodingMode.Utf16LittleEndian;
+            case StaticTextContractFacts.Utf16Encoding.BigEndian: return TextEncodingMode.Utf16BigEndian;
         }
 
         throw new LythonRuntimeException("LookupError", $"unknown encoding: {encodingName}", span);
@@ -96,14 +96,15 @@ internal sealed partial class LythonRuntime
             throw UnsupportedTextErrors(owner, span);
         }
 
-        return errors.AsString() switch
+        var name = errors.AsString();
+        return name switch
         {
             "strict" => TextErrorMode.Strict,
             "ignore" => TextErrorMode.Ignore,
             "replace" => TextErrorMode.Replace,
             "backslashreplace" => TextErrorMode.BackslashReplace,
             "surrogateescape" or "surrogatepass" => throw new LythonRuntimeException("NotImplementedError", $"{owner} does not support surrogate error handlers because Lython strings are UTF-8 scalar values.", span),
-            _ => throw new LythonRuntimeException("LookupError", "unknown error handler name: '" + errors.AsString() + "'", span)
+            _ => throw new LythonRuntimeException("LookupError", "unknown error handler name: '" + name + "'", span)
         };
     }
 
@@ -146,17 +147,7 @@ internal sealed partial class LythonRuntime
             return TextNewlineMode.TranslateUniversal;
         }
 
-        if (!PyStringOps.TryAsString(value, out var newline))
-        {
-            throw new LythonRuntimeException("ValueError", $"{owner} newline must be None, '', '\\n', '\\r', or '\\r\\n'.", span);
-        }
-
-        var newlineName = newline.AsString();
-        if (!StaticTextContractFacts.IsSupportedNewlineName(newlineName))
-        {
-            throw new LythonRuntimeException("ValueError", $"{owner} newline must be None, '', '\\n', '\\r', or '\\r\\n'.", span);
-        }
-
+        var newlineName = PyStringOps.TryAsString(value, out var newline) ? newline.AsString() : null;
         return newlineName switch
         {
             "" => TextNewlineMode.PreserveUniversal,
@@ -167,7 +158,7 @@ internal sealed partial class LythonRuntime
         };
     }
 
-    private static TextFileOperation ParseTextOpenMode(PyString mode, string owner, LythonSourceSpan span)
+    private static FileOpenMode ParseTextOpenMode(PyString mode, string owner, LythonSourceSpan span)
     {
         var text = mode.AsString();
         if (text.Contains('b', StringComparison.Ordinal))
@@ -182,19 +173,19 @@ internal sealed partial class LythonRuntime
 
         return text switch
         {
-            "r" or "rt" => TextFileOperation.Read,
-            "w" or "wt" => TextFileOperation.Write,
-            "a" or "at" => TextFileOperation.Append,
+            "r" or "rt" => FileOpenMode.Read,
+            "w" or "wt" => FileOpenMode.Write,
+            "a" or "at" => FileOpenMode.Append,
             _ => throw new LythonRuntimeException("ValueError", $"{owner} only supports modes 'r', 'w', and 'a' with optional text marker 't'.", span)
         };
     }
 
-    private static string TextOpenModeName(TextFileOperation operation)
+    private static string FileOpenModeName(FileOpenMode operation)
         => operation switch
         {
-            TextFileOperation.Read => "r",
-            TextFileOperation.Write => "w",
-            TextFileOperation.Append => "a",
+            FileOpenMode.Read => "r",
+            FileOpenMode.Write => "w",
+            FileOpenMode.Append => "a",
             _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown text file operation."),
         };
 
@@ -236,9 +227,6 @@ internal sealed partial class LythonRuntime
         throw new LythonRuntimeException("NotImplementedError", $"{owner} opener is not supported because file access is host-mediated.", span);
     }
 
-    private static PyString DecodeUtf8Text(ReadOnlyMemory<byte> utf8, ExecutionContext context, LythonSourceSpan? span)
-        => DecodeUtf8Text(utf8, context, span, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal);
-
     private static PyString DecodeUtf8Text(ReadOnlyMemory<byte> utf8, ExecutionContext context, LythonSourceSpan? span, TextErrorMode errors)
         => DecodeUtf8Text(utf8, context, span, errors, TextNewlineMode.TranslateUniversal);
 
@@ -253,9 +241,6 @@ internal sealed partial class LythonRuntime
     internal static PyString DecodeUtf8Text(ReadOnlyMemory<byte> utf8, MemoryGovernor governor,
         LythonSourceSpan? span, ExecutionState? guards = null)
         => DecodeUtf8Text(utf8, governor, span, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal, guards);
-
-    internal static PyString DecodeUtf8Text(ReadOnlyMemory<byte> utf8, MemoryGovernor governor, LythonSourceSpan? span, TextErrorMode errors)
-        => DecodeUtf8Text(utf8, governor, span, errors, TextNewlineMode.TranslateUniversal);
 
     internal static PyString DecodeUtf8Text(
         ReadOnlyMemory<byte> utf8,
@@ -320,12 +305,6 @@ internal sealed partial class LythonRuntime
         context.CheckExecution(span);
         return bytes.CopyOrBorrowUtf8Text(offset, context, span);
     }
-
-    private static PyString DecodeText(ReadOnlyMemory<byte> payload, TextEncodingMode encoding, ExecutionContext context, LythonSourceSpan? span)
-        => DecodeText(payload, encoding, context, span, TextErrorMode.Strict, TextNewlineMode.TranslateUniversal);
-
-    private static PyString DecodeText(ReadOnlyMemory<byte> payload, TextEncodingMode encoding, ExecutionContext context, LythonSourceSpan? span, TextErrorMode errors)
-        => DecodeText(payload, encoding, context, span, errors, TextNewlineMode.TranslateUniversal);
 
     internal static PyString DecodeText(
         ReadOnlyMemory<byte> payload,

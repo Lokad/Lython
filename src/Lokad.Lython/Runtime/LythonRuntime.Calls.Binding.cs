@@ -381,7 +381,7 @@ internal sealed partial class LythonRuntime
 
         for (var current = closure; current is not null; current = current.ParentContext)
         {
-            var owned = current.Parent is null
+            var owned = current.ParentContext is null
                 ? CountOwnedModuleVariables(current)
                 : current.VariableCount;
 

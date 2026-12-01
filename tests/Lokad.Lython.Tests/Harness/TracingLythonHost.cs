@@ -126,6 +126,15 @@ internal sealed class TracingLythonHost : ILythonHost, ILythonSynchronousHostCap
         return _inner.MoveAsync(source, destination, cancellationToken);
     }
 
+    public ValueTask RenameAsync(LythonPathRequest source, LythonPathRequest destination,
+        LythonRenameDestination destinationPolicy, CancellationToken cancellationToken)
+    {
+        Trace.Add("rename:" + source.Path + ">" + destination.Path);
+        PathRequests.Add(("rename-source", source));
+        PathRequests.Add(("rename-destination", destination));
+        return _inner.RenameAsync(source, destination, destinationPolicy, cancellationToken);
+    }
+
     public ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken cancellationToken)
     {
         Trace.Add("stat:" + path.Path);

@@ -181,7 +181,7 @@ internal sealed partial class LythonRuntime
 
     internal static PyDict CreateGlobalNamespace(ExecutionContext root, LythonSourceSpan span)
     {
-        RetainLocalsForLambda(root);
+        EnableLexicalNamespaceMirroring(root);
         ChargeClosureRetention(root, root.MemoryGovernor, span);
         var storage = new GlobalNamespaceStorage(root, span);
         var scope = new PyDict(storage, root.MemoryGovernor, span);

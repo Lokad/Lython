@@ -87,7 +87,6 @@ public sealed class ZipDirectoryReaderTests
             using var manifest = LoadManifest(caseId);
             var root = manifest.RootElement;
             var directory = Read(LoadPayload(caseId));
-            Assert.Equal(caseId == "zip-zip64", directory.IsZip64);
             Assert.Equal(
                 HexToBytes(root.GetProperty("archiveCommentHex").GetString() ?? string.Empty),
                 directory.Comment);
@@ -101,7 +100,7 @@ public sealed class ZipDirectoryReaderTests
                 var actual = directory.Entries[i];
                 Assert.Equal(expected[i].GetProperty("name").GetString(), actual.Name);
                 Assert.Equal(expected[i].GetProperty("utf8Flag").GetBoolean(), actual.Utf8Flag);
-                Assert.Equal(expected[i].GetProperty("descriptorFlag").GetBoolean(), actual.HasDataDescriptor);
+                Assert.Equal(expected[i].GetProperty("descriptorFlag").GetBoolean(), (actual.GeneralPurposeFlags & 8) != 0);
                 Assert.Equal(expected[i].GetProperty("compressType").GetInt32(), actual.CompressionMethod);
                 Assert.Equal(expected[i].GetProperty("fileSize").GetInt64(), (long)actual.UncompressedSize);
                 Assert.Equal(expected[i].GetProperty("compressSize").GetInt64(), (long)actual.CompressedSize);

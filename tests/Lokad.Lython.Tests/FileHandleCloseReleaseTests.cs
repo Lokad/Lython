@@ -15,7 +15,7 @@ public sealed class FileHandleCloseReleaseTests
         using var owner = budget.CreateScope();
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = owner },regexProvider:Utf8RegexProvider.Instance);
-        var handle = LythonRuntime.ExecutionContext.TextFileHandle.ForWrite("/f.txt", context);
+        var handle = LythonRuntime.ExecutionContext.TextFileHandle.Open("/f.txt", LythonRuntime.FileOpenMode.Write, context);
         var opened = context.MemoryGovernor.CurrentCommittedBytes;
         handle.Write(PyString.FromString(new string('x', 4096)));
         Assert.True(context.MemoryGovernor.CurrentCommittedBytes > 64);
@@ -34,7 +34,7 @@ public sealed class FileHandleCloseReleaseTests
         using var owner = budget.CreateScope();
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = owner },regexProvider:Utf8RegexProvider.Instance);
-        var handle = LythonRuntime.ExecutionContext.TextFileHandle.ForWrite("/f.txt", context);
+        var handle = LythonRuntime.ExecutionContext.TextFileHandle.Open("/f.txt", LythonRuntime.FileOpenMode.Write, context);
         var opened = context.MemoryGovernor.CurrentCommittedBytes;
         handle.Write(PyString.FromString(new string('x', 4096)));
         Assert.True(context.MemoryGovernor.CurrentCommittedBytes > 64);

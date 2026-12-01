@@ -18,7 +18,6 @@ internal sealed partial class LythonRuntime
             // Storage/transport batches, not a limit on a write or file size.
             private const int BufferBatchBytes = 64 * 1024;
             private const int SourceChunkBytes = 4096;
-            private BigInteger _publishedPosition;
             private bool _hasWrittenText;
             private bool _bomWritten;
             private static readonly byte[] Utf8Preamble = [0xef, 0xbb, 0xbf];
@@ -26,7 +25,7 @@ internal sealed partial class LythonRuntime
 
             public TextFileWriteState(
                 OpenedByteFile file,
-                TextFileMode mode,
+                FileOpenMode mode,
                 ExecutionContext context,
                 TextEncodingMode encoding,
                 TextErrorMode errors,
@@ -44,8 +43,6 @@ internal sealed partial class LythonRuntime
             private ReadOnlyMemory<byte> PendingPreamble => !_hasWrittenText || _bomWritten ? default
                 : _encoding == TextEncodingMode.Utf8Bom ? Utf8Preamble
                 : _encoding == TextEncodingMode.Utf16 ? Utf16Preamble : default;
-
-            public BigInteger Position => _publishedPosition + _buffer.Length + PendingPreamble.Length;
 
             public ValueTask<BigInteger> WriteAsync(PyString text, bool asynchronous)
             {
@@ -135,11 +132,7 @@ internal sealed partial class LythonRuntime
                 return count;
             }
 
-            internal void InitializePosition(long position)
-            {
-                _publishedPosition = position;
-                _bomWritten = Mode == TextFileMode.Append && position > 0;
-            }
+            internal void InitializePreamble(long position) => _bomWritten = position > 0;
 
             public async ValueTask FlushAsync(LythonSourceSpan? span, bool asynchronous)
             {
@@ -159,7 +152,6 @@ internal sealed partial class LythonRuntime
                         publishedPreamble = true;
                         _bomWritten = true;
                         _services.CheckExecution(span);
-                        _publishedPosition = _file.Position(span);
                     }
                     if (_buffer.Length != 0)
                     {
@@ -167,7 +159,6 @@ internal sealed partial class LythonRuntime
                         await _file.WriteAsync(_buffer.WrittenMemory, span, asynchronous).ConfigureAwait(false);
                         _buffer.Clear();
                         _services.CheckExecution(span);
-                        _publishedPosition = _file.Position(span);
                     }
                 }
                 catch

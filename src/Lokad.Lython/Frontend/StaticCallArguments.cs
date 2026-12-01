@@ -164,25 +164,27 @@ internal static class StaticCallArguments
             expression = parenthesized.Inner;
         }
 
-        switch (expression)
+        var displayItems = expression switch
         {
-            case ListLiteralExpressionSyntax list:
-                foreach (var item in list.Items)
+            ListLiteralExpressionSyntax list => list.Items,
+            TupleLiteralExpressionSyntax tuple => tuple.Items,
+            _ => null
+        };
+        if (displayItems is not null)
+        {
+            foreach (var item in displayItems)
+            {
+                bindings.AnalysisContext?.CheckExecution();
+                if (item.IsUnpacking)
                 {
-                    positional.Add(item.Expression);
-                    positionalValues.Add(null);
+                    if (!TryAppendStarredList(item.Expression, bindings, positional, positionalValues))
+                        return false;
+                    continue;
                 }
-
-                return true;
-
-            case TupleLiteralExpressionSyntax tuple:
-                foreach (var item in tuple.Items)
-                {
-                    positional.Add(item.Expression);
-                    positionalValues.Add(null);
-                }
-
-                return true;
+                positional.Add(item.Expression);
+                positionalValues.Add(null);
+            }
+            return true;
         }
 
         if (!StaticBindingEngine.TryGetOrderedUnpackingItems(expression, bindings, out var items))
@@ -192,6 +194,7 @@ internal static class StaticCallArguments
 
         foreach (var item in items)
         {
+            bindings.AnalysisContext?.CheckExecution();
             positional.Add(expression);
             positionalValues.Add(item);
         }

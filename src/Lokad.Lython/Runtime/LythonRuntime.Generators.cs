@@ -78,7 +78,7 @@ internal sealed partial class LythonRuntime
                 // Invalid outer acquisition creates no escaping closure.
                 // Admit retention before publishing the borrowed iterator.
                 ChargeClosureRetention(context.FunctionClosureContext, governor, span);
-                if (code.RequiresLocalVariableMirroring) RetainLocalsForLambda(context.FunctionClosureContext);
+                if (code.RequiresLocalVariableMirroring) EnableLexicalNamespaceMirroring(context.FunctionClosureContext);
                 frame.SeedGeneratorOuter(outer);
                 return generator;
             }

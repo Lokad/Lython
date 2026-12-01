@@ -1,15 +1,13 @@
-using System.Globalization;
-
 namespace Lokad.Lython.Frontend;
 
 internal static partial class StaticBindingEngine
 {
-    private static bool TryBuildSimpleClassSummary(
+    private static bool TryBuildDataclassSummary(
         ClassDefinitionStatementSyntax classDefinition,
         AbstractState bindings,
-        [MaybeNullWhen(false)] out AbstractClassSummary summary)
+        [MaybeNullWhen(false)] out AbstractDataclassSummary summary)
     {
-        if (classDefinition.DataclassDecorator is null || classDefinition.HeaderArguments.Count != 0)
+        if (classDefinition.DataclassDecorator is not { } decorator || classDefinition.HeaderArguments.Count != 0)
         {
             summary = default;
             return false;
@@ -38,16 +36,14 @@ internal static partial class StaticBindingEngine
                     }
 
                     var initOnly = IsInitOnlyDataclassField(annotated.Annotation);
-                    var hasDefault = TryGetDataclassFieldDefault(annotated.Expression, bindings, out var defaultValue);
-                    var includeInInit = TryGetDataclassFieldInit(annotated.Expression, bindings, out var init) ? init : true;
-                    var keywordOnly = classDefinition.DataclassDecorator.RequireNotNull().KwOnly ||
-                        (TryGetDataclassFieldKeywordOnly(annotated.Expression, bindings, out var kwOnly) && kwOnly);
+                    var (defaultValue, hasDefault, includeInInit, keywordOnly) =
+                        ResolveDataclassFieldOptions(annotated, bindings);
                     fields.Add(new AbstractClassFieldSummary(
                         name.Name,
-                        hasDefault ? defaultValue : AbstractValue.Unknown(annotated.Span),
+                        defaultValue,
                         hasDefault,
                         includeInInit,
-                        keywordOnly,
+                        decorator.KwOnly || keywordOnly,
                         StoreOnInstance: !initOnly,
                         annotated.Span));
                     break;
@@ -64,115 +60,59 @@ internal static partial class StaticBindingEngine
             return false;
         }
 
-        summary = new AbstractClassSummary(classDefinition.Name, fields, methods, IsDataclass: true, classDefinition.Span);
+        summary = new AbstractDataclassSummary(classDefinition.Name, fields, methods, classDefinition.Span);
         return true;
     }
 
-    private static bool TryGetDataclassFieldDefault(ExpressionSyntax? expression, AbstractState bindings, out AbstractValue value)
+    private static (AbstractValue Value, bool HasDefault, bool IncludeInInit, bool KeywordOnly) ResolveDataclassFieldOptions(
+        AnnotatedAssignmentStatementSyntax field, AbstractState bindings)
     {
-        if (expression is null)
-        {
-            value = default;
-            return false;
-        }
+        if (field.Expression is not { } expression)
+            return (AbstractValue.Unknown(field.Span), false, true, false);
+        if (expression is not CallExpressionSyntax call || !StaticDataclassFacts.IsFieldCall(call, bindings))
+            return (StaticAbstractValueResolver.ResolveOrUnknown(expression, bindings), true, true, false);
+        if (!StaticCallArguments.TryGetConcreteArguments(call, bindings, out var arguments))
+            return (AbstractValue.Unknown(field.Span), false, true, false);
 
-        if (TryGetDataclassFieldArgument(expression, bindings, 0, "default", out var defaultExpression))
-        {
+        var hasDefault = true;
+        AbstractValue value;
+        if (arguments.TryGetValue(0, "default", out var defaultExpression))
             value = StaticAbstractValueResolver.ResolveOrUnknown(defaultExpression, bindings);
-            return true;
-        }
-
-        if (TryGetDataclassFieldArgument(expression, bindings, 1, "default_factory", out var defaultFactoryExpression))
+        else if (arguments.TryGetValue(1, "default_factory", out var factory))
+            value = ResolveDataclassDefaultFactoryValue(factory, expression.Span);
+        else
         {
-            return TryGetDataclassDefaultFactoryValue(defaultFactoryExpression, expression.Span, out value);
+            hasDefault = false;
+            value = AbstractValue.Unknown(field.Span);
         }
 
-        if (StaticDataclassFacts.IsFieldCall(expression, bindings))
-        {
-            value = default;
-            return false;
-        }
-
-        value = StaticAbstractValueResolver.ResolveOrUnknown(expression, bindings);
-        return true;
+        var includeInInit = !arguments.TryGetValue(2, "init", out var initExpression) ||
+            !TryGetBooleanLiteral(initExpression, out var init) || init;
+        var keywordOnly = arguments.TryGetValue(7, "kw_only", out var keywordOnlyExpression) &&
+            TryGetBooleanLiteral(keywordOnlyExpression, out var kwOnly) && kwOnly;
+        return (value, hasDefault, includeInInit, keywordOnly);
     }
 
-    private static bool TryGetDataclassFieldInit(ExpressionSyntax? expression, AbstractState bindings, out bool init)
-    {
-        init = true;
-        if (!TryGetDataclassFieldArgument(expression, bindings, 2, "init", out var initExpression))
-        {
-            return false;
-        }
-
-        return TryGetBooleanLiteral(initExpression, out init);
-    }
-
-    private static bool TryGetDataclassFieldKeywordOnly(ExpressionSyntax? expression, AbstractState bindings, out bool keywordOnly)
-    {
-        keywordOnly = false;
-        if (!TryGetDataclassFieldArgument(expression, bindings, 7, "kw_only", out var keywordOnlyExpression))
-        {
-            return false;
-        }
-
-        return TryGetBooleanLiteral(keywordOnlyExpression, out keywordOnly);
-    }
-
-    private static bool TryGetDataclassFieldArgument(ExpressionSyntax? expression, AbstractState bindings, int position, string keyword, [MaybeNullWhen(false)] out ExpressionSyntax argument)
-    {
-        if (expression is CallExpressionSyntax call &&
-            StaticDataclassFacts.IsFieldCall(call, bindings) &&
-            StaticCallArguments.TryGetConcreteArguments(call, bindings, out var arguments) &&
-            arguments.TryGetValue(position, keyword, out argument))
-        {
-            return true;
-        }
-
-        argument = default;
-        return false;
-    }
-
-    private static bool TryGetDataclassDefaultFactoryValue(ExpressionSyntax expression, LythonSourceSpan span, out AbstractValue value)
+    private static AbstractValue ResolveDataclassDefaultFactoryValue(ExpressionSyntax expression, LythonSourceSpan span)
     {
         while (expression is ParenthesizedExpressionSyntax parenthesized)
         {
             expression = parenthesized.Inner;
         }
 
-        switch (expression)
+        return expression switch
         {
-            case IdentifierExpressionSyntax { Name: "list" }:
-                value = AbstractValue.List([], span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "tuple" }:
-                value = AbstractValue.Tuple([], span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "dict" }:
-                value = AbstractValue.Dict(Array.Empty<KeyValuePair<AbstractValue, AbstractValue>>(), span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "set" }:
-                value = AbstractValue.Set([], span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "str" }:
-                value = AbstractValue.StringType(span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "bytes" }:
-                value = AbstractValue.BytesType(span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "int" }:
-                value = AbstractValue.IntegerType(span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "float" }:
-                value = AbstractValue.FloatType(span);
-                return true;
-            case IdentifierExpressionSyntax { Name: "bool" }:
-                value = AbstractValue.BooleanType(span);
-                return true;
-            default:
-                value = AbstractValue.Unknown(span);
-                return true;
-        }
+            IdentifierExpressionSyntax { Name: "list" } => AbstractValue.List([], span),
+            IdentifierExpressionSyntax { Name: "tuple" } => AbstractValue.Tuple([], span),
+            IdentifierExpressionSyntax { Name: "dict" } => AbstractValue.Dict([], span),
+            IdentifierExpressionSyntax { Name: "set" } => AbstractValue.Set([], span),
+            IdentifierExpressionSyntax { Name: "str" } => AbstractValue.StringType(span),
+            IdentifierExpressionSyntax { Name: "bytes" } => AbstractValue.BytesType(span),
+            IdentifierExpressionSyntax { Name: "int" } => AbstractValue.IntegerType(span),
+            IdentifierExpressionSyntax { Name: "float" } => AbstractValue.FloatType(span),
+            IdentifierExpressionSyntax { Name: "bool" } => AbstractValue.BooleanType(span),
+            _ => AbstractValue.Unknown(span),
+        };
     }
 
     private static bool TryGetBooleanLiteral(ExpressionSyntax expression, out bool value)

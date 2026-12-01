@@ -22,19 +22,12 @@ internal static partial class StaticBindingEngine
     }
 
     public static bool TryInstantiateUserClass(
-        AbstractClassSummary summary,
+        AbstractDataclassSummary summary,
         ConcreteCallArguments arguments,
         AbstractState bindings,
         LythonSourceSpan span,
         out AbstractValue value)
     {
-        if (!summary.IsDataclass)
-        {
-            value = default;
-            return false;
-        }
-
-        var initFields = summary.InitFields;
         var positionalFields = summary.PositionalInitFields;
         if (arguments.PositionalCount > positionalFields.Length)
         {
@@ -164,18 +157,11 @@ internal static partial class StaticBindingEngine
     }
 
     public static bool TryGetDataclassConstructorShapeFailure(
-        AbstractClassSummary summary,
+        AbstractDataclassSummary summary,
         ConcreteCallArguments arguments,
         out string reason,
         out ExpressionSyntax? offendingExpression)
     {
-        if (!summary.IsDataclass)
-        {
-            reason = string.Empty;
-            offendingExpression = null;
-            return false;
-        }
-
         var initFields = summary.InitFields;
         var positionalFields = summary.PositionalInitFields;
         if (arguments.PositionalCount > positionalFields.Length)

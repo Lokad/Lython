@@ -491,7 +491,7 @@ internal sealed partial class LythonRuntime
         // Retain the existing namespace once, without lowering a compiled body.
         if (namespaceClosure || code.RequiresLocalVariableMirroring ||
             context.FunctionClosureContext.ParentContext is null && !context.FunctionClosureContext.MirrorLocalStores)
-            RetainLocalsForLambda(context.FunctionClosureContext);
+            EnableLexicalNamespaceMirroring(context.FunctionClosureContext);
         return function;
     }
 

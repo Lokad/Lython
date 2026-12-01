@@ -543,7 +543,7 @@ internal sealed partial class LythonRuntime
     }
 
     private sealed class ArgparseFileTypeObject(
-        TextFileOperation operation,
+        FileOpenMode operation,
         TextEncodingMode encoding,
         TextErrorMode errors) : ICallable, IPyRenderableValue
     {
@@ -558,16 +558,8 @@ internal sealed partial class LythonRuntime
                 throw RuntimeErrors.Type("argparse.FileType callable expects one filename argument.", span);
             using var pathStorage = context.MemoryGovernor.ReserveTemporary(32L + 2L * filename.GetUtf16CodeUnitCount(), span);
             var path = filename.AsString();
-            var handle = operation switch
-            {
-                TextFileOperation.Read => asynchronous ? await ExecutionContext.TextFileHandle.ForReadAsync(path, context, encoding, errors, TextNewlineMode.TranslateUniversal).ConfigureAwait(false)
-                    : ExecutionContext.TextFileHandle.ForRead(path, context, encoding, errors, TextNewlineMode.TranslateUniversal),
-                TextFileOperation.Write => asynchronous ? await ExecutionContext.TextFileHandle.ForWriteAsync(path, context, encoding, errors, TextNewlineMode.TranslateUniversal).ConfigureAwait(false)
-                    : ExecutionContext.TextFileHandle.ForWrite(path, context, encoding, errors, TextNewlineMode.TranslateUniversal),
-                TextFileOperation.Append => asynchronous ? await ExecutionContext.TextFileHandle.ForAppendAsync(path, context, encoding, errors, TextNewlineMode.TranslateUniversal).ConfigureAwait(false)
-                    : ExecutionContext.TextFileHandle.ForAppend(path, context, encoding, errors, TextNewlineMode.TranslateUniversal),
-                _ => throw new InvalidOperationException("Unknown text file operation."),
-            };
+            var handle = await ExecutionContext.TextFileHandle.OpenAsync(path, operation, context, encoding, errors,
+                TextNewlineMode.TranslateUniversal, asynchronous).ConfigureAwait(false);
             pathStorage.Commit(32L + 2L * filename.GetUtf16CodeUnitCount());
             return handle;
         }
@@ -575,7 +567,7 @@ internal sealed partial class LythonRuntime
         public PyString RenderPython(PyRenderingContext context)
         {
             _ = context;
-            return PyString.FromString("FileType('" + TextOpenModeName(operation) + "')");
+            return PyString.FromString("FileType('" + FileOpenModeName(operation) + "')");
         }
 
         public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);

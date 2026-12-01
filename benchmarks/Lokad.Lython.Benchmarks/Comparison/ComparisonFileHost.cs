@@ -267,16 +267,38 @@ internal sealed class ComparisonFileHost : ILythonHost, ILythonSynchronousHostCa
         token.ThrowIfCancellationRequested(); Directory.Delete(Resolve(path, token).Entry.FullName); return ValueTask.CompletedTask;
     }
     public ValueTask ReplaceAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token)
+        => MoveFile(source, destination, overwrite: true, samePathSucceeds: true, token);
+
+    public ValueTask RenameAsync(LythonPathRequest source, LythonPathRequest destination,
+        LythonRenameDestination destinationPolicy, CancellationToken token)
+        => MoveFile(source, destination, !OperatingSystem.IsWindows() || destinationPolicy == LythonRenameDestination.AllowFileReplacement,
+            samePathSucceeds: true, token);
+
+    public ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token)
+        => MoveFile(source, destination, overwrite: false, samePathSucceeds: false, token);
+
+    private ValueTask MoveFile(LythonPathRequest source, LythonPathRequest destination,
+        bool overwrite, bool samePathSucceeds, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var (from, attributes) = Resolve(source, token);
-        var to = Resolve(destination, token).Entry.FullName;
-        if (from.FullName == to && attributes != MissingAttributes && (attributes & FileAttributes.Directory) == 0)
-            return ValueTask.CompletedTask;
-        File.Move(from.FullName, to, true); return ValueTask.CompletedTask;
+        var (from, sourceAttributes) = Resolve(source, token);
+        var (to, destinationAttributes) = Resolve(destination, token);
+        if (sourceAttributes == MissingAttributes)
+            throw new LythonHostException(LythonHostFailureKind.NotFound, "Source file does not exist");
+        if ((sourceAttributes & FileAttributes.Directory) != 0)
+            throw new LythonHostCapabilityUnavailableException("fixture directory rename");
+        if (samePathSucceeds && from.FullName == to.FullName) return ValueTask.CompletedTask;
+        if (destinationAttributes != MissingAttributes)
+        {
+            if ((destinationAttributes & FileAttributes.Directory) != 0)
+                throw new LythonHostException(LythonHostFailureKind.IsDirectory, "Destination is a directory");
+            if (!overwrite && (!samePathSucceeds || !string.Equals(from.FullName, to.FullName, StringComparison.OrdinalIgnoreCase)))
+                throw new LythonHostException(LythonHostFailureKind.AlreadyExists, "Destination file already exists");
+        }
+        File.Move(from.FullName, to.FullName, overwrite);
+        return ValueTask.CompletedTask;
     }
     public ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) { token.ThrowIfCancellationRequested(); File.Copy(Resolve(source, token).Entry.FullName, Resolve(destination, token).Entry.FullName, overwrite: true); return ValueTask.CompletedTask; }
-    public ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) { token.ThrowIfCancellationRequested(); File.Move(Resolve(source, token).Entry.FullName, Resolve(destination, token).Entry.FullName); return ValueTask.CompletedTask; }
     public ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

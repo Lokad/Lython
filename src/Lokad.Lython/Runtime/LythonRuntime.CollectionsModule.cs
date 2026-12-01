@@ -244,7 +244,8 @@ internal sealed partial class LythonRuntime
         public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
     }
 
-    private static object DefaultDict(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    private static (object DefaultFactory, object Source, bool HasSource, List<KeyValuePair<string, object>> Keywords)
+        BindDefaultDict(CallArgumentValue[] arguments, LythonSourceSpan span)
     {
         var positional = new List<object>();
         object defaultFactory = PyNone.Instance;
@@ -304,6 +305,12 @@ internal sealed partial class LythonRuntime
             hasSource = true;
         }
 
+        return (defaultFactory, source, hasSource, keywordItems);
+    }
+
+    private static object DefaultDict(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    {
+        var (defaultFactory, source, hasSource, keywords) = BindDefaultDict(arguments, span);
         using var ambient = PyStructuralGuard.PushAmbient(context, span);
         var nativeSource = GetNativeDictionarySource(source);
         var result = new PyDefaultDict(defaultFactory, nativeSource, context.MemoryGovernor, span);
@@ -312,78 +319,13 @@ internal sealed partial class LythonRuntime
             UpdateDictionaryFromSource(result, source, context, span);
         }
 
-        foreach (var pair in keywordItems)
-        {
-            var keyword = PyString.FromString(pair.Key, context.MemoryGovernor, span);
-            result.SetItem(keyword, RuntimeValue(pair.Value));
-            context.CheckExecution(span);
-        }
-
+        ApplyDefaultDictKeywords(result, keywords, context, span);
         return result;
     }
 
     private static async ValueTask<object> DefaultDictAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        // Async twin of the constructor above: only the source drain awaits;
-        // shaping, defaults and keyword handling stay identical.
-        var positional = new List<object>();
-        object defaultFactory = PyNone.Instance;
-        object source = PyNone.Instance;
-        var hasDefaultFactory = false;
-        var hasSource = false;
-        var keywordItems = new List<KeyValuePair<string, object>>();
-
-        foreach (var argument in arguments)
-        {
-            if (argument.IsPositional)
-            {
-                positional.Add(argument.Value);
-                continue;
-            }
-
-            if (argument.KeywordName == "default_factory")
-            {
-                if (hasDefaultFactory || positional.Count >= 1)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.defaultdict(...) got multiple values for argument 'default_factory'.", span);
-                }
-
-                defaultFactory = argument.Value;
-                hasDefaultFactory = true;
-                continue;
-            }
-
-            if (argument.KeywordName is "iterable" or "mapping")
-            {
-                if (hasSource || positional.Count >= 2)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.defaultdict(...) got multiple values for mapping.", span);
-                }
-
-                source = argument.Value;
-                hasSource = true;
-                continue;
-            }
-
-            keywordItems.Add(new(argument.KeywordName, argument.Value));
-        }
-
-        if (positional.Count > 2)
-        {
-            throw new LythonRuntimeException("TypeError", "collections.defaultdict([default_factory][, iterable], **kwargs) expects at most two positional arguments.", span);
-        }
-
-        if (positional.Count >= 1)
-        {
-            defaultFactory = RuntimeValue(positional[0]);
-        }
-
-        if (positional.Count == 2)
-        {
-            source = positional[1];
-            hasSource = true;
-        }
-
+        var (defaultFactory, source, hasSource, keywords) = BindDefaultDict(arguments, span);
         var nativeSource = GetNativeDictionarySource(source);
         PyDefaultDict result;
         using (PyStructuralGuard.PushAmbient(context, span))
@@ -394,38 +336,23 @@ internal sealed partial class LythonRuntime
         }
 
         using var ambient = PyStructuralGuard.PushAmbient(context, span);
-        foreach (var pair in keywordItems)
+        ApplyDefaultDictKeywords(result, keywords, context, span);
+        return result;
+    }
+
+    private static void ApplyDefaultDictKeywords(PyDefaultDict result,
+        List<KeyValuePair<string, object>> keywords, ExecutionContext context, LythonSourceSpan span)
+    {
+        foreach (var pair in keywords)
         {
             var keyword = PyString.FromString(pair.Key, context.MemoryGovernor, span);
             result.SetItem(keyword, RuntimeValue(pair.Value));
             context.CheckExecution(span);
         }
-
-        return result;
     }
 
-    private static object DefaultDict(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (arguments.Length > 2)
-        {
-            throw new LythonRuntimeException("TypeError", "collections.defaultdict([default_factory][, iterable]) expects zero to two arguments.", span);
-        }
-
-        var defaultFactory = arguments.Length >= 1 ? RuntimeValue(arguments[0]) : PyNone.Instance;
-        using var ambient = PyStructuralGuard.PushAmbient(context, span);
-        var source = arguments.Length == 2 ? arguments[1] : PyNone.Instance;
-        var nativeSource = GetNativeDictionarySource(source);
-        var result = new PyDefaultDict(defaultFactory, nativeSource, context.MemoryGovernor, span);
-
-        if (arguments.Length == 2 && nativeSource is null)
-        {
-            UpdateDictionaryFromSource(result, source, context, span);
-        }
-
-        return result;
-    }
-
-    private static object Counter(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    private static (object Source, bool HasSource, List<KeyValuePair<string, object>> Keywords)
+        BindCounter(CallArgumentValue[] arguments, LythonSourceSpan span)
     {
         object source = PyNone.Instance;
         var hasSource = false;
@@ -462,228 +389,143 @@ internal sealed partial class LythonRuntime
             keywordItems.Add(new(argument.KeywordName, argument.Value));
         }
 
+        return (source, hasSource, keywordItems);
+    }
+
+    private static object Counter(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    {
+        var (source, hasSource, keywords) = BindCounter(arguments, span);
         var result = new PyCounter(context.MemoryGovernor, span);
         if (hasSource)
         {
             PopulateCounter(result, source, span, context, subtract: false);
         }
 
-        PopulateCounterKeywords(result, keywordItems, span, context, subtract: false);
+        PopulateCounterKeywords(result, keywords, span, context, subtract: false);
         return result;
     }
 
     private static async ValueTask<object> CounterAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        // Async twin of the constructor above: argument shaping stays
-        // identical; only the source drain awaits each pull.
-        object source = PyNone.Instance;
-        var hasSource = false;
-        var keywordItems = new List<KeyValuePair<string, object>>();
-        var positionalCount = 0;
-
-        foreach (var argument in arguments)
-        {
-            if (argument.IsPositional)
-            {
-                if (positionalCount >= 1)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.Counter([iterable], **kwargs) expects at most one positional argument.", span);
-                }
-
-                source = argument.Value;
-                hasSource = true;
-                positionalCount++;
-                continue;
-            }
-
-            if (argument.KeywordName is "iterable" or "mapping")
-            {
-                if (hasSource)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.Counter(...) got multiple values for iterable.", span);
-                }
-
-                source = argument.Value;
-                hasSource = true;
-                continue;
-            }
-
-            keywordItems.Add(new(argument.KeywordName, argument.Value));
-        }
-
+        var (source, hasSource, keywords) = BindCounter(arguments, span);
         var result = new PyCounter(context.MemoryGovernor, span);
         if (hasSource)
         {
             await PopulateCounterAsync(result, source, span, context, subtract: false).ConfigureAwait(false);
         }
 
-        await PopulateCounterKeywordsAsync(result, keywordItems, span, context, subtract: false).ConfigureAwait(false);
+        await PopulateCounterKeywordsAsync(result, keywords, span, context, subtract: false).ConfigureAwait(false);
         return result;
     }
 
-    private static object Counter(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+    private static (object Iterable, bool HasIterable, int? MaxLength) BindDeque(CallArgumentValue[] arguments, LythonSourceSpan span)
     {
-        if (arguments.Length > 1)
+        object iterable = PyNone.Instance;
+        var hasIterable = false;
+        int? maxLength = null;
+        var hasMaxLength = false;
+        var positionalCount = 0;
+
+        foreach (var argument in arguments)
         {
-            throw new LythonRuntimeException("TypeError", "collections.Counter([iterable]) expects zero or one argument.", span);
+            if (argument.IsPositional)
+            {
+                if (positionalCount == 0)
+                {
+                    iterable = argument.Value;
+                    hasIterable = true;
+                }
+                else if (positionalCount == 1)
+                {
+                    maxLength = ExpectDequeMaxLength(argument.Value, span);
+                    hasMaxLength = true;
+                }
+                else
+                {
+                    throw new LythonRuntimeException("TypeError", "collections.deque([iterable][, maxlen]) expects at most two positional arguments.", span);
+                }
+
+                positionalCount++;
+                continue;
+            }
+
+            if (argument.KeywordName == "iterable")
+            {
+                if (hasIterable)
+                {
+                    throw new LythonRuntimeException("TypeError", "collections.deque(...) got multiple values for argument 'iterable'.", span);
+                }
+
+                iterable = argument.Value;
+                hasIterable = true;
+                continue;
+            }
+
+            if (argument.KeywordName == "maxlen")
+            {
+                if (hasMaxLength)
+                {
+                    throw new LythonRuntimeException("TypeError", "collections.deque(...) got multiple values for argument 'maxlen'.", span);
+                }
+
+                maxLength = ExpectDequeMaxLength(argument.Value, span);
+                hasMaxLength = true;
+                continue;
+            }
+
+            throw new LythonRuntimeException("TypeError", $"collections.deque(...) received an unexpected keyword argument '{argument.KeywordName}'.", span);
         }
 
-        var result = new PyCounter(context.MemoryGovernor, span);
-        if (arguments.Length == 1)
-        {
-            PopulateCounter(result, arguments[0], span, context, subtract: false);
-        }
-
-        return result;
+        return (iterable, hasIterable, maxLength);
     }
 
     private static object Deque(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        object iterable = PyNone.Instance;
-        var hasIterable = false;
-        int? maxLength = null;
-        var hasMaxLength = false;
-        var positionalCount = 0;
-
-        foreach (var argument in arguments)
+        var (iterable, hasIterable, maxLength) = BindDeque(arguments, span);
+        PyDeque? result = null;
+        try
         {
-            if (argument.IsPositional)
+            using (var cursor = hasIterable ? PyIteration.Cursor.Create(iterable, span, context) : null)
             {
-                if (positionalCount == 0)
-                {
-                    iterable = argument.Value;
-                    hasIterable = true;
-                }
-                else if (positionalCount == 1)
-                {
-                    maxLength = ExpectDequeMaxLength(argument.Value, span, context);
-                    hasMaxLength = true;
-                }
-                else
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.deque([iterable][, maxlen]) expects at most two positional arguments.", span);
-                }
-
-                positionalCount++;
-                continue;
+                result = new PyDeque(maxLength, context.MemoryGovernor, span);
+                if (cursor is not null)
+                    while (cursor.TryMoveNext() is { HasValue: true } item) result.Append(item.Value);
             }
-
-            if (argument.KeywordName == "iterable")
-            {
-                if (hasIterable)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.deque(...) got multiple values for argument 'iterable'.", span);
-                }
-
-                iterable = argument.Value;
-                hasIterable = true;
-                continue;
-            }
-
-            if (argument.KeywordName == "maxlen")
-            {
-                if (hasMaxLength)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.deque(...) got multiple values for argument 'maxlen'.", span);
-                }
-
-                maxLength = ExpectDequeMaxLength(argument.Value, span, context);
-                hasMaxLength = true;
-                continue;
-            }
-
-            throw new LythonRuntimeException("TypeError", $"collections.deque(...) received an unexpected keyword argument '{argument.KeywordName}'.", span);
+            context.CheckExecution(span);
+            return result;
         }
-
-        var result = hasIterable
-            ? new PyDeque(PyIteration.Cursor.Create(iterable, span, context), maxLength, context.MemoryGovernor, span)
-            : new PyDeque(maxLength, context.MemoryGovernor, span);
-        context.CheckExecution(span);
-        return result;
+        catch
+        {
+            result?.DiscardUnpublishedStorage();
+            throw;
+        }
     }
 
     private static async ValueTask<object> DequeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        // Async twin of the constructor above: only the iterable drain
-        // awaits; shaping and maxlen handling stay identical.
-        object iterable = PyNone.Instance;
-        var hasIterable = false;
-        int? maxLength = null;
-        var hasMaxLength = false;
-        var positionalCount = 0;
-
-        foreach (var argument in arguments)
+        var (iterable, hasIterable, maxLength) = BindDeque(arguments, span);
+        PyDeque? result = null;
+        try
         {
-            if (argument.IsPositional)
+            await using (var cursor = hasIterable
+                ? await PyIteration.Cursor.CreateAsync(iterable, span, context).ConfigureAwait(false)
+                : null)
             {
-                if (positionalCount == 0)
-                {
-                    iterable = argument.Value;
-                    hasIterable = true;
-                }
-                else if (positionalCount == 1)
-                {
-                    maxLength = ExpectDequeMaxLength(argument.Value, span, context);
-                    hasMaxLength = true;
-                }
-                else
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.deque([iterable][, maxlen]) expects at most two positional arguments.", span);
-                }
-
-                positionalCount++;
-                continue;
+                result = new PyDeque(maxLength, context.MemoryGovernor, span);
+                // Every source pull still runs at maxlen=0. Only append
+                // decides which values the deque retains.
+                if (cursor is not null)
+                    while (await cursor.TryMoveNextAsync().ConfigureAwait(false) is { HasValue: true } item)
+                        result.Append(item.Value);
             }
-
-            if (argument.KeywordName == "iterable")
-            {
-                if (hasIterable)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.deque(...) got multiple values for argument 'iterable'.", span);
-                }
-
-                iterable = argument.Value;
-                hasIterable = true;
-                continue;
-            }
-
-            if (argument.KeywordName == "maxlen")
-            {
-                if (hasMaxLength)
-                {
-                    throw new LythonRuntimeException("TypeError", "collections.deque(...) got multiple values for argument 'maxlen'.", span);
-                }
-
-                maxLength = ExpectDequeMaxLength(argument.Value, span, context);
-                hasMaxLength = true;
-                continue;
-            }
-
-            throw new LythonRuntimeException("TypeError", $"collections.deque(...) received an unexpected keyword argument '{argument.KeywordName}'.", span);
+            context.CheckExecution(span);
+            return result;
         }
-
-        using var items = hasIterable
-            ? await PyIteration.MaterializeLeasedAsync(iterable, span, context).ConfigureAwait(false)
-            : null;
-        var result = items is not null
-            ? new PyDeque(items.Items, maxLength, context.MemoryGovernor, span)
-            : new PyDeque(maxLength, context.MemoryGovernor, span);
-        context.CheckExecution(span);
-        return result;
-    }
-
-    private static object Deque(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (arguments.Length > 1)
+        catch
         {
-            throw new LythonRuntimeException("TypeError", "collections.deque([iterable]) expects zero or one argument.", span);
+            result?.DiscardUnpublishedStorage();
+            throw;
         }
-
-        var result = arguments.Length == 0
-            ? new PyDeque(null, context.MemoryGovernor, span)
-            : new PyDeque(PyIteration.Cursor.Create(arguments[0], span, context), null, context.MemoryGovernor, span);
-        context.CheckExecution(span);
-        return result;
     }
 
     // Pure call-shape facts shared by both namedtuple twins so arity, naming
@@ -1028,7 +870,7 @@ internal sealed partial class LythonRuntime
     // included, but no index coercion); negatives drop the trailing period,
     // out-of-ssize magnitudes report the ssize_t overflow and int-range
     // overflows keep the historical too-large shape.
-    private static int? ExpectDequeMaxLength(object value, LythonSourceSpan span, ExecutionContext context)
+    private static int? ExpectDequeMaxLength(object value, LythonSourceSpan span)
     {
         if (value is PyNone)
         {

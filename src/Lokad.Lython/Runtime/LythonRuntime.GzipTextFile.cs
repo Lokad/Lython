@@ -7,7 +7,7 @@ internal sealed partial class LythonRuntime
 {
     // Text policy only. Compression, binary transport and publication remain
     // on GzipFileObject; decoding uses the ordinary file window/carry state.
-    private sealed class GzipTextFile : IPyProtocolIterator, IPyRenderableValue, IExecutionFile
+    private sealed class GzipTextFile : IPyProtocolIterator, IPyRenderableValue, IExecutionResource
     {
         internal const long ShellBytes = 128;
         private readonly GzipFileObject _binary;
@@ -29,8 +29,8 @@ internal sealed partial class LythonRuntime
             binary.TryGetMember("mode", out var binaryMode);
             if (((PyString)binaryMode!).AsString() == "rb")
                 _reader = new(binary, context, encoding, errors, newline);
-            context.State.UntrackOpenFile(binary);
-            context.State.TrackOpenFile(this);
+            context.State.UntrackOpenResource(binary);
+            context.State.TrackOpenResource(this);
             shell.Commit(ShellBytes);
         }
 
@@ -162,17 +162,16 @@ internal sealed partial class LythonRuntime
             return new BigInteger(text.Length);
         }
 
-        internal async ValueTask<bool> CloseFromRuntimeAsync(ExecutionContext context, LythonSourceSpan span, bool asynchronous)
+        internal async ValueTask CloseFromRuntimeAsync(ExecutionContext context, LythonSourceSpan span, bool asynchronous)
         {
-            if (_closed) return false;
+            if (_closed) return;
             try { await _binary.CloseFromRuntimeAsync(context, span, asynchronous).ConfigureAwait(false); }
             finally
             {
                 _closed = true;
                 _reader?.Release();
-                _services.UntrackOpenFile(this);
+                _services.UntrackOpenResource(this);
             }
-            return false;
         }
 
         internal ValueTask<int> ReadSymbolAsync(ExecutionContext context, LythonSourceSpan span, bool asynchronous)
@@ -181,8 +180,8 @@ internal sealed partial class LythonRuntime
             return _reader is null ? throw new LythonRuntimeException(ModuleException("io", "UnsupportedOperation"), "not readable", span)
                 : _reader.ReadGzipSymbolAsync(context, span, asynchronous);
         }
-        object IExecutionFile.Exit(ExecutionContext context) => CloseFromRuntimeAsync(context, _creationSpan, false).GetAwaiter().GetResult();
-        async ValueTask<object> IExecutionFile.ExitAsync(ExecutionContext context) => await CloseFromRuntimeAsync(context, _creationSpan, true).ConfigureAwait(false);
+        ValueTask IExecutionResource.CloseForExecutionAsync(ExecutionContext context, bool asynchronous)
+            => CloseFromRuntimeAsync(context, _creationSpan, asynchronous);
         public PyString RenderPython(PyRenderingContext context) => PyString.FromString("<gzip text file>");
         public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
     }

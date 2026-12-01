@@ -24,7 +24,6 @@ internal readonly record struct ZipDirectoryEntry(
     ulong HeaderOffset,
     ulong DataOffset,
     ulong DataEndLimit,
-    bool HasDataDescriptor,
     byte[] Comment,
     byte[] Extra,
     int CreateSystem,
@@ -45,19 +44,16 @@ internal readonly record struct ZipDirectoryEntry(
 /// <summary>Bounded parse result for one archive directory.</summary>
 internal sealed class ZipArchiveDirectory
 {
-    public ZipArchiveDirectory(IReadOnlyList<ZipDirectoryEntry> entries, byte[] comment, bool isZip64, long metadataCharge)
+    public ZipArchiveDirectory(IReadOnlyList<ZipDirectoryEntry> entries, byte[] comment, long metadataCharge)
     {
         Entries = entries;
         Comment = comment;
-        IsZip64 = isZip64;
         MetadataCharge = metadataCharge;
     }
 
     public IReadOnlyList<ZipDirectoryEntry> Entries { get; }
 
     public byte[] Comment { get; }
-
-    public bool IsZip64 { get; }
 
     /// <summary>
     /// Governor bytes committed for the parsed metadata above. Handles that
@@ -85,6 +81,7 @@ internal static partial class ZipDirectoryReader
     private const uint CentralHeaderSignature = 0x02014B50;
     private const uint LocalHeaderSignature = 0x04034B50;
     private const int EndRecordMinimumLength = 22;
+    private const int Zip64LocatorLength = 20;
     private const int MaxCommentLength = 65535;
     private const ushort Zip64ExtraTag = 0x0001;
     private const ushort Utf8NameFlag = 0x0800;
@@ -176,7 +173,6 @@ internal static partial class ZipDirectoryReader
             headerOffset,
             0,
             ulong.MaxValue,
-            (flags & DataDescriptorFlag) != 0,
             comment,
             extra,
             createSystem,
@@ -263,83 +259,50 @@ internal static partial class ZipDirectoryReader
         return (compressedSize, uncompressedSize, headerOffset);
     }
 
-    private static ulong ValidateLocalHeader(
-        ReadOnlySpan<byte> bytes,
-        ulong headerOffset,
-        ulong archiveLength,
-        ushort method,
-        ushort flags,
-        byte[] nameBytes,
-        ulong compressedSize,
-        ulong uncompressedSize,
-        int ordinal)
+    private static void ValidateLocalHeader(LocalHeader header, ZipDirectoryEntry entry, ulong archiveLength)
     {
-        const int fixedLength = 30;
-        if (headerOffset > archiveLength || archiveLength - headerOffset < fixedLength || bytes.Length < fixedLength)
-        {
-            throw Malformed($"central entry #{ordinal} points beyond the end of data");
-        }
-
-        const int cursor = 0;
-        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(cursor, 4)) != LocalHeaderSignature)
-        {
-            throw Malformed($"central entry #{ordinal} points at a non-entry record");
-        }
-
-        var localFlags = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(cursor + 6, 2));
-        var localMethod = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(cursor + 8, 2));
-        if (localMethod != method)
+        var ordinal = entry.DirectoryOrdinal;
+        if (header.Method != entry.CompressionMethod)
         {
             throw Malformed($"central entry #{ordinal} disagrees with its local method");
         }
 
-        if ((localFlags & DataDescriptorFlag) != (flags & DataDescriptorFlag))
+        var descriptorFlag = entry.GeneralPurposeFlags & DataDescriptorFlag;
+        if ((header.Flags & DataDescriptorFlag) != descriptorFlag)
         {
             throw Malformed($"central entry #{ordinal} disagrees with its local descriptor flag");
         }
 
-        var localNameLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(cursor + 26, 2));
-        var localExtraLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(cursor + 28, 2));
-        var dataOffset = checked(headerOffset + (ulong)fixedLength + localNameLength + (ulong)localExtraLength);
-        if (dataOffset > archiveLength || dataOffset - headerOffset > (ulong)bytes.Length)
-        {
-            throw Malformed($"central entry #{ordinal} has local lengths beyond the end of data");
-        }
-
-        if (localNameLength != nameBytes.Length ||
-            !bytes.Slice(fixedLength, localNameLength).SequenceEqual(nameBytes))
+        if (!header.Name.SequenceEqual(entry.NameBytes))
         {
             throw Malformed($"central entry #{ordinal} disagrees with its local name");
         }
 
-        if (compressedSize > archiveLength - dataOffset)
+        if (entry.CompressedSize > archiveLength - header.DataOffset)
         {
             throw Malformed($"central entry #{ordinal} has data beyond the end of data");
         }
 
-        if ((flags & DataDescriptorFlag) == 0)
+        if (descriptorFlag == 0)
         {
-            var localCompressed32 = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(cursor + 18, 4));
-            var localUncompressed32 = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(cursor + 22, 4));
+            var localCompressed32 = header.CompressedSize;
+            var localUncompressed32 = header.UncompressedSize;
             ulong localCompressed = localCompressed32;
             ulong localUncompressed = localUncompressed32;
             if (localCompressed32 == uint.MaxValue || localUncompressed32 == uint.MaxValue)
             {
-                // R38: ZIP64 entries carry real sizes in the local extra field,
-                // merged after any unrelated carried fields.
-                var extraStart = fixedLength + localNameLength;
-                (localCompressed, localUncompressed, _) = ResolveZip64Extra(bytes.Slice((int)extraStart, localExtraLength), localCompressed32, localUncompressed32, 0, ordinal);
+                (localCompressed, localUncompressed, _) = ResolveZip64Extra(
+                    header.Extra, localCompressed32, localUncompressed32, 0, ordinal);
             }
 
-            if (localCompressed != compressedSize || localUncompressed != uncompressedSize)
+            if (localCompressed != entry.CompressedSize || localUncompressed != entry.UncompressedSize)
             {
                 throw Malformed($"central entry #{ordinal} disagrees with its local sizes");
             }
         }
-        return dataOffset;
     }
 
-    private static string DecodeEntryName(byte[] nameBytes, bool utf8Flag, int ordinal)
+    private static string DecodeEntryName(ReadOnlySpan<byte> nameBytes, bool utf8Flag, int ordinal)
     {
         if (utf8Flag)
         {
@@ -389,42 +352,22 @@ internal static partial class ZipDirectoryReader
     /// and name at <c>headerOffset</c> and returns the data offset. Sizes,
     /// CRC, and method come from the supplied info, mirroring CPython.
     /// </summary>
-    public static ulong ReadLocalDataOffset(
-        ReadOnlyMemory<byte> data,
+    internal static async ValueTask<ulong> ReadLocalDataOffsetAsync(
+        ZipReadSource source,
         ulong headerOffset,
         string expectedName,
         bool forceUtf8Names,
-        LythonSourceSpan? span)
+        LythonRuntime.ExecutionContext context,
+        LythonSourceSpan? span,
+        bool asynchronous)
     {
-        _ = span;
-        var bytes = data.Span;
-        const int fixedLength = 30;
-        if (headerOffset + fixedLength > (ulong)bytes.Length)
-        {
-            throw Malformed("local header extends beyond the end of data");
-        }
-
-        var cursor = (int)headerOffset;
-        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(cursor, 4)) != LocalHeaderSignature)
-        {
-            throw Malformed("local header has a bad signature");
-        }
-
-        var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(cursor + 26, 2));
-        var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(cursor + 28, 2));
-        var dataOffset = checked(headerOffset + (ulong)fixedLength + nameLength + (ulong)extraLength);
-        if (dataOffset > (ulong)bytes.Length)
-        {
-            throw Malformed("local header has lengths beyond the end of data");
-        }
-
-        var nameBytes = bytes.Slice(cursor + fixedLength, nameLength).ToArray();
-        var actualName = DecodeEntryName(nameBytes, forceUtf8Names, -1);
+        using var header = await ReadLocalHeaderAsync(source, headerOffset, context, span, asynchronous).ConfigureAwait(false);
+        var actualName = DecodeEntryName(header.Name, forceUtf8Names, -1);
         if (!actualName.Equals(expectedName, StringComparison.Ordinal))
         {
             throw Malformed($"File name in directory '{expectedName}' and header '{actualName}' differ.");
         }
 
-        return dataOffset;
+        return header.DataOffset;
     }
 }

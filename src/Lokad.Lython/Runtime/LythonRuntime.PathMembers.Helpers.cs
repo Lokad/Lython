@@ -8,13 +8,6 @@ internal sealed partial class LythonRuntime
 {
     internal static partial class PathMembers
     {
-        private readonly record struct PathOpenOptions(
-            TextFileOperation Operation,
-            TextEncodingMode EncodingMode,
-            TextErrorMode Errors,
-            TextNewlineMode Newline,
-            bool Binary);
-
         private readonly record struct PathReadTextOptions(
             TextEncodingMode EncodingMode,
             TextErrorMode Errors,
@@ -137,6 +130,13 @@ internal sealed partial class LythonRuntime
                 requiredCount: 0);
 
             public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+                => OpenCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+            public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+                => OpenCoreAsync(arguments, span, context, true);
+
+            private async ValueTask<object> OpenCoreAsync(
+                CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
             {
                 using var scratch = PathOps.ReserveWorking(pathValue, context, span);
                 var pathBytes = checked(64L + 2L * pathValue.ByteLength);
@@ -144,86 +144,14 @@ internal sealed partial class LythonRuntime
                 context.MemoryGovernor.Commit(pathBytes);
                 var path = pathValue.AsString();
                 context.CheckExecution(span);
-                var (operation, encodingMode, errors, newline, binary) = ParsePathOpenArgumentsAsync(BindArguments(arguments, span), span, context, false).GetAwaiter().GetResult();
-                if (binary) return ExecutionContext.BinaryFileHandle.OpenAsync(path, operation, context, span, false).GetAwaiter().GetResult();
-                return OpenTextFile(path, operation, encodingMode, errors, newline, context);
+                var boundArguments = BoundOpenArguments.From(
+                    CallBinder.BindNamedArgumentsWithPresence(arguments, span, CallSignature, PythonCallableKind.Method));
+                if (boundArguments.Count > 5)
+                    throw new LythonRuntimeException("TypeError", "Path.open([mode][, buffering][, encoding][, errors][, newline]) expects supported file-mode options.", span);
+                var options = await ParseFileOpenOptionsAsync(boundArguments, 0, "Path.open()", "Path.open(mode)",
+                    span, context, asynchronous).ConfigureAwait(false);
+                return await OpenBoundFileAsync(path, options, span, context, asynchronous).ConfigureAwait(false);
             }
-
-            public async ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
-            {
-                using var scratch = PathOps.ReserveWorking(pathValue, context, span);
-                var pathBytes = checked(64L + 2L * pathValue.ByteLength);
-                context.MemoryGovernor.Reserve(pathBytes, span);
-                context.MemoryGovernor.Commit(pathBytes);
-                var path = pathValue.AsString();
-                context.CheckExecution(span);
-                var (operation, encodingMode, errors, newline, binary) = await ParsePathOpenArgumentsAsync(BindArguments(arguments, span), span, context, true).ConfigureAwait(false);
-                if (binary) return await ExecutionContext.BinaryFileHandle.OpenAsync(path, operation, context, span, true).ConfigureAwait(false);
-                return operation switch
-                {
-                    TextFileOperation.Read => await LythonRuntime.ExecutionContext.TextFileHandle.ForReadAsync(path, context, encodingMode, errors, newline).ConfigureAwait(false),
-                    TextFileOperation.Write => await LythonRuntime.ExecutionContext.TextFileHandle.ForWriteAsync(path, context, encodingMode, errors, newline).ConfigureAwait(false),
-                    TextFileOperation.Append => await LythonRuntime.ExecutionContext.TextFileHandle.ForAppendAsync(path, context, encodingMode, errors, newline).ConfigureAwait(false),
-                    _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown text file operation."),
-                };
-            }
-
-            private static BoundOpenArguments BindArguments(CallArgumentValue[] arguments, LythonSourceSpan span)
-                => BoundOpenArguments.From(CallBinder.BindNamedArgumentsWithPresence(arguments, span, CallSignature, PythonCallableKind.Method));
-
-            private static object OpenTextFile(
-                string path,
-                TextFileOperation operation,
-                TextEncodingMode encodingMode,
-                TextErrorMode errors,
-                TextNewlineMode newline,
-                ExecutionContext context)
-            {
-                return operation switch
-                {
-                    TextFileOperation.Read => LythonRuntime.ExecutionContext.TextFileHandle.ForRead(path, context, encodingMode, errors, newline),
-                    TextFileOperation.Write => LythonRuntime.ExecutionContext.TextFileHandle.ForWrite(path, context, encodingMode, errors, newline),
-                    TextFileOperation.Append => LythonRuntime.ExecutionContext.TextFileHandle.ForAppend(path, context, encodingMode, errors, newline),
-                    _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown text file operation."),
-                };
-            }
-        }
-
-        private static async ValueTask<PathOpenOptions> ParsePathOpenArgumentsAsync(BoundOpenArguments boundArguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
-        {
-            var arguments = boundArguments.Values;
-            if (boundArguments.Count > 5)
-            {
-                throw new LythonRuntimeException("TypeError", "Path.open([mode][, buffering][, encoding][, errors][, newline]) expects supported file-mode options.", span);
-            }
-
-            var mode = boundArguments.Assigned[0]
-                ? arguments[0] switch
-                {
-                    PyString text => text,
-                    _ => throw new LythonRuntimeException("TypeError", "Path.open(mode) expects mode to be a string.", span)
-                }
-                : PyString.FromString("r");
-
-            var (operation, binary) = ParseFileOpenMode(mode, "Path.open()", span);
-            if (binary) await ValidateBinaryOpenOptionsAsync(boundArguments, 1, "Path.open()", span, context, asynchronous).ConfigureAwait(false);
-
-            if (!binary && boundArguments.Count >= 2)
-            {
-                ValidateTextBuffering(arguments[1], "Path.open()", span);
-            }
-
-            var encodingMode = boundArguments.Count >= 3
-                ? ParseTextEncoding(arguments[2], "Path.open()", span)
-                : TextEncodingMode.Utf8;
-            var errors = boundArguments.Count >= 4
-                ? ParseTextErrors(arguments[3], "Path.open()", span)
-                : TextErrorMode.Strict;
-            var newline = boundArguments.Count >= 5
-                ? ParseTextNewline(arguments[4], "Path.open()", span)
-                : TextNewlineMode.TranslateUniversal;
-
-            return new PathOpenOptions(operation, encodingMode, errors, newline, binary);
         }
 
         private static PathReadTextOptions ParsePathReadTextArguments(object[] arguments, LythonSourceSpan span)
@@ -279,8 +207,8 @@ internal sealed partial class LythonRuntime
         {
             var (text,encoding,errors,newline)=ParsePathWriteTextArguments(arguments,span);
             using var scratch=PathOps.ReserveWorking(path,context,span);
-            var file=asynchronous?await ExecutionContext.TextFileHandle.ForWriteAsync(path.AsString(),context,encoding,errors,newline).ConfigureAwait(false)
-                :ExecutionContext.TextFileHandle.ForWrite(path.AsString(),context,encoding,errors,newline);
+            var file = await ExecutionContext.TextFileHandle.OpenAsync(path.AsString(), FileOpenMode.Write,
+                context, encoding, errors, newline, asynchronous).ConfigureAwait(false);
             try {file.Write(text);}
             catch
             {

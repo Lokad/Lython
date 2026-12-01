@@ -2284,7 +2284,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-                    var memberDictReversedResult = dict.CreateReversedKeysIterator(context.MemoryGovernor, span);
+                    var memberDictReversedResult = dict.CreateReversedKeysIterator(context.State, span);
                     return memberDictReversedResult;
                 }, DictReversedSignature),
                 _ => MissingMemberValue.Instance,
@@ -2459,7 +2459,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-                    var memberKeysReversedResult = view.Source.CreateReversedKeysIterator(context.MemoryGovernor, span);
+                    var memberKeysReversedResult = view.Source.CreateReversedKeysIterator(context.State, span);
                     return memberKeysReversedResult;
                 }, DictKeysReversedSignature),
                 _ => MissingMemberValue.Instance,
@@ -2488,7 +2488,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-                    var memberValuesReversedResult = view.Source.CreateReversedValuesIterator(context.MemoryGovernor, span);
+                    var memberValuesReversedResult = view.Source.CreateReversedValuesIterator(context.State, span);
                     return memberValuesReversedResult;
                 }, DictValuesReversedSignature),
                 _ => MissingMemberValue.Instance,
@@ -2609,7 +2609,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-                    var memberItemsReversedResult = view.Source.CreateReversedItemsIterator(context.MemoryGovernor, span);
+                    var memberItemsReversedResult = view.Source.CreateReversedItemsIterator(context.State, span);
                     return memberItemsReversedResult;
                 }, DictItemsReversedSignature),
                 _ => MissingMemberValue.Instance,
@@ -3302,7 +3302,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-                    var memberDefaultDictReversedResult = dict.InnerDict.CreateReversedKeysIterator(context.MemoryGovernor, span);
+                    var memberDefaultDictReversedResult = dict.InnerDict.CreateReversedKeysIterator(context.State, span);
                     return memberDefaultDictReversedResult;
                 }, DefaultDictReversedSignature),
                 _ => MissingMemberValue.Instance,
@@ -3733,7 +3733,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);
-                    var memberCounterReversedResult = counter.InnerDict.CreateReversedKeysIterator(context.MemoryGovernor, span);
+                    var memberCounterReversedResult = counter.InnerDict.CreateReversedKeysIterator(context.State, span);
                     return memberCounterReversedResult;
                 }, CounterReversedSignature),
                 _ => MissingMemberValue.Instance,

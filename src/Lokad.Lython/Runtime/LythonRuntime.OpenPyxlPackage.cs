@@ -30,17 +30,18 @@ internal sealed partial class LythonRuntime
         private const int ArchiveBudgetCheckInterval = 64;
 
         public static OpenPyxlWorkbook Load(
-            ReadOnlyMemory<byte> payload,
+            GovernedHostBytes payload,
             OpenPyxlLoadOptions options,
             LythonSourceSpan span,
             ExecutionContext context)
         {
             try
             {
-                ValidateArchiveDirectory(payload, context, span);
-                using var stream = MemoryMarshal.TryGetArray(payload, out var segment)
-                    ? new MemoryStream(segment.Array.RequireNotNull(), segment.Offset, segment.Count, writable: false)
-                    : new MemoryStream(payload.ToArray(), writable: false);
+                var memory = payload.Memory;
+                ValidateArchiveDirectory(memory, context, span);
+                if (!MemoryMarshal.TryGetArray(memory, out var segment))
+                    throw new InvalidOperationException("Governed workbook input must be backed by an array.");
+                using var stream = new MemoryStream(segment.Array.RequireNotNull(), segment.Offset, segment.Count, writable: false);
                 using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
                 using var session = new OpenPyxlLoadSession(archive, context, span);
                 var sharedStrings = LoadSharedStrings(session, context, span);

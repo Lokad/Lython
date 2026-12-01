@@ -30,7 +30,7 @@ public sealed class Utf16CodecAccountingTests
             1 => LythonRuntime.TextEncodingMode.Utf8Bom,
             _ => LythonRuntime.TextEncodingMode.Utf16,
         };
-        var file = await LythonRuntime.ExecutionContext.TextFileHandle.ForWriteAsync("/output", context,
+        var file = await LythonRuntime.ExecutionContext.TextFileHandle.OpenAsync("/output", LythonRuntime.FileOpenMode.Write, context,
             codec, LythonRuntime.TextErrorMode.Strict,
             LythonRuntime.TextNewlineMode.PreserveUniversal);
         var shellCharge = context.MemoryGovernor.CurrentCommittedBytes;
@@ -63,7 +63,7 @@ public sealed class Utf16CodecAccountingTests
             var host = new MockLythonHost();
             host.SeedBytes("/output", [1, 2, 3]);
             var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = owner });
-            var file = LythonRuntime.ExecutionContext.TextFileHandle.ForWrite("/output", context,
+            var file = LythonRuntime.ExecutionContext.TextFileHandle.Open("/output", LythonRuntime.FileOpenMode.Write, context,
                 LythonRuntime.TextEncodingMode.Utf16, LythonRuntime.TextErrorMode.Strict,
                 LythonRuntime.TextNewlineMode.PreserveUniversal);
             try
@@ -99,7 +99,7 @@ public sealed class Utf16CodecAccountingTests
             var hook = new AdmissionHookMemoryBudget(owner);
             var host = new MockLythonHost();
             var context = new LythonRuntime.ExecutionContext(host, new() { MemoryBudget = hook, CancellationToken = cancellation.Token });
-            var file = LythonRuntime.ExecutionContext.TextFileHandle.ForWrite("/output", context,
+            var file = LythonRuntime.ExecutionContext.TextFileHandle.Open("/output", LythonRuntime.FileOpenMode.Write, context,
                 utf16 ? LythonRuntime.TextEncodingMode.Utf16 : LythonRuntime.TextEncodingMode.Utf8,
                 LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.PreserveUniversal);
             try
@@ -129,7 +129,7 @@ public sealed class Utf16CodecAccountingTests
         {
             var host = new MockLythonHost();
             var context = new LythonRuntime.ExecutionContext(host, new() { MemoryBudget = owner });
-            var file = LythonRuntime.ExecutionContext.TextFileHandle.ForWrite("/output", context,
+            var file = LythonRuntime.ExecutionContext.TextFileHandle.Open("/output", LythonRuntime.FileOpenMode.Write, context,
                 utf16 ? LythonRuntime.TextEncodingMode.Utf16 : LythonRuntime.TextEncodingMode.Utf8,
                 LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.PreserveUniversal);
             try

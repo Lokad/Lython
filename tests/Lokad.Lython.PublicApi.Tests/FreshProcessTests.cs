@@ -23,7 +23,10 @@ public sealed class FreshProcessTests
         Assert.Equal(1, root.GetProperty("response").GetProperty("completedInvocations").GetInt32());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("response").GetProperty("elapsedTicks").ValueKind);
         Assert.True(root.GetProperty("firstCallElapsedTicks").GetInt64() > 0);
-        foreach (var library in root.GetProperty("identity").GetProperty("libraries").EnumerateArray())
+        var identity = root.GetProperty("identity");
+        Assert.StartsWith("first-call:", identity.GetProperty("timingBoundary").GetString());
+        Assert.Contains("disposed before response", identity.GetProperty("ownershipBoundary").GetString());
+        foreach (var library in identity.GetProperty("libraries").EnumerateArray())
             Assert.Equal(JsonValueKind.Null, library.GetProperty("sha256").ValueKind);
         Assert.Null(await ComparisonProtocol.ReadAsync(output));
     }
@@ -67,7 +70,7 @@ public sealed class FreshProcessTests
     {
         using var catalog = new Catalog();
         var prepared = JsonSerializer.SerializeToElement(LythonComparisonWorker.CreateIdentity(catalog.Manifest), ComparisonProtocol.JsonOptions);
-        var actual = JsonNode.Parse(JsonSerializer.Serialize(LythonComparisonWorker.CreateIdentity(catalog.Manifest, false), ComparisonProtocol.JsonOptions))!;
+        var actual = JsonNode.Parse(JsonSerializer.Serialize(LythonComparisonWorker.CreateIdentity(catalog.Manifest, firstCall: true), ComparisonProtocol.JsonOptions))!;
         if (change == "runtime") actual["runtimeVersion"] = "0.0.0";
         else if (change == "module") actual["libraries"]![0]!["moduleId"] = Guid.Empty.ToString();
         else if (change == "gc") actual["serverGc"] = !prepared.GetProperty("serverGc").GetBoolean();

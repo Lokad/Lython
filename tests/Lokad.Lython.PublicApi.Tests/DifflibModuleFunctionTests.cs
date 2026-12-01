@@ -4,6 +4,23 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class DifflibModuleFunctionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SequenceMatcherRatiosAgreeAcrossExecutionModes(bool asynchronous)
+    {
+        const string source = """
+import difflib
+matcher = difflib.SequenceMatcher(None, "abcd", "abXcd")
+return [matcher.ratio(), matcher.quick_ratio()]
+""";
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await engine.RunAsync(source, host) : engine.Run(source, host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(new object?[] { 8d / 9, 8d / 9 }, Assert.IsType<List<object?>>(result.ReturnValue));
+    }
+
     [Fact]
     public void DifflibModule_UnifiedAndContextDiff_HaveDirectCoverage()
     {

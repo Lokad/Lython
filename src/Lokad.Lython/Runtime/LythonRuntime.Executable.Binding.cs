@@ -138,19 +138,6 @@ internal sealed partial class LythonRuntime
     private static object ResolveExecutableName(string name, LythonSourceSpan span, ExecutionContext context)
         => ResolveName(name, span, context);
 
-    private static void PropagatePendingAbrupt(PendingAbruptSignal pending)
-    {
-        switch (pending)
-        {
-            case PendingException exception:
-                throw exception.Exception;
-            case PendingReturn returned:
-                throw new ReturnSignal(returned.Value);
-            default:
-                throw new InvalidOperationException($"Unknown pending abrupt signal: {pending.GetType().Name}");
-        }
-    }
-
     private static bool TryHandleAbrupt(
         ExecutableCodeObject codeObject,
         ExecutionContext context,
@@ -510,10 +497,9 @@ internal sealed partial class LythonRuntime
         => checked((captures <= 1 ? 0 : ExecutableCellsArrayBaseBytes + ExecutableCellsArraySlotBytes * (long)captures)
             + ExecutableCell.StorageBytes * (long)newCells);
 
-    // Namespace-backed closures outlive executable workspaces. Seed the current
-    // values before switching cells to namespace reads; there is no slot cache
-    // to recover a value after the namespace becomes authoritative.
-    internal static void RetainLocalsForLambda(ExecutionContext definingContext)
+    // Seed live slot values before namespace consumers read them. Mirroring
+    // keeps those values available after executable storage is retired.
+    internal static void EnableLexicalNamespaceMirroring(ExecutionContext definingContext)
     {
         for (var current = definingContext; current is not null; current = current.ParentContext)
         {

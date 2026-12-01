@@ -106,7 +106,7 @@ public sealed class BinaryFileWriteCallBoundaryTests
         using (var owner = budget.CreateScope())
         {
             var fixture = Prepare(owner, "small");
-            var other = await Handle.OpenAsync("/other", LythonRuntime.TextFileOperation.Write, fixture.Context, Span, false);
+            var other = await Handle.OpenAsync("/other", LythonRuntime.FileOpenMode.Write, fixture.Context, Span, false);
             fixture.Argument.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var funded = budget.ReservedBytes;
             var pending = Run(Compile(exposed), fixture.Context, true).AsTask();
@@ -155,8 +155,8 @@ public sealed class BinaryFileWriteCallBoundaryTests
         host.SeedBytes("/input", [7, 8, 9]);
         var context = new Context(host, new LythonRunOptions { MemoryBudget = owner},regexProvider:Utf8RegexProvider.Instance);
         var handle = Handle.OpenAsync(shape == "readonly" ? "/input" : "/out",
-            shape == "readonly" ? LythonRuntime.TextFileOperation.Read : LythonRuntime.TextFileOperation.Write, context, Span, false).GetAwaiter().GetResult();
-        var other = shape == "rebind" ? Handle.OpenAsync("/other", LythonRuntime.TextFileOperation.Write, context, Span, false).GetAwaiter().GetResult() : null;
+            shape == "readonly" ? LythonRuntime.FileOpenMode.Read : LythonRuntime.FileOpenMode.Write, context, Span, false).GetAwaiter().GetResult();
+        var other = shape == "rebind" ? Handle.OpenAsync("/other", LythonRuntime.FileOpenMode.Write, context, Span, false).GetAwaiter().GetResult() : null;
         if (shape == "closed") handle.Exit();
         var payload = shape == "empty" ? Array.Empty<byte>() : shape == "wide"
             ? Enumerable.Range(0, 4097).Select(i => (byte)(i % 251)).ToArray() : new byte[] { 97, 0, 10 };

@@ -175,7 +175,6 @@ internal abstract class PyFunctionBase : FunctionBindingPlan, IPyRenderableValue
                 result = prepared ? LythonRuntime.ExecuteInitializedFrame(frame) : function.ExecuteBody(frame, boundArguments, span);
                 return result.IsUnassigned ? LythonRuntime.ExecutableSlot.FromObject(PyNone.Instance) : result;
             }
-            catch (LythonRuntime.ReturnSignal signal) { return LythonRuntime.ExecutableSlot.FromObject(signal.Value); }
             catch (LythonRuntimeException ex)
             {
                 PyFunctionBinding.AnnotateException(ex, frame, Name, span);
@@ -242,7 +241,6 @@ internal abstract class PyFunctionBase : FunctionBindingPlan, IPyRenderableValue
                     : await function.ExecuteBodyAsync(frame, boundArguments, span).ConfigureAwait(false);
                 return result.IsUnassigned ? LythonRuntime.ExecutableSlot.FromObject(PyNone.Instance) : result;
             }
-            catch (LythonRuntime.ReturnSignal signal) { return LythonRuntime.ExecutableSlot.FromObject(signal.Value); }
             catch (LythonRuntimeException ex)
             {
                 PyFunctionBinding.AnnotateException(ex, frame, Name, span);
@@ -311,13 +309,9 @@ internal abstract class PyFunctionBase : FunctionBindingPlan, IPyRenderableValue
 
     internal static bool TryGetModuleName(LythonRuntime.ExecutionContext context, [MaybeNullWhen(false)] out PyString moduleName)
     {
-        var frame = context.Frame;
-        while (frame.Parent is not null)
-        {
-            frame = frame.Parent;
-        }
+        var moduleContext = LythonRuntime.GetGlobalContext(context);
 
-        if (frame.Variables.TryGetValue("__name__", out var name) && name is PyString module)
+        if (moduleContext.TryGetVariable("__name__", out var name) && name is PyString module)
         {
             moduleName = module;
             return true;

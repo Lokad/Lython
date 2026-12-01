@@ -52,6 +52,7 @@ public readonly record struct LythonFileWriteResult(int? AcceptedBytes, LythonHo
 public interface ILythonByteFile : IAsyncDisposable
 {
     /// <summary>Gets the byte cursor position, including append's initial end position.</summary>
+    /// <remarks>After an append, the cursor reflects the actual offset of the accepted bytes.</remarks>
     long Position { get; }
     /// <summary>Gets an optional size hint for the opened identity; never an allocation authority.</summary>
     long? LengthHint { get; }

@@ -14,9 +14,7 @@ public sealed class ExecutionContextParentBoundaryTests
         root.Variables["template_only"] = 1;
         var module = Context.CreateModule(root, "/module.py", "module");
         Assert.Null(root.ParentContext);
-        Assert.Null(root.Frame.Parent);
         Assert.Null(module.ParentContext);
-        Assert.Null(module.Frame.Parent);
         Assert.Same(root.State, module.State);
         Assert.Same(root, root.FunctionClosureContext);
         Assert.Same(module, module.FunctionClosureContext);
@@ -106,7 +104,6 @@ public sealed class ExecutionContextParentBoundaryTests
     private static void AssertParent(Context child, Context expected)
     {
         Assert.Same(expected, child.ParentContext);
-        Assert.Same(expected.Frame, child.Frame.Parent);
         Assert.Same(expected.State, child.State);
         Assert.Same(expected.SourcePath, child.SourcePath);
     }

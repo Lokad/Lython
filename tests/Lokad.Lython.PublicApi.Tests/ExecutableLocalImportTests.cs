@@ -66,6 +66,10 @@ public sealed class ExecutableLocalImportTests
             with open('/payload.txt') as source:return source.readline().strip()
         """, "import selected\nprint(selected.seen,selected.read())",
             "finally|keep|finally|stop|finally skip\n"),
+        ("""
+        def pair(first, second): return first, second
+        result = pair(*[*(1, 2)])
+        """, "import selected\nprint(selected.result)", "(1, 2)\n"),
     ];
 
     [Theory]
@@ -77,6 +81,8 @@ public sealed class ExecutableLocalImportTests
     [InlineData(true, 2)]
     [InlineData(false, 3)]
     [InlineData(true, 3)]
+    [InlineData(false, 4)]
+    [InlineData(true, 4)]
     public async Task ImportedCodePreservesExportsClosuresMetadataAndEffects(bool asynchronous, int scenario)
     {
         var (module, entry, expected) = Cases[scenario];

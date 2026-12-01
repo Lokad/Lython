@@ -99,7 +99,7 @@ internal sealed partial class LythonRuntime
             {
                 var path = await GzipFilePathAsync(filename, context, span, asynchronous).ConfigureAwait(false);
                 var operation = GzipFileOperation(mode ?? "rb", span, ownsStream: true);
-                var binaryMode = operation == TextFileOperation.Read ? "rb" : operation == TextFileOperation.Write ? "wb" : "ab";
+                var binaryMode = operation == FileOpenMode.Read ? "rb" : operation == FileOpenMode.Write ? "wb" : "ab";
                 var open = BindPositionalOpenArguments([path, PyString.FromString(binaryMode)], span);
                 stream = asynchronous ? await OpenAsync(open, span, context).ConfigureAwait(false) : Open(open, span, context);
             }
@@ -122,13 +122,13 @@ internal sealed partial class LythonRuntime
                         ? text.AsString() : throw RuntimeErrors.Type("GzipFile stream mode must be str", span);
                 }
                 var operation = GzipFileOperation(mode, span, ownsStream);
-                if (modeValue is PyNone && operation != TextFileOperation.Read)
+                if (modeValue is PyNone && operation != FileOpenMode.Read)
                     await EmitDefaultWarningAsync("FutureWarning",
                         "GzipFile was opened for writing, but this will change in future Python releases.  "
                         + "Specify the mode argument for opening it for writing.",
                         context, span, asynchronous).ConfigureAwait(false);
-                result = GzipFileObject.Create(stream, ownsStream, name, operation == TextFileOperation.Read, context, span);
-                if (operation != TextFileOperation.Read)
+                result = GzipFileObject.Create(stream, ownsStream, name, operation == FileOpenMode.Read, context, span);
+                if (operation != FileOpenMode.Read)
                 {
                     var originalLevel = bound.Assigned[2] ? values[2] : new BigInteger(9);
                     var level = await CoerceIoIntegerAsync(originalLevel, span, context, asynchronous).ConfigureAwait(false);
@@ -141,7 +141,7 @@ internal sealed partial class LythonRuntime
                 }
                 // Readers also own native inflater storage after their first
                 // pull. Use the existing close lifecycle before the batch owner ends.
-                context.State.TrackOpenFile(result);
+                context.State.TrackOpenResource(result);
                 return result;
             }
             catch
@@ -157,12 +157,12 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    private static TextFileOperation GzipFileOperation(string mode, LythonSourceSpan span, bool ownsStream)
+    private static FileOpenMode GzipFileOperation(string mode, LythonSourceSpan span, bool ownsStream)
     {
-        if (mode is "r" or "rb") return TextFileOperation.Read;
-        if (mode is "w" or "wb") return TextFileOperation.Write;
-        if (mode is "a" or "ab") return TextFileOperation.Append;
-        if (mode is "x" or "xb" && !ownsStream) return TextFileOperation.Write;
+        if (mode is "r" or "rb") return FileOpenMode.Read;
+        if (mode is "w" or "wb") return FileOpenMode.Write;
+        if (mode is "a" or "ab") return FileOpenMode.Append;
+        if (mode is "x" or "xb" && !ownsStream) return FileOpenMode.Write;
         if (mode.Contains('+') || mode is "x" or "xb" || mode.StartsWith('r') || mode.StartsWith('w') || mode.StartsWith('a'))
             throw new LythonRuntimeException("NotImplementedError", "GzipFile supports sequential r/rb, w/wb and a/ab modes; exclusive host creation is unsupported", span);
         throw RuntimeErrors.Value("Invalid mode: " + mode, span);

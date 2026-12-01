@@ -29,8 +29,8 @@ internal sealed partial class LythonRuntime
             private TextEncodingMode _encoding;
             private bool _first = true, _textInput, _prepared, _eof, _asynchronous;
             private int _searchPosition;
-            private Utf8XmlTextReader? _legacyReader;
-            private PyString? _legacyText;
+            private Utf8XmlTextReader? _transcodedReader;
+            private PyString? _transcodedText;
 
             internal XmlInputReader(ExecutionContext context, LythonSourceSpan span, OpenedByteFile? file, object? source)
             {
@@ -68,9 +68,9 @@ internal sealed partial class LythonRuntime
                     _context.CheckExecution(_span);
                     if (_encoding == TextEncodingMode.Windows1252)
                     {
-                        if (_legacyReader is not null)
+                        if (_transcodedReader is not null)
                         {
-                            var count = _legacyReader.Read(destination.Span);
+                            var count = _transcodedReader.Read(destination.Span);
                             if (count != 0) return count;
                             ReleaseLegacy();
                         }
@@ -80,10 +80,10 @@ internal sealed partial class LythonRuntime
                             await PullAsync(asynchronous).ConfigureAwait(false);
                             continue;
                         }
-                        _legacyText = DecodeText(_current, _encoding, _context, _span,
+                        _transcodedText = DecodeText(_current, _encoding, _context, _span,
                             TextErrorMode.Strict, TextNewlineMode.PreserveLineFeed);
                         _current = default;
-                        _legacyReader = new(_legacyText, _context.State, _span);
+                        _transcodedReader = new(_transcodedText, _context.State, _span);
                         continue;
                     }
                     if (_current.IsEmpty && !_eof)
@@ -234,8 +234,8 @@ internal sealed partial class LythonRuntime
 
             private void ReleaseLegacy()
             {
-                _legacyReader?.Dispose(); _legacyReader = null;
-                var value = _legacyText; _legacyText = null;
+                _transcodedReader?.Dispose(); _transcodedReader = null;
+                var value = _transcodedText; _transcodedText = null;
                 if (value is not null) _context.MemoryGovernor.RefundUnpublishedValue(value);
             }
 

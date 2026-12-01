@@ -1,3 +1,4 @@
+using Lokad.Lython.Benchmarks.Comparison;
 using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.PublicApi.Tests;
@@ -180,7 +181,6 @@ except shutil.SameFileError as ex:
     [InlineData("import shutil\nshutil.copyfile('/repo/a.txt', '/repo/out')\n", "IsADirectoryError")]
     [InlineData("import shutil\nshutil.copyfile('/repo/a.txt', '/repo/b.txt', follow_symlinks=False)\n", "NotImplementedError")]
     [InlineData("import shutil\nshutil.copy2('/repo/a.txt', '/repo/b.txt')\n", "NotImplementedError")]
-    [InlineData("import shutil\nshutil.move('/repo/a.txt', '/repo/b.txt')\n", "RuntimeError")]
     public void Shutil_UnsupportedAndFailureCases_AreExplicit(string source, string exceptionType)
     {
         var host = new MockLythonHost("/repo");
@@ -192,6 +192,93 @@ except shutil.SameFileError as ex:
 
         Assert.False(result.Success);
         Assert.Equal(exceptionType, result.Failure?.ExceptionType);
+    }
+
+    [Theory]
+    [InlineData(false, false), InlineData(false, true)]
+    [InlineData(true, false), InlineData(true, true)]
+    public async Task DirectRenameAndMoveUseHostCollisionPolicy(bool asynchronous, bool renameReplacesFiles)
+    {
+        var files = new MockLythonHost("/repo") { RenameReplacesFiles = renameReplacesFiles };
+        files.MkDir("/repo/nested");
+        foreach (var route in new[] { "os", "path", "shutil" })
+        {
+            files.SeedFile($"/repo/{route}-source", "new");
+            files.SeedFile($"/repo/{route}-destination", "old");
+        }
+        files.SeedFile("/repo/same", "same");
+        files.SeedFile("/repo/collision", "source");
+        files.SeedFile("/repo/out/collision", "destination");
+        var host = new TracingLythonHost(files);
+        using var script = new LythonEngine().Compile("""
+            import os
+            import shutil
+            from pathlib import Path
+            try: os.rename('nested/../os-source','os-destination')
+            except FileExistsError: print('os conflict')
+            try: print(Path('path-source').rename('path-destination'))
+            except FileExistsError: print('path conflict')
+            os.rename('same','same')
+            print(shutil.move('shutil-source','shutil-destination'))
+            try: shutil.move('collision','out')
+            except shutil.Error: print('nested conflict')
+            try: os.rename('missing','missing')
+            except FileNotFoundError: print('missing')
+            """);
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal((renameReplacesFiles ? "path-destination\n" : "os conflict\npath conflict\n") +
+            "shutil-destination\nnested conflict\nmissing\n", result.StandardOutput);
+        foreach (var route in new[] { "os", "path", "shutil" })
+        {
+            var replaced = renameReplacesFiles || route == "shutil";
+            Assert.Equal(!replaced, files.Exists($"/repo/{route}-source"));
+            Assert.Equal(replaced ? "new" : "old", files.ReadText($"/repo/{route}-destination"));
+        }
+        Assert.Equal("same", files.ReadText("/repo/same"));
+        Assert.Equal("source", files.ReadText("/repo/collision"));
+        Assert.Equal("destination", files.ReadText("/repo/out/collision"));
+        Assert.Contains(("rename-source", new LythonPathRequest("nested/../os-source", "/repo")), host.PathRequests);
+        Assert.DoesNotContain(host.Trace, entry => entry.StartsWith("remove:") || entry.StartsWith("copy:"));
+    }
+
+    [Fact]
+    public async Task ComparisonHostAppliesNativeRenameAndExplicitReplacementPolicies()
+    {
+        var directory = Directory.CreateTempSubdirectory(OwnedWorkerProcess.FixtureDirectoryPrefix).FullName;
+        try
+        {
+            var host = new ComparisonFileHost(new(
+                new Dictionary<string, byte[]> { ["source"] = "new"u8.ToArray(), ["target"] = "old"u8.ToArray() },
+                new Dictionary<string, byte[]> { ["target"] = "new"u8.ToArray() }), directory);
+            host.Reset();
+            var source = new LythonPathRequest("source", "/");
+            var target = new LythonPathRequest("target", "/");
+            if (OperatingSystem.IsWindows())
+            {
+                var error = await Assert.ThrowsAsync<LythonHostException>(
+                    () => host.RenameAsync(source, target, LythonRenameDestination.HostDefault, default).AsTask());
+                Assert.Equal(LythonHostFailureKind.AlreadyExists, error.Kind);
+                Assert.True(await host.ExistsAsync(source, default));
+                Assert.True(await host.ExistsAsync(target, default));
+            }
+            else
+            {
+                await host.RenameAsync(source, target, LythonRenameDestination.HostDefault, default);
+                Assert.False(await host.ExistsAsync(source, default));
+                host.ReadOutputs();
+            }
+            host.Reset();
+            await host.RenameAsync(source, target, LythonRenameDestination.AllowFileReplacement, default);
+            await host.RenameAsync(target, target, LythonRenameDestination.HostDefault, default);
+            Assert.False(await host.ExistsAsync(source, default));
+            host.ReadOutputs();
+        }
+        finally
+        {
+            OwnedWorkerProcess.ValidateFixtureDirectory(directory);
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

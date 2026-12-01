@@ -39,14 +39,4 @@ internal sealed partial class LythonRuntime
     }
 
     private static long EstimateObjectArrayBytes(int count) => 32L + (16L * count);
-
-    internal sealed class ReturnSignal : Exception
-    {
-        public ReturnSignal(object value)
-        {
-            Value = value;
-        }
-
-        public object Value { get; }
-    }
 }

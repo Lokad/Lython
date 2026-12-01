@@ -70,7 +70,7 @@ public sealed class ExecutionStateSubsystemTests
         Assert.Equal(
             ExecutionState.BuiltinNames.Order(StringComparer.Ordinal),
             context.State.BuiltinVariables.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal("__name__", Assert.Single(context.Frame.Variables.Keys));
+        Assert.Equal("__name__", Assert.Single(context.Variables.Keys));
         foreach (var name in ExecutionState.BuiltinNames)
             Assert.Same(context.State.BuiltinVariables[name], LythonRuntime.ResolveName(name, null!, context));
     }
@@ -86,9 +86,9 @@ public sealed class ExecutionStateSubsystemTests
         Assert.DoesNotContain("__name__", ExecutionState.BuiltinNames);
         Assert.Equal(
             new[] { "__file__", "__name__" },
-            context.Frame.Variables.Keys.Order(StringComparer.Ordinal));
+            context.Variables.Keys.Order(StringComparer.Ordinal));
 
-        var file = Assert.IsType<PyString>(context.Frame.Variables["__file__"]);
+        var file = Assert.IsType<PyString>(context.Variables["__file__"]);
         Assert.Equal("/repo/scripts/tool.py", file.AsString());
     }
 
@@ -98,7 +98,7 @@ public sealed class ExecutionStateSubsystemTests
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, options: null,regexProvider:Utf8RegexProvider.Instance);
 
-        Assert.DoesNotContain("__file__", context.Frame.Variables.Keys);
+        Assert.DoesNotContain("__file__", context.Variables.Keys);
 
         var result = new LythonEngine(Utf8RegexProvider.Instance).Run("return __file__", host);
 

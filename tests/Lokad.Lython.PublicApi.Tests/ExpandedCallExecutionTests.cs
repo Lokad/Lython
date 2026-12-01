@@ -7,6 +7,9 @@ public sealed class ExpandedCallExecutionTests
     public static TheoryData<string, string> Programs => new()
     {
         { "def sink(*args,**kw): return args,list(kw.items())\nprint(sink(1,*[2,3],flag=4,**{'end':5}))", "((1, 2, 3), [('flag', 4), ('end', 5)])\n" },
+        { "def pair(first,second): return first,second\nprint(pair(*[*(1,2)]),pair(*(*(3,4),)))", "(1, 2) (3, 4)\n" },
+        { "def pair(first,second): return first,second\ndef expand(items): return pair(*[*items])\nprint(expand((1,2)))", "(1, 2)\n" },
+        { "events=[]\ndef mark(n):\n events.append(n)\n return n\ndef pair(first,second,*,flag): return first,second,flag\nprint(pair(*[mark(1),*(mark(2),)],flag=mark(3)),events)", "(1, 2, 3) [1, 2, 3]\n" },
         { "events=[]\nclass Values:\n def __iter__(self):\n  events.append('iterate')\n  return iter([1])\ndef mark():\n events.append('keyword')\n return 2\ndef sink(*args,**kw): return args,kw\nprint(sink(*Values(),flag=mark()),events)", "((1,), {'flag': 2}) ['keyword', 'iterate']\n" },
         { "events=[]\ndef sink(**kw): return kw\nclass Mapping:\n def keys(self):\n  def produce():\n   for key in ['a','b']:\n    events.append('key:'+key)\n    yield key\n  return produce()\n def __getitem__(self,key):\n  events.append('get:'+key)\n  return key.upper()\nprint(sink(**Mapping()),events)", "{'a': 'A', 'b': 'B'} ['key:a', 'key:b', 'get:a', 'get:b']\n" },
         { "events=[]\ndef sink(**kw): events.append('called')\nclass Mapping:\n def keys(self): return ['a']\n def __getitem__(self,key):\n  events.append('get')\n  return 2\ntry: sink(a=1,**Mapping())\nexcept TypeError: print(events)", "[]\n" },
@@ -49,6 +52,16 @@ public sealed class ExpandedCallExecutionTests
             Assert.True(result.Success, result.Failure?.Message);
             Assert.Equal(expected, result.StandardOutput);
         }
+    }
+
+    [Theory]
+    [InlineData("*[(1, 2)]")]
+    [InlineData("*[*(1,)]")]
+    public void KnownShortSpreadStillReportsArity(string argument)
+    {
+        using var script = new LythonEngine().Compile($"def pair(first, second): return first, second\npair({argument})");
+        Assert.False(script.IsValid);
+        Assert.Contains(script.Diagnostics, d => d.Code == "LA3148" && d.Message.Contains("second", StringComparison.Ordinal));
     }
 
     [Theory]

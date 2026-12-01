@@ -475,7 +475,7 @@ public sealed class RuntimeStorageSubsystemTests
         var context = new LythonRuntime.ExecutionContext(
             host,
             new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(4_096) },regexProvider:Utf8RegexProvider.Instance);
-        var handle = LythonRuntime.ExecutionContext.TextFileHandle.ForWrite("/output.txt", context);
+        var handle = LythonRuntime.ExecutionContext.TextFileHandle.Open("/output.txt", LythonRuntime.FileOpenMode.Write, context);
 
         for (var i = 0; i < 200; i++)
         {
@@ -483,7 +483,7 @@ public sealed class RuntimeStorageSubsystemTests
         }
 
         Assert.True(context.MemoryGovernor.CurrentAccountedBytes > 0);
-        _ = handle.Exit();
+        handle.Exit();
         Assert.Equal(new string('x', 200), host.ReadText("/output.txt"));
     }
 
@@ -492,8 +492,8 @@ public sealed class RuntimeStorageSubsystemTests
     {
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions(),regexProvider:Utf8RegexProvider.Instance);
-        var handle = LythonRuntime.ExecutionContext.TextFileHandle.ForWrite(
-            "/output.txt",
+        var handle = LythonRuntime.ExecutionContext.TextFileHandle.Open(
+            "/output.txt", LythonRuntime.FileOpenMode.Write,
             context,
             LythonRuntime.TextEncodingMode.Utf8,
             LythonRuntime.TextErrorMode.Strict,
@@ -504,7 +504,7 @@ public sealed class RuntimeStorageSubsystemTests
         _ = handle.Write(PyString.FromString("b\n"));
         Assert.Equal(new BigInteger(6), handle.Tell());
 
-        _ = handle.Exit();
+        handle.Exit();
         Assert.Equal("a\r\nb\r\n", host.ReadText("/output.txt"));
     }
 
@@ -516,8 +516,8 @@ public sealed class RuntimeStorageSubsystemTests
         var context = new LythonRuntime.ExecutionContext(
             host,
             new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(2048) },regexProvider:Utf8RegexProvider.Instance);
-        var handle = await LythonRuntime.ExecutionContext.TextFileHandle.ForAppendAsync(
-            "/output.txt",
+        var handle = await LythonRuntime.ExecutionContext.TextFileHandle.OpenAsync(
+            "/output.txt", LythonRuntime.FileOpenMode.Append,
             context,
             LythonRuntime.TextEncodingMode.Latin1,
             LythonRuntime.TextErrorMode.Strict,

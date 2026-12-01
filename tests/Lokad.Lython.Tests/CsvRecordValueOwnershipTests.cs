@@ -90,7 +90,7 @@ public sealed class CsvRecordValueOwnershipTests
         {
             MemoryBudget = hook, CancellationToken = cancellation.Token,
         });
-        var file = await LythonRuntime.ExecutionContext.TextFileHandle.ForReadAsync("/csv", context,
+        var file = await LythonRuntime.ExecutionContext.TextFileHandle.OpenAsync("/csv", LythonRuntime.FileOpenMode.Read, context,
             LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, LythonRuntime.TextNewlineMode.TranslateUniversal);
         var options = new LythonRuntime.CsvOptions(PyStringOps.CommaLiteral, PyString.FromString("\""),
             LythonRuntime.CsvQuotingMode.Minimal, true, null, form == "staged", PyString.FromString("\n"), false);

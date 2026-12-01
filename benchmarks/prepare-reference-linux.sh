@@ -99,7 +99,7 @@ fi
     exit 1
 }
 
-"$python_prefix/bin/python3.13" -I -S - "$bench_root" "$python_sha256" "$sdk_sha512" <<'PY'
+"$python_prefix/bin/python3.13" -I -S - "$bench_root" "$python_sha256" "$sdk_sha512" "$sdk_version" "$runtime_version" <<'PY'
 import gc
 import hashlib
 import json
@@ -114,7 +114,8 @@ import unicodedata
 import zlib
 
 root = pathlib.Path(sys.argv[1])
-dotnet = root / "dotnet/11.0.100-rc.3.26522.148/dotnet"
+sdk, runtime = sys.argv[4:6]
+dotnet = root / "dotnet" / sdk / "dotnet"
 assert platform.python_implementation() == "CPython"
 assert sys.version_info[:3] == (3, 13, 16)
 assert not sysconfig.get_config_var("Py_DEBUG")
@@ -131,7 +132,7 @@ def digest(path):
 
 receipt = {
     "schemaVersion": 1,
-    "profile": "linux-x64-cpython-3.13.16-pgo-lto-dotnet-10.0.401",
+    "profile": f"linux-x64-cpython-{platform.python_version()}-pgo-lto-dotnet-{sdk}",
     "python": {
         "version": sys.version,
         "executable": sys.executable,
@@ -157,11 +158,11 @@ receipt = {
         "libc": platform.libc_ver(),
     },
     "dotnet": {
-        "sdk": "11.0.100-rc.3.26522.148",
-        "runtime": "11.0.0",
-        "runtimeDescription": ".NET 11.0.0-rc.3.26522.148",
+        "sdk": sdk,
+        "runtime": runtime.split("-", 1)[0],
+        "runtimeDescription": f".NET {runtime}",
         "tfm": "net11.0",
-        "frameworkVersion": "11.0.0-rc.3.26522.148",
+        "frameworkVersion": runtime,
         "executable": str(dotnet),
         "sha256": digest(dotnet),
         "archiveSha512": sys.argv[3],

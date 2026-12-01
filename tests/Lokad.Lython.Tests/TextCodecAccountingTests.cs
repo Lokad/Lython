@@ -23,7 +23,7 @@ public sealed class TextCodecAccountingTests
         using (var owner = budget.CreateScope())
         {
             var context = new LythonRuntime.ExecutionContext(host, new() { MemoryBudget = owner });
-            var handle = LythonRuntime.ExecutionContext.TextFileHandle.ForRead("/input", context,
+            var handle = LythonRuntime.ExecutionContext.TextFileHandle.Open("/input", LythonRuntime.FileOpenMode.Read, context,
                 LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict,
                 LythonRuntime.TextNewlineMode.TranslateUniversal);
             var retained = asynchronous ? await handle.ReadLineAsync(-1) : handle.ReadLine();
