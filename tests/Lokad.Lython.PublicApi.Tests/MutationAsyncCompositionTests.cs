@@ -147,6 +147,83 @@ public sealed class MutationAsyncCompositionTests
     }
 
     [Fact]
+    public async Task ChainMapUpdateAwaitsBothInnerIteratorCreationAndPulls()
+    {
+        await AssertAsyncMatchesSync("""
+            from collections import ChainMap
+            first, replacement = {}, {}
+            chain = ChainMap(first)
+
+            def elements(key):
+                yield key
+                with open('/r.txt') as source:
+                    value = int(source.readline())
+                chain.maps[0] = replacement
+                yield value
+
+            class Pair:
+                def __iter__(self):
+                    with open('/r.txt') as source:
+                        key = source.readline().strip()
+                    return elements(key)
+
+            chain.update([('early', 1), Pair()], tail=4)
+            assert first == {'early': 1}
+            assert list(replacement.items()) == [('3', 3), ('tail', 4)]
+            return len(replacement)
+            """, new BigInteger(2));
+    }
+
+    [Fact]
+    public async Task CancelledChainMapUpdateUnwindsAnIncompleteInnerPair()
+    {
+        using var script = new LythonEngine().Compile("""
+            from collections import ChainMap
+            first = {}
+            chain = ChainMap(first)
+
+            def elements():
+                yield 'pending'
+                with open('/paused') as source:
+                    yield int(source.readline())
+
+            def rows():
+                yield ('early', 1)
+                print(first)
+                yield elements()
+                print('another row')
+
+            chain.update(rows(), tail=4)
+            print('update complete')
+            """);
+        Assert.True(script.IsValid);
+        var host = new DelayedLythonHost();
+        host.SeedFile("/paused", "2\n");
+        var reached = host.PauseReadUntilCancellation("/paused");
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using var cancellation = new CancellationTokenSource();
+        var pending = script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget }, cancellation.Token);
+        LythonExecutionResult? result = null;
+        try
+        {
+            Assert.Same(reached, await Task.WhenAny(reached, pending).WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.False(pending.IsCompleted);
+            Assert.True(budget.ReservedBytes > 0);
+            cancellation.Cancel();
+            result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+            Assert.Equal("{'early': 1}\n", result.StandardOutput);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            (result ?? await pending.WaitAsync(TimeSpan.FromSeconds(10))).Dispose();
+        }
+        Assert.Equal(1, host.ClosedFileCount);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Fact]
     public async Task DictInPlaceOrOverSuspendingPairsComposes()
     {
         await AssertAsyncMatchesSync(

@@ -826,9 +826,18 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
     {
         get
         {
-            using var maps = Maps.GetEnumerator();
-            return maps.MoveNext() ? maps.Current
-                : throw new LythonRuntimeException("IndexError", "list index out of range", _span);
+            if (_mapValues is PyList list)
+            {
+                _context?.CheckExecution(_span);
+                if (list.Count != 0) return ExpectMap(list[0], _span);
+            }
+            else
+            {
+                using var maps = Maps.GetEnumerator();
+                if (maps.MoveNext()) return maps.Current;
+            }
+
+            throw new LythonRuntimeException("IndexError", "list index out of range", _span);
         }
     }
 
@@ -1346,33 +1355,10 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
         public BoundChainMapUpdate(PyChainMap owner) => _owner = owner;
 
         public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
-        {
-            var (first, source) = PrepareUpdate(arguments, span, context);
-            if (source is not null) LythonRuntime.UpdateDictionaryFromSource(first, source, context, span);
-            LythonRuntime.ApplyUpdateKeywords(first, arguments, context, span);
-            context.CheckExecution(span);
-            return PyNone.Instance;
-        }
+            => LythonRuntime.UpdateChainMapAsync(_owner, arguments, span, context, asynchronous: false).GetAwaiter().GetResult();
 
-        public async ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
-        {
-            var (first, source) = PrepareUpdate(arguments, span, context);
-            if (source is not null)
-                await LythonRuntime.UpdateDictionaryFromSourceAsync(first, source, context, span).ConfigureAwait(false);
-            LythonRuntime.ApplyUpdateKeywords(first, arguments, context, span);
-            context.CheckExecution(span);
-            return PyNone.Instance;
-        }
-
-        private (IChainMapSource First, object? Source) PrepareUpdate(
-            CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
-        {
-            context.CheckExecution(span);
-            var source = LythonRuntime.GetSinglePositionalSource(arguments, span, "ChainMap.update expected at most 1 positional argument.");
-            var first = _owner.FirstMap;
-            if (first is PyDict plain) plain.AttachMemoryGovernor(context.MemoryGovernor, span);
-            return (first, source);
-        }
+        public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+            => LythonRuntime.UpdateChainMapAsync(_owner, arguments, span, context, asynchronous: true);
     }
 
     private sealed class BoundChainMapDeleteItem : LythonRuntime.ICallable

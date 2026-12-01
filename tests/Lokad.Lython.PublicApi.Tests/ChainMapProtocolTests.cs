@@ -61,6 +61,104 @@ public sealed class ChainMapProtocolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task UpdateChoosesTheCurrentFirstMapAtEachWrite(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from collections import ChainMap
+            first, intermediate, replacement, tail, parent = {}, {}, {}, {}, {'parent': 9}
+            chain = ChainMap(first, parent)
+
+            def pair():
+                yield 'inner'
+                yield 2
+                chain.maps[0] = replacement
+
+            def rows():
+                yield ('early', 1)
+                chain.maps[0] = intermediate
+                yield pair()
+                chain.maps[0] = tail
+
+            chain.update(rows(), final=3)
+            print(first, intermediate, replacement, tail, parent)
+            chain.maps.clear()
+            print(chain.update(), chain.update([]), chain.update({}), chain.maps)
+            try: chain.update([('missing', 0)])
+            except IndexError as error: print(type(error).__name__, str(error))
+
+            def replenish():
+                chain.maps.append(replacement)
+                yield ['added', 4]
+            chain.update(replenish())
+            print(replacement)
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("{'early': 1} {} {'inner': 2} {'final': 3} {'parent': 9}\nNone None None []\nIndexError list index out of range\n{'inner': 2, 'added': 4}\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeMappingUpdateChangesDestinationAfterAReentrantStore(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from collections import ChainMap
+            first, replacement = {}, {}
+            chain = ChainMap(first)
+            class Key:
+                def __hash__(self): return 1
+                def __eq__(self, other):
+                    chain.maps[0] = replacement
+                    return False
+            first[Key()] = 0
+            chain.update({1: 1, 2: 2}, tail=3)
+            print(list(first.values()), list(replacement.items()))
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("[0, 1] [(2, 2), ('tail', 3)]\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateUsesBoundedPythonPairUnpacking(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from collections import ChainMap
+            for pair in [[], [1], [1, 2, 3], ('a', 'b', 'c'), 0]:
+                try: ChainMap().update([pair])
+                except (ValueError, TypeError) as error: print(type(error).__name__, str(error))
+
+            first = {}
+            seen = []
+            def too_many():
+                for i in range(5):
+                    seen.append(i)
+                    yield i
+            pair = too_many()
+            try: ChainMap(first).update([('kept', 1), pair, ('unreached', 0)], tail=3)
+            except ValueError as error: print(str(error), seen, first)
+            print(next(pair))
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("""
+            ValueError not enough values to unpack (expected 2, got 0)
+            ValueError not enough values to unpack (expected 2, got 1)
+            ValueError too many values to unpack (expected 2)
+            ValueError too many values to unpack (expected 2)
+            TypeError cannot unpack non-iterable int object
+            too many values to unpack (expected 2) [0, 1, 2] {'kept': 1}
+            3
+
+            """.ReplaceLineEndings("\n"), result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task MergedKeysUsePythonEqualityAndKeepFirstKeyIdentity(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

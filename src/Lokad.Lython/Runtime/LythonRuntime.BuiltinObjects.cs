@@ -652,8 +652,8 @@ internal sealed partial class LythonRuntime
         return source;
     }
 
-    internal static void ApplyUpdateKeywords(
-        IChainMapSource target,
+    private static void ApplyUpdateKeywords(
+        PyDict target,
         CallArgumentValue[] arguments,
         ExecutionContext context,
         LythonSourceSpan span)

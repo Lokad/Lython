@@ -686,6 +686,67 @@ internal sealed partial class LythonRuntime
         return new PyChainMap(arguments.Select(argument => PyChainMap.ExpectMap(argument.Value, span)), context, span);
     }
 
+    internal static async ValueTask<object> UpdateChainMapAsync(PyChainMap target, CallArgumentValue[] arguments,
+        LythonSourceSpan span, ExecutionContext context, bool asynchronous)
+    {
+        context.CheckExecution(span);
+        var source = GetSinglePositionalSource(arguments, span, "ChainMap.update expected at most 1 positional argument.");
+        if (source is IChainMapSource mapping)
+        {
+            foreach (var pair in mapping.Items)
+                SetChainMapUpdateItem(target, pair.Key, pair.Value, context, span);
+        }
+        else if (source is PyChainMap chain)
+        {
+            foreach (var key in chain.EnumerateMappingKeys(context, span))
+            {
+                context.CheckExecution(span);
+                SetChainMapUpdateItem(target, key, chain.GetSubscript(key, span, context), context, span);
+            }
+        }
+        else if (source is not null)
+        {
+            using var cursor = asynchronous ? PyIteration.Cursor.CreateForAsyncPull(source, span, context)
+                : PyIteration.Cursor.Create(source, span, context);
+            while (true)
+            {
+                var pair = asynchronous ? await cursor.TryMoveNextAsync().ConfigureAwait(false) : cursor.TryMoveNext();
+                if (!pair.HasValue) break;
+
+                // ChainMap inherits sequence unpacking from MutableMapping.update.
+                // Pull at most one extra item to detect an overlong pair.
+                using var unpacked = pair.Value is PyList list ? new UnpackingValues(list)
+                    : asynchronous ? await MaterializeHeaderSequenceAsync(pair.Value, span, context, maximumItems: 3).ConfigureAwait(false)
+                    : MaterializeUnpackingSequence(pair.Value, span, context, maximumItems: 3);
+                var items = unpacked.Items;
+                if (items.Count != 2)
+                    throw new LythonRuntimeException("ValueError", DescribeLoopArityMismatch(2, items.Count), span);
+                SetChainMapUpdateItem(target, items[0], items[1], context, span);
+            }
+        }
+
+        foreach (var argument in arguments)
+        {
+            if (!argument.IsKeyword) continue;
+            context.CheckExecution(span);
+            var key = PyString.FromString(argument.KeywordName, context.MemoryGovernor, span);
+            SetChainMapUpdateItem(target, key, argument.Value, context, span);
+        }
+        context.CheckExecution(span);
+        return PyNone.Instance;
+    }
+
+    private static void SetChainMapUpdateItem(PyChainMap target, object key, object value,
+        ExecutionContext context, LythonSourceSpan span)
+    {
+        context.CheckExecution(span);
+        using var ambient = PyStructuralGuard.PushAmbient(context, span);
+        // Pulling the source or unpacking its pair may have replaced maps[0].
+        var first = target.FirstMap;
+        if (first is PyDict plain) plain.AttachMemoryGovernor(context.MemoryGovernor, span);
+        first.SetItem(ValidateDictionaryKey(key, span), value);
+    }
+
     // Native copies preserve their stored hashes and key identities without
     // re-entering guest hash methods. General inputs use the shared updater.
     private static PyDict? GetNativeDictionarySource(object source) => source switch
