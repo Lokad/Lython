@@ -250,7 +250,7 @@ internal sealed partial class LythonRuntime
             return PyString.Empty;
         }
 
-        if (IsUnchangedUtf8Text(utf8.Span, newline))
+        if (IsUnchangedUtf8Text(utf8.Span, newline, guards, span))
         {
             guards?.CheckExecution(span);
             // The decoder receives borrowed memory. Even a whole array can
@@ -264,9 +264,23 @@ internal sealed partial class LythonRuntime
         return DecodeUtf8WithErrors(utf8.Span, governor, span, errors, newline, guards);
     }
 
-    private static bool IsUnchangedUtf8Text(ReadOnlySpan<byte> utf8, TextNewlineMode newline)
-        => (newline != TextNewlineMode.TranslateUniversal || !utf8.Contains((byte)'\r'))
-            && System.Text.Unicode.Utf8.IsValid(utf8);
+    private static bool IsUnchangedUtf8Text(ReadOnlySpan<byte> utf8, TextNewlineMode newline,
+        ExecutionState? guards, LythonSourceSpan? span)
+    {
+        var translate = newline == TextNewlineMode.TranslateUniversal;
+        for (var start = 0; start < utf8.Length;)
+        {
+            guards?.CheckExecution(span);
+            var end = start + Math.Min(4096, utf8.Length - start);
+            if (end < utf8.Length)
+                while (end > start && (utf8[end] & 0xC0) == 0x80) end--;
+            if (end == start) return false;
+            var chunk = utf8[start..end];
+            if ((translate && chunk.Contains((byte)'\r')) || !System.Text.Unicode.Utf8.IsValid(chunk)) return false;
+            start = end;
+        }
+        return true;
+    }
 
     // Use the explicit immutable bytes owner for validated UTF-8. The generic
     // decoder also accepts host memory and cannot assume ownership.
@@ -286,16 +300,8 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span, TextNewlineMode newline)
     {
         var content = bytes.Bytes[offset..];
-        for (var start = 0; start < content.Length;)
-        {
-            context.CheckExecution(span);
-            var end = start + Math.Min(4096, content.Length - start);
-            if (end < content.Length)
-                while (end > start && (content[end] & 0xC0) == 0x80) end--;
-            if (end == start || !System.Text.Unicode.Utf8.IsValid(content[start..end]))
-                return DecodeUtf8WithErrors(content, context.MemoryGovernor, span, TextErrorMode.Strict, newline, context.State);
-            start = end;
-        }
+        if (!IsUnchangedUtf8Text(content, newline, context.State, span))
+            return DecodeUtf8WithErrors(content, context.MemoryGovernor, span, TextErrorMode.Strict, newline, context.State);
         context.CheckExecution(span);
         return bytes.CopyOrBorrowUtf8Text(offset, context, span);
     }

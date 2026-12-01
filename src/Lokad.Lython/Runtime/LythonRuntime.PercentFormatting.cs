@@ -44,6 +44,7 @@ internal sealed partial class LythonRuntime
 
         public PyString Format()
         {
+            using var output = _builder;
             var literalStart = 0;
             var index = 0;
             while (index < _format.Length)
@@ -54,11 +55,11 @@ internal sealed partial class LythonRuntime
                     continue;
                 }
 
-                _builder.AppendString(_format[literalStart..index]);
+                output.AppendString(_format.AsSpan(literalStart, index - literalStart));
                 index++;
                 if (index < _format.Length && _format[index] == '%')
                 {
-                    _builder.Append((byte)'%');
+                    output.Append((byte)'%');
                     index++;
                     literalStart = index;
                     continue;
@@ -73,10 +74,9 @@ internal sealed partial class LythonRuntime
                 literalStart = index;
             }
 
-            _builder.AppendString(_format[literalStart..]);
+            output.AppendString(_format.AsSpan(literalStart));
             EnsureAllArgumentsConsumed();
-            var formatted = _builder.ToPyStringAndRelease();
-            return formatted;
+            return output.ToPyStringAndRelease();
         }
 
         private object NextArgument()

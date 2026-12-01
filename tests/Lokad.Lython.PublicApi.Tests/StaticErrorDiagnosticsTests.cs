@@ -2694,6 +2694,62 @@ box.items.extend(1)
     }
 
     [Fact]
+    public async Task DataclassFieldOptionsFromExpandedDictionaryRetainTheirValues()
+    {
+        const string definition = """
+            from dataclasses import dataclass, field
+
+            keyword_only = True
+            include_hidden = False
+
+            @dataclass
+            class Box:
+                left: int = field(**{"kw_only": keyword_only, "default": 2})
+                hidden: int = field(**{"init": include_hidden, "default": 3})
+                right: int
+
+            """;
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var valid = engine.Compile(definition + """
+
+            box = Box(1, left=4)
+            print(box.left, box.right, box.hidden, Box(5).left)
+
+            options = {"kw_only": True}
+
+            @dataclass
+            class NamedOptions:
+                left: int = field(**options)
+                right: int
+
+            @dataclass
+            class LocalOption:
+                keyword_only: bool = False
+                item: int = field(kw_only=keyword_only, default=3)
+
+            @dataclass(kw_only=True)
+            class PositionalOverride:
+                left: int = field(kw_only=False)
+                right: int
+
+            print(NamedOptions(6, left=7).left, LocalOption(False, 8).item, PositionalOverride(9, right=10).left)
+            """);
+        Assert.True(valid.IsValid);
+
+        var sync = valid.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("4 1 3 2\n7 8 9\n", sync.StandardOutput);
+
+        var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        var invalid = engine.Compile(definition + "\nBox(1, 2)\n");
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA3149");
+    }
+
+    [Fact]
     public void DataclassKeywordOnlyAndInitFalseFields_FlowIntoStaticDiagnostics()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

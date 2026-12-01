@@ -20,6 +20,7 @@ return "|".join([
     "%(name)s:%(count)04d" % mapping,
     "%+08.2f:%#x:%#o" % (1.25, 31, 8),
     "%-5.3s:%%" % "abcdef",
+    "é%s😀%%終" % "λ",
     "%*.*f" % (8, 3, 1.25),
     "%r:%a:%c" % ("é", "é", 128512),
     "[%5c][%-5c][%05c][%.0c]" % (128512, "é", 65, 0),
@@ -33,7 +34,7 @@ return "|".join([
 ])
 """;
 
-    private const string Expected = "left\tright|lython:0007|+0001.25:0x1f:0o10|abc  :%|   1.250|'é':'\\xe9':😀|" +
+    private const string Expected = "left\tright|lython:0007|+0001.25:0x1f:0o10|abc  :%|éλ😀%終|   1.250|'é':'\\xe9':😀|" +
         "[    😀][é    ][    A][\0]|" +
         "'\\xe9\\u6f22\\U0001f600':     '\\xe9\\u6f22\\U00:'\\xe9\\u6f22\\U00     |" +
         "1.200000e+00:1e+20:1.20|[ 00001.25][-1.25    ][000000inf][+00000nan]|" +
@@ -99,6 +100,36 @@ return apply_percent({{ToPythonLiteral(format)}}, {{argumentExpression}})
         Assert.NotNull(result.Failure);
         Assert.Equal(exceptionType, result.Failure?.ExceptionType);
         Assert.Contains(message, result.Failure?.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PercentFormattingReleasesPartialOutputAfterCaughtErrors()
+    {
+        using var script = new LythonEngine().Compile("""
+            def format_value(template, values):
+                return template % values
+
+            failures = 0
+            for _ in range(8):
+                try:
+                    format_value('%8192s:%c', ('word', 'bad'))
+                except TypeError:
+                    failures += 1
+            return '%d:%c' % (failures, 65)
+            """);
+        Assert.True(script.IsValid);
+        var budget = new LythonMemoryBudget(64 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        foreach (var asynchronous in new[] { false, true })
+        {
+            using (var result = asynchronous ? await script.RunAsync(new MockLythonHost(), options)
+                : script.Run(new MockLythonHost(), options))
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                Assert.Equal("8:A", result.ReturnValue);
+            }
+            Assert.Equal(0, budget.ReservedBytes);
+        }
     }
 
     [Fact]

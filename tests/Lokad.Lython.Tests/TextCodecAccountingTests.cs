@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Text;
 using Lokad.Lython.Runtime;
 using Lokad.Lython.Runtime.Text;
 using Lokad.Lython.Tests.Harness;
@@ -11,6 +13,33 @@ namespace Lokad.Lython.Tests;
 [Collection("AllocationSensitive")]
 public sealed class TextCodecAccountingTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Utf8ValidationPreservesScalarsAndErrorOffsetsAcrossWindows(bool ownedInput)
+    {
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new());
+        var span = new LythonSourceSpan(0, 0, 0, 0);
+        var prefix = new string('a', 4095);
+        const LythonRuntime.TextErrorMode strict = LythonRuntime.TextErrorMode.Strict;
+        const LythonRuntime.TextNewlineMode newline = LythonRuntime.TextNewlineMode.PreserveLineFeed;
+        PyString Decode(byte[] source) => ownedInput
+            ? LythonRuntime.DecodeText(new PyBytes(source, context.MemoryGovernor, span), LythonRuntime.TextEncodingMode.Utf8,
+                context, span, strict, newline)
+            : LythonRuntime.DecodeUtf8Text(source, context.MemoryGovernor, span, strict, newline, context.State);
+
+        var valid = prefix + "😀é\n";
+        Assert.Equal(valid, Decode(Encoding.UTF8.GetBytes(valid)).AsString());
+
+        byte[] invalid = [.. Encoding.UTF8.GetBytes(prefix), 0xf0, 0x9f, 0x98, (byte)'A'];
+        var error = Assert.Throws<LythonRuntimeException>(() => Decode(invalid));
+        Assert.Equal("UnicodeDecodeError", error.ExceptionType);
+        var arguments = Assert.IsType<PyException>(error.OriginalPythonException).GetArgs();
+        Assert.Equal(invalid, Assert.IsType<PyBytes>(arguments[1]).Bytes.ToArray());
+        Assert.Equal(new BigInteger(prefix.Length), arguments[2]);
+        Assert.Equal(new BigInteger(prefix.Length + 3), arguments[3]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

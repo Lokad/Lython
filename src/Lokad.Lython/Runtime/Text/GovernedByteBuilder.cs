@@ -146,7 +146,7 @@ internal sealed class GovernedByteBuilder : ExecutableTemporaryValue
         _length += text.Length;
     }
 
-    public void AppendString(string text)
+    public void AppendString(ReadOnlySpan<char> text)
     {
         if (text.Length == 0)
         {
@@ -155,7 +155,7 @@ internal sealed class GovernedByteBuilder : ExecutableTemporaryValue
 
         var byteCount = Utf8.GetByteCount(text);
         EnsureAdditionalCapacity(byteCount);
-        _length += Utf8.GetBytes(text.AsSpan(), _buffer.AsSpan(_length));
+        _length += Utf8.GetBytes(text, _buffer.AsSpan(_length));
     }
 
     public PyString ToPyString()

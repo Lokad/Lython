@@ -872,7 +872,7 @@ internal sealed partial class LythonRuntime
                 Debug.Assert(_raw is not null, "window installs from buffered bytes");
                 var source = new ReadOnlySpan<byte>(_raw!, 0, head);
                 if (_encoding is TextEncodingMode.Utf8 or TextEncodingMode.Utf8Bom
-                    && IsUnchangedUtf8Text(source, _newline))
+                    && IsUnchangedUtf8Text(source, _newline, _services, null))
                 {
                     _services.CheckExecution(null);
                     // The raw prefix cannot move or be refilled while this view
@@ -888,7 +888,7 @@ internal sealed partial class LythonRuntime
                         TextEncodingMode.Windows1252 => DecodeWindows1252Text(source, _services, null, _errors, _newline),
                         TextEncodingMode.Latin1 => DecodeLatin1Text(source, _services, null, _newline),
                         _ when IsUtf16Encoding(_encoding) => DecodeUtf16Text(source, _decodingEncoding, _services, null, _errors, _newline),
-                        _ => DecodeUtf8Text(_raw.AsMemory(0, head), _services.MemoryGovernor,
+                        _ => DecodeUtf8WithErrors(source, _services.MemoryGovernor,
                             null, _errors, _newline, _services),
                     };
                     _window = decoded.Utf8Bytes;
