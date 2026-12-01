@@ -5,23 +5,6 @@ namespace Lokad.Lython.Frontend;
 
 internal static class StaticContractEngine
 {
-    private delegate bool StaticCallMatcher(CallExpressionSyntax call);
-
-    private delegate void StaticCallAnalyzer(
-        CallExpressionSyntax call,
-        ConcreteCallArguments arguments,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings);
-
-    private sealed record StaticCallContract(StaticCallMatcher Matches, StaticCallAnalyzer Analyze);
-
-    private static readonly StaticCallContract[] RegisteredCallContracts =
-    [
-        new(IsDefaultDictCall, AnalyzeDefaultDictCall),
-        new(IsArgumentParserConstructorCall, AnalyzeArgumentParserConstructorCall),
-        new(IsSysStreamWriteCall, AnalyzeSysStreamWriteCall),
-    ];
-
     public static bool TryAnalyzeCall(
         CallExpressionSyntax call,
         string? builtinName,
@@ -36,7 +19,11 @@ internal static class StaticContractEngine
             return true;
         }
 
-        if (TryAnalyzeRegisteredCall(call, arguments, diagnostics, bindings)) return true;
+        if (IsSysStreamWriteCall(call))
+        {
+            StaticContractChecks.AnalyzeTextBoundaryStringArgument(arguments, 0, "text", "LA3046", "Text-only host APIs do not accept bytes; Lython host boundaries are UTF-8 text-shaped only.", diagnostics, bindings);
+            return true;
+        }
 
         if (StaticTextIoContractFamily.TryAnalyze(call, builtinName, arguments, diagnostics, bindings))
         {
@@ -66,24 +53,6 @@ internal static class StaticContractEngine
         if (StaticDataModuleContractFamily.TryAnalyze(call, arguments, diagnostics, bindings))
         {
             return true;
-        }
-
-        return false;
-    }
-
-    private static bool TryAnalyzeRegisteredCall(
-        CallExpressionSyntax call,
-        ConcreteCallArguments arguments,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings)
-    {
-        foreach (var contract in RegisteredCallContracts)
-        {
-            if (contract.Matches(call))
-            {
-                contract.Analyze(call, arguments, diagnostics, bindings);
-                return true;
-            }
         }
 
         return false;
@@ -260,13 +229,17 @@ internal static class StaticContractEngine
             "json" => StaticDataModuleContractFamily.AnalyzeJsonKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "csv" => StaticDataModuleContractFamily.AnalyzeCsvKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "copy" => StaticDataModuleContractFamily.AnalyzeCopyKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
+            "collections" when targetName == LythonKnownCallableSignatures.Collections.DefaultDict.Name &&
+                call.Target is IdentifierExpressionSyntax { Name: "defaultdict" } or
+                    MemberExpressionSyntax { Target: IdentifierExpressionSyntax { Name: "collections" }, MemberName: "defaultdict" }
+                => AnalyzeDefaultDictFactory(arguments, diagnostics, bindings),
             "functools" when call.Target is MemberExpressionSyntax { Target: IdentifierExpressionSyntax { Name: "functools" } }
                 => AnalyzeFunctoolsArgumentTypes(targetName, arguments, diagnostics, bindings),
             "random" => StaticDataModuleContractFamily.AnalyzeRandomKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "difflib" => StaticDataModuleContractFamily.AnalyzeDifflibKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "pkgutil" => StaticDataModuleContractFamily.AnalyzePkgutilKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "re" => StaticRegexArgumentContracts.AnalyzeKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
-            "argparse" => StaticArgparseContractFamily.AnalyzeKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
+            "argparse" => StaticArgparseContractFamily.AnalyzeKnownCallArgumentTypes(targetName, call, arguments, diagnostics, bindings),
             "subprocess" => StaticProcessContractFamily.AnalyzeKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "pathlib" => StaticFilesystemContractFamily.AnalyzePathlibKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "os" => StaticFilesystemContractFamily.AnalyzeOsKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
@@ -359,17 +332,6 @@ internal static class StaticContractEngine
         return result.Kind == AbstractValueKind.Never ? AbstractValue.Unknown(span) : result;
     }
 
-    private static bool IsDefaultDictCall(CallExpressionSyntax call)
-        => call.Target is IdentifierExpressionSyntax { Name: "defaultdict" } or
-            MemberExpressionSyntax { Target: IdentifierExpressionSyntax { Name: "collections" }, MemberName: "defaultdict" };
-
-    private static bool IsArgumentParserConstructorCall(CallExpressionSyntax call)
-        => call.Target is MemberExpressionSyntax
-        {
-            Target: IdentifierExpressionSyntax { Name: "argparse" },
-            MemberName: "ArgumentParser"
-        };
-
     private static bool IsSysStreamWriteCall(CallExpressionSyntax call)
         => call.Target is MemberExpressionSyntax
         {
@@ -381,17 +343,14 @@ internal static class StaticContractEngine
             MemberName: "write"
         };
 
-    private static void AnalyzeDefaultDictCall(CallExpressionSyntax call, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
+    private static bool AnalyzeDefaultDictFactory(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "default_factory", "LA3048", "defaultdict default_factory must be callable or None.", diagnostics, bindings);
-    }
+        if (!arguments.TryResolveValue(0, "default_factory", bindings, out var expression, out var value) ||
+            value.Kind == AbstractValueKind.None || !value.IsLiteralLike)
+            return false;
 
-    private static void AnalyzeArgumentParserConstructorCall(CallExpressionSyntax call, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        StaticContractChecks.AnalyzeKnownStringOrNoneArgument(arguments, 0, "prog", "LA3088", "argparse.ArgumentParser(..., prog=...) expects prog to be a string or None when it is statically known.", diagnostics, bindings);
-        StaticContractChecks.AnalyzeKnownStringOrNoneArgument(arguments, 1, "usage", "LA3088", "argparse.ArgumentParser(..., usage=...) expects usage to be a string or None when it is statically known.", diagnostics, bindings);
-        StaticContractChecks.AnalyzeKnownStringOrNoneArgument(arguments, 2, "description", "LA3088", "argparse.ArgumentParser(..., description=...) expects description to be a string or None when it is statically known.", diagnostics, bindings);
-        StaticContractChecks.AnalyzeKnownStringOrNoneArgument(arguments, 3, "epilog", "LA3088", "argparse.ArgumentParser(..., epilog=...) expects epilog to be a string or None when it is statically known.", diagnostics, bindings);
+        AddDiagnostic(diagnostics, "LA3048", "defaultdict default_factory must be callable or None.", expression.Span);
+        return true;
     }
 
     private static bool AnalyzeFunctoolsArgumentTypes(string targetName, ConcreteCallArguments arguments,
@@ -448,11 +407,6 @@ internal static class StaticContractEngine
                 expression is not NoneLiteralExpressionSyntax && value.IsLiteralLike)
                 AddDiagnostic(diagnostics, "LA3085", message, expression.Span);
         }
-    }
-
-    private static void AnalyzeSysStreamWriteCall(CallExpressionSyntax call, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        StaticContractChecks.AnalyzeTextBoundaryStringArgument(arguments, 0, "text", "LA3046", "Text-only host APIs do not accept bytes; Lython host boundaries are UTF-8 text-shaped only.", diagnostics, bindings);
     }
 
 }

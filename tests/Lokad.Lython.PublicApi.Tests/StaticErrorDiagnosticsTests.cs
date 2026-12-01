@@ -5,6 +5,63 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class StaticErrorDiagnosticsTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConstructorDiagnosticsUseBoundModulesAndExpandedValues(bool asynchronous)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+import argparse
+import collections
+from collections import defaultdict, defaultdict as alias
+
+factory = [list]
+values = defaultdict(*factory)
+values['key'].append(1)
+no_factory = [None]
+print(values['key'], collections.defaultdict(*no_factory).default_factory)
+settings = ['tool']
+print(argparse.ArgumentParser(*settings).parse_args([]))
+try:
+    alias(1)
+except TypeError:
+    print('runtime')
+
+def defaultdict(n):
+    return n + 1
+
+class Custom:
+    def defaultdict(self, n):
+        return n + 2
+    def ArgumentParser(self, n):
+        return n + 3
+
+collections = Custom()
+argparse = collections
+print(defaultdict(1), collections.defaultdict(1), argparse.ArgumentParser(1))
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("[1] None\nNamespace()\nruntime\n2 3 4\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData("from collections import defaultdict\ndefaultdict(*[1])", "LA3048")]
+    [InlineData("from collections import defaultdict\ndefaultdict(1, {}, 3)", "LA3151")]
+    [InlineData("import argparse\nargparse.ArgumentParser(*[1])", "LA3088")]
+    [InlineData("from argparse import ArgumentParser\nArgumentParser(*[1])", "LA3158")]
+    public void ConstructorDiagnosticsReportTheSingleRelevantError(string source, string code)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(code, Assert.Single(compiled.Diagnostics).Code);
+    }
+
     [Fact]
     public void OpenLiteralContracts_ReportCompileErrors()
     {

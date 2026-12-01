@@ -934,48 +934,31 @@ internal sealed partial class LythonRuntime
         }
 
         private static object GeometricMean(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => GeometricMeanCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+        private static ValueTask<object> GeometricMeanAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => GeometricMeanCoreAsync(arguments, span, context, true);
+
+        private static async ValueTask<object> GeometricMeanCoreAsync(object[] arguments, LythonSourceSpan span,
+            ExecutionContext context, bool asynchronous)
         {
+            const string owner = "statistics.geometric_mean";
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = GetNumericValuesFromData(arguments, "statistics.geometric_mean", span, context, scratch);
+            var values = asynchronous
+                ? await GetNumericValuesFromDataAsync(arguments, owner, span, context, scratch).ConfigureAwait(false)
+                : GetNumericValuesFromData(arguments, owner, span, context, scratch);
             var logTotal = 0.0;
+            var hasZero = false;
             foreach (var value in values)
             {
+                context.CheckExecution(span);
                 if (value < 0)
-                {
                     throw StatisticsError("geometric mean does not support negative values", span);
-                }
-
-                if (value == 0.0)
-                {
-                    return 0.0;
-                }
-
-                logTotal += Math.Log(value);
+                if (value == 0.0) hasZero = true;
+                else logTotal += Math.Log(value);
             }
 
-            return Math.Exp(logTotal / values.Count);
-        }
-
-        private static async ValueTask<object> GeometricMeanAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-        {
-            using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = await GetNumericValuesFromDataAsync(arguments, "statistics.geometric_mean", span, context, scratch).ConfigureAwait(false);
-            var logTotal = 0.0;
-            foreach (var value in values)
-            {
-                if (value < 0)
-                {
-                    throw StatisticsError("geometric mean does not support negative values", span);
-                }
-
-                if (value == 0.0)
-                {
-                    return 0.0;
-                }
-
-                logTotal += Math.Log(value);
-            }
-
+            if (hasZero) return double.IsFinite(logTotal) ? 0.0 : double.NaN;
             return Math.Exp(logTotal / values.Count);
         }
 
@@ -1004,7 +987,15 @@ internal sealed partial class LythonRuntime
             => DispersionAsync(arguments, "statistics.variance", span, context, true, false, true);
 
         private static object Quantiles(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => QuantilesCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+        private static ValueTask<object> QuantilesAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => QuantilesCoreAsync(arguments, span, context, true);
+
+        private static async ValueTask<object> QuantilesCoreAsync(object[] arguments, LythonSourceSpan span,
+            ExecutionContext context, bool asynchronous)
         {
+            const string owner = "statistics.quantiles";
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
             // Sized-empty keeps the historical text (the shared objects drain
             // below reports it with a different qualifier).
@@ -1014,7 +1005,9 @@ internal sealed partial class LythonRuntime
             }
 
             var source = arguments.Length <= 1 ? arguments : new[] { arguments[0] };
-            var originals = GetNumericObjects(source, "statistics.quantiles", span, context, scratch);
+            var originals = asynchronous
+                ? await GetNumericObjectsAsync(source, owner, span, context, scratch).ConfigureAwait(false)
+                : GetNumericObjects(source, owner, span, context, scratch);
             var n = arguments.Length >= 2 && arguments[1] is not PyNone
                 ? ExpectPositivePartitionCount(arguments[1], "statistics.quantiles(..., n=...)", span)
                 : 4;
@@ -1037,7 +1030,8 @@ internal sealed partial class LythonRuntime
             var values = CreateNumericBuffer<double>(originals.Count, scratch, span);
             foreach (var original in originals)
             {
-                values.Add(ExpectRealForStatistics(original, "statistics.quantiles", span));
+                context.CheckExecution(span);
+                values.Add(ExpectRealForStatistics(original, owner, span));
             }
 
             ExecutionSort.Sort(values, context, span);
@@ -1058,76 +1052,6 @@ internal sealed partial class LythonRuntime
             var outputCount = n - 1;
             context.CheckExecution(span);
             var cutPoints = new PyList(outputCount, context.MemoryGovernor, span);
-            var count = values.Count;
-            for (var i = 1; i < n; i++)
-            {
-                var value = method == "inclusive"
-                    ? InterpolateInclusiveQuantile(values, i, n)
-                    : InterpolateExclusiveQuantile(values, i, n);
-                cutPoints.Add(value);
-                if ((i & 63) == 0)
-                {
-                    context.CheckExecution(span);
-                }
-            }
-
-            return cutPoints;
-        }
-
-        private static async ValueTask<object> QuantilesAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-        {
-            using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            // Same empty checks as the synchronous twin above.
-            if (arguments.Length > 0 && arguments[0] is IReadOnlyCollection<object> sized && sized.Count == 0)
-            {
-                throw StatisticsError("statistics.quantiles requires at least one data point.", span);
-            }
-
-            var source = arguments.Length <= 1 ? arguments : new[] { arguments[0] };
-            var originals = await GetNumericObjectsAsync(source, "statistics.quantiles", span, context, scratch).ConfigureAwait(false);
-            var n = arguments.Length >= 2 && arguments[1] is not PyNone
-                ? ExpectPositivePartitionCount(arguments[1], "statistics.quantiles(..., n=...)", span)
-                : 4;
-            // CPython returns the single data point itself (original type) n-1
-            // times, before validating the method.
-            if (originals.Count == 1)
-            {
-                context.CheckExecution(span);
-                var single = new PyList(n - 1, context.MemoryGovernor, span);
-                for (var i = 1; i < n; i++)
-                {
-                    if ((i & 1023) == 0) context.CheckExecution(span);
-                    single.Add(originals[0]);
-                }
-
-                return single;
-            }
-            // Cut points interpolate over doubles (true-division floats like
-            // CPython); the originals above only serve the single-point case.
-            var values = CreateNumericBuffer<double>(originals.Count, scratch, span);
-            foreach (var original in originals)
-            {
-                values.Add(ExpectRealForStatistics(original, "statistics.quantiles", span));
-            }
-
-            ExecutionSort.Sort(values, context, span);
-            var method = arguments.Length >= 3 && arguments[2] is not PyNone
-                ? RuntimeArgumentValidation.ExpectString(arguments[2], "statistics.quantiles(..., method=...)", span)
-                : "exclusive";
-            if (method != "exclusive" && method != "inclusive")
-            {
-                throw new LythonRuntimeException("ValueError", $"Unknown method: '{method}'", span);
-            }
-
-            if (n == 1)
-            {
-                return new PyList([], context.MemoryGovernor, span);
-            }
-
-            var outputCount = n - 1;
-            context.CheckExecution(span);
-            var cutPoints = new PyList(outputCount, context.MemoryGovernor, span);
-            var count = values.Count;
             for (var i = 1; i < n; i++)
             {
                 var value = method == "inclusive"
@@ -1496,23 +1420,35 @@ internal sealed partial class LythonRuntime
         }
 
         private static List<object> GetNumericObjects(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
+            => GetNumericObjectsCoreAsync(arguments, owner, span, context, scratch, false).GetAwaiter().GetResult();
+
+        private static ValueTask<List<object>> GetNumericObjectsAsync(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
+            => GetNumericObjectsCoreAsync(arguments, owner, span, context, scratch, true);
+
+        private static async ValueTask<List<object>> GetNumericObjectsCoreAsync(object[] arguments, string owner,
+            LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch, bool asynchronous)
         {
             if (arguments.Length != 1)
             {
                 throw new LythonRuntimeException("TypeError", $"{owner}(data) expects one iterable argument.", span);
             }
 
-            // Same caller-scoped scratch shape as the doubles drain: the objects
-            // list is required scratch for selection with no governed adopter.
-            // Payloads stay owned elsewhere; only reference slots reserve here,
-            // released on every exit path instead of stranding.
-            var values = CreateNumericBuffer<object>(arguments[0] is IReadOnlyCollection<object> sized ? sized.Count : 0, scratch, span);
+            // The caller's scratch owns the list's reference slots. Payloads
+            // stay with their existing owners.
+            var source = arguments[0];
+            var values = CreateNumericBuffer<object>(source is IReadOnlyCollection<object> sized ? sized.Count : 0, scratch, span);
 
-            foreach (var value in PyIteration.Cursor.Create(arguments[0], span, context))
+            using (var cursor = asynchronous ? PyIteration.Cursor.CreateForAsyncPull(source, span, context)
+                : PyIteration.Cursor.Create(source, span, context))
             {
-                GrowNumericBuffer(values, scratch, span);
-                values.Add(value);
-                context.CheckExecution(span);
+                while (true)
+                {
+                    var item = asynchronous ? await cursor.TryMoveNextAsync().ConfigureAwait(false) : cursor.TryMoveNext();
+                    if (!item.HasValue) break;
+                    GrowNumericBuffer(values, scratch, span);
+                    values.Add(item.Value);
+                    context.CheckExecution(span);
+                }
             }
 
             if (values.Count == 0)
@@ -1522,35 +1458,7 @@ internal sealed partial class LythonRuntime
 
             foreach (var value in values)
             {
-                _ = ExpectRealForStatistics(value, owner, span);
-            }
-
-            return values;
-        }
-
-        private static async ValueTask<List<object>> GetNumericObjectsAsync(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
-        {
-            if (arguments.Length != 1)
-            {
-                throw new LythonRuntimeException("TypeError", $"{owner}(data) expects one iterable argument.", span);
-            }
-
-            var values = CreateNumericBuffer<object>(arguments[0] is IReadOnlyCollection<object> sized ? sized.Count : 0, scratch, span);
-
-            await foreach (var value in PyIteration.Cursor.ForAsyncEnumeration(arguments[0], span, context).ConfigureAwait(false))
-            {
-                GrowNumericBuffer(values, scratch, span);
-                values.Add(value);
                 context.CheckExecution(span);
-            }
-
-            if (values.Count == 0)
-            {
-                throw StatisticsError($"{owner}(data) requires at least one data point.", span);
-            }
-
-            foreach (var value in values)
-            {
                 _ = ExpectRealForStatistics(value, owner, span);
             }
 
@@ -1564,25 +1472,17 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", $"{owner}(data) expects one iterable argument.", span);
             }
 
-            if (arguments.Length > 1)
-            {
-            }
-
             return GetNumericValuesFromIterable(arguments[0], owner, span, context, scratch);
         }
 
-        private static async ValueTask<List<double>> GetNumericValuesFromDataAsync(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
+        private static ValueTask<List<double>> GetNumericValuesFromDataAsync(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
         {
             if (arguments.Length < 1)
             {
                 throw new LythonRuntimeException("TypeError", $"{owner}(data) expects one iterable argument.", span);
             }
 
-            if (arguments.Length > 1)
-            {
-            }
-
-            return await GetNumericValuesFromIterableAsync(arguments[0], owner, span, context, scratch).ConfigureAwait(false);
+            return GetNumericValuesFromIterableAsync(arguments[0], owner, span, context, scratch);
         }
 
         private static List<double> GetNumericValuesFromIterable(object data, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)

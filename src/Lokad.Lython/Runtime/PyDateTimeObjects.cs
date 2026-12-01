@@ -218,7 +218,9 @@ internal sealed class PyDate : IPyTruthyValue, IPyHashableValue, IPyRenderableVa
 
     public int GetPyHashCode() => HashCode.Combine(Value.DayNumber);
 
-    public int Weekday() => ((int)Value.DayOfWeek + 6) % 7;
+    internal static int ToPythonWeekday(DayOfWeek day) => ((int)day + 6) % 7;
+
+    public int Weekday() => ToPythonWeekday(Value.DayOfWeek);
 
     public int IsoWeekday() => Weekday() + 1;
 

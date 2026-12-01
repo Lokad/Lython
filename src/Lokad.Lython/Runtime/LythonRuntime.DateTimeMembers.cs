@@ -268,9 +268,9 @@ internal sealed partial class LythonRuntime
                 "date" => BoundCallable.CreateNoArguments(dateTime, "datetime.date", static (receiver, span, context) => PyDateTimeOps.OwnDateTimeValue(receiver.DatePart(), context, span)),
                 "time" => BoundCallable.CreateNoArguments(dateTime, "datetime.time", static (receiver, span, context) => PyDateTimeOps.OwnDateTimeValue(receiver.NaiveTimePart(), context, span)),
                 "timetz" => BoundCallable.CreateNoArguments(dateTime, "datetime.timetz", static (receiver, span, context) => PyDateTimeOps.OwnDateTimeValue(receiver.TimePart(), context, span)),
-                "weekday" => BoundCallable.CreateNoArguments(dateTime, "datetime.weekday", static (receiver, _, _) => new BigInteger(receiver.DatePart().Weekday())),
-                "isoweekday" => BoundCallable.CreateNoArguments(dateTime, "datetime.isoweekday", static (receiver, _, _) => new BigInteger(receiver.DatePart().IsoWeekday())),
-                "isocalendar" => BoundCallable.CreateNoArguments(dateTime, "datetime.isocalendar", static (receiver, span, context) => PyDateTimeOps.IsoCalendar(receiver.DatePart().Value, context, span)),
+                "weekday" => BoundCallable.CreateNoArguments(dateTime, "datetime.weekday", static (receiver, _, _) => new BigInteger(PyDate.ToPythonWeekday(receiver.Value.DayOfWeek))),
+                "isoweekday" => BoundCallable.CreateNoArguments(dateTime, "datetime.isoweekday", static (receiver, _, _) => new BigInteger(PyDate.ToPythonWeekday(receiver.Value.DayOfWeek) + 1)),
+                "isocalendar" => BoundCallable.CreateNoArguments(dateTime, "datetime.isocalendar", static (receiver, span, context) => PyDateTimeOps.IsoCalendar(DateOnly.FromDateTime(receiver.Value), context, span)),
                 "toordinal" => BoundCallable.CreateNoArguments(dateTime, "datetime.toordinal", static (receiver, _, _) => receiver.ToOrdinal()),
                 "timetuple" => BoundCallable.CreateNoArguments(
                     dateTime,
@@ -320,7 +320,10 @@ internal sealed partial class LythonRuntime
                     };
 
                     context.CheckExecution(span);
-                    return PyDateTimeOps.OwnDateTimeValue(PyDateTimeOps.Astimezone(dateTime, targetTimezone, context.State.ReadHostLocalNow().Offset, span), context, span);
+                    var localOffset = dateTime.TzInfo is null || targetTimezone is null
+                        ? context.State.ReadHostLocalNow().Offset : TimeSpan.Zero;
+                    var converted = PyDateTimeOps.Astimezone(dateTime, targetTimezone, localOffset, span);
+                    return ReferenceEquals(converted, dateTime) ? converted : PyDateTimeOps.OwnDateTimeValue(converted, context, span);
                 }, DateTimeAstimezoneSignature),
                 "isoformat" => BoundCallable.CreateWithPresence((bound, span, context) =>
                 {

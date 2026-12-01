@@ -102,6 +102,69 @@ public sealed class DateTimeBoundaryTests
         Assert.Equal(new System.Numerics.BigInteger[] { 2024, 1, 2 }, Assert.IsAssignableFrom<IEnumerable<object>>(result.ReturnValue).Cast<System.Numerics.BigInteger>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AstimezoneReadsLocalClockOnlyForLocalOffsetsAndKeepsExistingOwner(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import datetime, time
+            offset = datetime.timedelta(hours=2)
+            zone = datetime.timezone(offset)
+            equal_zone = datetime.timezone(offset)
+            aware = datetime.datetime(2024, 1, 1, 12, tzinfo=zone, fold=1)
+            convert = aware.astimezone
+            time.time()
+            alias = convert(zone)
+            time.time()
+            distinct = convert(equal_zone)
+            print(alias is aware, alias.fold, distinct is aware, distinct.fold)
+            print(convert(datetime.UTC).isoformat())
+            print(convert().isoformat())
+            naive = datetime.datetime(2024, 1, 1, 12)
+            print(naive.astimezone(datetime.UTC).isoformat())
+            """);
+        Assert.True(script.IsValid);
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        var host = new ClockReadingHost(budget);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("True 1 False 0\n2024-01-01T10:00:00+00:00\n2024-01-01T07:00:00-03:00\n2024-01-01T15:00:00+00:00\n",
+                result.StandardOutput);
+            Assert.Equal(2, host.LocalReads);
+            Assert.Equal(2, host.UtcReservations.Count);
+            Assert.Equal(host.UtcReservations[0], host.UtcReservations[1]);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    private sealed class ClockReadingHost(LythonMemoryBudget budget) : ILythonHost
+    {
+        public string Cwd => "/";
+        public int LocalReads { get; private set; }
+        public List<long> UtcReservations { get; } = [];
+
+        public DateTimeOffset LocalNow
+        {
+            get { LocalReads++; return DateTimeOffset.UnixEpoch.ToOffset(TimeSpan.FromHours(-3)); }
+        }
+
+        public DateTimeOffset UtcNow
+        {
+            get { UtcReservations.Add(budget.ReservedBytes); return DateTimeOffset.UnixEpoch; }
+        }
+
+        public ValueTask<bool> ExistsAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<string>> ListDirAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask MkDirAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask RemoveAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+    }
+
     [Fact]
     public async Task RefusedConversionRemainsTerminalAfterSuspension()
     {

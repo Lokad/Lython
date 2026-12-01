@@ -7,18 +7,36 @@ internal static class StaticArgparseContractFamily
 {
     public static bool AnalyzeKnownCallArgumentTypes(
         string targetName,
+        CallExpressionSyntax call,
         ConcreteCallArguments arguments,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
         if (string.Equals(targetName, LythonKnownCallableSignatures.Argparse.ArgumentParser.Name, StringComparison.Ordinal))
         {
-            var emitted = false;
-            emitted |= AnalyzeStringOrNoneArgument(arguments, 0, "prog", "argparse.ArgumentParser(..., prog=...) expects a string or None.", diagnostics, bindings);
-            emitted |= AnalyzeStringOrNoneArgument(arguments, 1, "usage", "argparse.ArgumentParser(..., usage=...) expects a string or None.", diagnostics, bindings);
-            emitted |= AnalyzeStringOrNoneArgument(arguments, 2, "description", "argparse.ArgumentParser(..., description=...) expects a string or None.", diagnostics, bindings);
-            emitted |= AnalyzeStringOrNoneArgument(arguments, 3, "epilog", "argparse.ArgumentParser(..., epilog=...) expects a string or None.", diagnostics, bindings);
+            var direct = call.Target is MemberExpressionSyntax
+            {
+                Target: IdentifierExpressionSyntax { Name: "argparse" }, MemberName: "ArgumentParser"
+            };
+            var emitted = AnalyzeParserText(0, "prog");
+            emitted |= AnalyzeParserText(1, "usage");
+            emitted |= AnalyzeParserText(2, "description");
+            emitted |= AnalyzeParserText(3, "epilog");
             return emitted;
+
+            bool AnalyzeParserText(int position, string keyword)
+            {
+                if (!TryGetArgument(arguments, position, keyword, bindings, out var expression, out var value) ||
+                    IsUnknown(value) || value.IsStringLike || value.Kind == AbstractValueKind.None)
+                    return false;
+
+                // Preserve the established direct-literal diagnostic once per argument.
+                if (direct && value.IsLiteralLike)
+                    AddDiagnostic(diagnostics, "LA3088", $"argparse.ArgumentParser(..., {keyword}=...) expects {keyword} to be a string or None when it is statically known.", expression.Span);
+                else
+                    AddDiagnostic(diagnostics, "LA3158", $"argparse.ArgumentParser(..., {keyword}=...) expects a string or None.", DiagnosticSpan(expression, value));
+                return true;
+            }
         }
 
         if (string.Equals(targetName, LythonKnownCallableSignatures.Argparse.FileType.Name, StringComparison.Ordinal))
