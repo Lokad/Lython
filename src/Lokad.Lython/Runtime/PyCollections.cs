@@ -64,19 +64,39 @@ internal sealed class PyDefaultDict : IEnumerable<KeyValuePair<object, object>>,
     public object GetOrCreate(object key, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
         using var _ambientScope = PyStructuralGuard.PushAmbient(context, span);
-        _items.AttachMemoryGovernor(context.MemoryGovernor, span);
+        AttachMemoryGovernor(context.MemoryGovernor, span);
         if (_items.TryGetValue(key, out var value))
         {
             return value;
         }
 
-        var created = DefaultFactory switch
+        return PublishFactoryValue(key, RequireFactory(key, span).Invoke([], span, context), context, span);
+    }
+
+    internal async ValueTask<object> GetOrCreateAsync(object key, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    {
+        context.CheckExecution(span);
+        AttachMemoryGovernor(context.MemoryGovernor, span);
+        var (found, value) = await _items.TryGetKeyAsync(key, context, span).ConfigureAwait(false);
+        if (found) return value;
+
+        var created = await RequireFactory(key, span).InvokeAsync([], span, context).ConfigureAwait(false);
+        using var ambient = PyStructuralGuard.PushAmbient(context, span);
+        return PublishFactoryValue(key, created, context, span);
+    }
+
+    private LythonRuntime.ICallable RequireFactory(object key, LythonSourceSpan span)
+        => DefaultFactory switch
         {
             PyNone => throw RuntimeErrors.MissingKey(key, span),
-            LythonRuntime.ICallable callable => LythonRuntime.RuntimeValue(callable.Invoke([], span, context)),
-            _ => throw new LythonRuntimeException("TypeError", "defaultdict default_factory must be callable or None.", span)
+            LythonRuntime.ICallable callable => callable,
+            _ => throw new LythonRuntimeException("TypeError", "defaultdict default_factory must be callable or None.", span),
         };
 
+    private object PublishFactoryValue(object key, object value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    {
+        context.CheckExecution(span);
+        var created = LythonRuntime.RuntimeValue(value);
         _items.SetItem(key, created);
         context.CheckExecution(span);
         return created;

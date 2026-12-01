@@ -886,24 +886,26 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
     // factory (storing the result) and counter misses yield zero, stopping the
     // chain in both cases like CPython. Plain misses continue onward.
     internal object GetSubscript(object index, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+        => GetSubscriptAsync(index, span, context, asynchronous: false).GetAwaiter().GetResult();
+
+    internal ValueTask<object> GetSubscriptAsync(object index, LythonSourceSpan span,
+        LythonRuntime.ExecutionContext context, bool asynchronous = true)
     {
         using var _ambientScope = PyStructuralGuard.PushAmbient(context, span);
         var key = LythonRuntime.ValidateDictionaryKey(index, span);
         foreach (var map in Maps)
         {
+            if (map is PyDefaultDict defaults)
+                return asynchronous ? defaults.GetOrCreateAsync(key, context, span) : new(defaults.GetOrCreate(key, context, span));
+
             if (map.TryGetValue(key, out var value))
             {
-                return value;
+                return new(value);
             }
 
             if (map is PyCounter counter)
             {
-                return counter.GetCount(key);
-            }
-
-            if (map is PyDefaultDict defaultdict)
-            {
-                return defaultdict.GetOrCreate(key, context, span);
+                return new(counter.GetCount(key));
             }
         }
 
@@ -1344,6 +1346,13 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
             context.CheckExecution(span);
             var bound = CallBinder.BindNamedArguments(arguments, span, GetItemCallSignature, PythonCallableKind.Method);
             return LythonRuntime.ReadSubscriptValue(_owner, bound[0], span, context);
+        }
+
+        public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+        {
+            context.CheckExecution(span);
+            var bound = CallBinder.BindNamedArguments(arguments, span, GetItemCallSignature, PythonCallableKind.Method);
+            return _owner.GetSubscriptAsync(bound[0], span, context);
         }
     }
 

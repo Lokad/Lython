@@ -243,6 +243,84 @@ public sealed class DelayedHostCompositionTests
             new List<object?> { new BigInteger(4), new BigInteger(1) });
     }
 
+    [Theory]
+    [InlineData("d[key]")]
+    [InlineData("d.__getitem__(key)")]
+    [InlineData("operator.getitem(d, key)")]
+    [InlineData("ChainMap(d, {key: ['parent']})[key]")]
+    [InlineData("ChainMap(d).__getitem__(key)")]
+    [InlineData("d[1:2]", "slice(1, 2)")]
+    public async Task DefaultDictSubscriptionAwaitsFactoryAndPublishesItsValue(string lookup, string key = "'value'")
+    {
+        await AssertAsyncMatchesSync($$"""
+            from collections import ChainMap, defaultdict
+            import operator
+            key = {{key}}
+            calls = []
+            def failing():
+                with open('/r.txt') as source:
+                    source.readline()
+                raise ValueError('factory failed')
+            def factory():
+                calls.append('factory')
+                with open('/r.txt') as source:
+                    result = [source.readline()]
+                d[key] = ['reentrant write']
+                d.default_factory = None
+                return result
+            d = defaultdict(failing)
+            assert d.get(key) is None
+            try: d[key]
+            except ValueError as error: assert str(error) == 'factory failed'
+            else: raise AssertionError('factory succeeded')
+            assert key not in d
+            d.default_factory = factory
+            value = {{lookup}}
+            assert value is d[key]
+            assert calls == ['factory']
+            return value
+            """, new List<object?> { "3\n" });
+    }
+
+    [Fact]
+    public async Task CancelledDefaultDictFactoryReturnsTheBorrowedAllowance()
+    {
+        using var script = new LythonEngine().Compile("""
+            from collections import defaultdict
+            def factory():
+                with open('/paused') as source:
+                    return source.read()
+            d = defaultdict(factory)
+            d['value']
+            print('published')
+            """);
+        Assert.True(script.IsValid);
+        var host = new DelayedLythonHost();
+        host.SeedFile("/paused", "pending");
+        var reached = host.PauseReadUntilCancellation("/paused");
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using var cancellation = new CancellationTokenSource();
+        var pending = script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget }, cancellation.Token);
+        LythonExecutionResult? result = null;
+        try
+        {
+            Assert.Same(reached, await Task.WhenAny(reached, pending).WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.False(pending.IsCompleted);
+            Assert.True(budget.ReservedBytes > 0);
+            cancellation.Cancel();
+            result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+            Assert.Empty(result.StandardOutput);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            (result ?? await pending.WaitAsync(TimeSpan.FromSeconds(10))).Dispose();
+        }
+        Assert.Equal(1, host.ClosedFileCount);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
     [Fact]
     public async Task DequeFromSuspendingIteratorComposes()
     {

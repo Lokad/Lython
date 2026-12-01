@@ -248,6 +248,10 @@ internal sealed partial class LythonRuntime
             var found = await dictionary.TryGetKeyAsync(key, context, span).ConfigureAwait(false);
             return found.Found ? found.Value : throw RuntimeErrors.MissingKey(key, span);
         }
+        if (target is PyDefaultDict defaults)
+            return await defaults.GetOrCreateAsync(ValidateDictionaryKey(index, span), context, span).ConfigureAwait(false);
+        if (target is PyChainMap chain)
+            return await chain.GetSubscriptAsync(index, span, context).ConfigureAwait(false);
         if (target is ElementTreeModule.Element element)
             return await ElementTreeModule.ReadIndexAsync(element, index, context, span, true).ConfigureAwait(false);
         if (target is ReMatchObject match)
