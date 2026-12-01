@@ -6,24 +6,22 @@ namespace Lokad.Lython.Runtime;
 // exposes a CLR stream, and async descriptors and methods keep their suspension.
 internal static class PyBinaryStream
 {
-    internal static async ValueTask<object> CallAsync(object stream, string name, object[] arguments,
+    internal static async ValueTask<object> CallAsync(object stream, string name, CallArgumentValue[] arguments,
         LythonSourceSpan span, LythonRuntime.ExecutionContext context, bool asynchronous)
     {
         var member = asynchronous
             ? await PyTextStream.ResolveMemberAsync(stream, name, span, context).ConfigureAwait(false)
             : PyTextStream.ResolveMember(stream, name, span, context);
-        var values = arguments.Select(CallArgumentValue.Positional).ToArray();
-        var value = asynchronous
-            ? await LythonRuntime.InvokeCallableTargetAsync(member, span, span, context,
-                () => ValueTask.FromResult(values)).ConfigureAwait(false)
-            : LythonRuntime.InvokeCallableTarget(member, span, span, context, () => values);
-        return value;
+        return asynchronous
+            ? await LythonRuntime.InvokeCallableTargetAsync(member, span, span, context, arguments).ConfigureAwait(false)
+            : LythonRuntime.InvokeCallableTarget(member, span, span, context, () => arguments);
     }
 
     internal static async ValueTask<PyBytes> ReadAsync(object stream, int size,
         LythonSourceSpan span, LythonRuntime.ExecutionContext context, bool asynchronous)
     {
-        var value = await CallAsync(stream, "read", [new BigInteger(size)], span, context, asynchronous).ConfigureAwait(false);
+        var value = await CallAsync(stream, "read", [CallArgumentValue.Positional(new BigInteger(size))],
+            span, context, asynchronous).ConfigureAwait(false);
         if (value is not PyBytes bytes)
             throw new LythonRuntimeException("TypeError", "binary stream read() must return bytes", span);
         if (bytes.Length > size)

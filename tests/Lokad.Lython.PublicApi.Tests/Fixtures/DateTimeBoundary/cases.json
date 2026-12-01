@@ -1,5 +1,11 @@
 [
   {
+    "Name": "astimezone-checks-utc-and-target-range",
+    "Source": "from datetime import datetime, timedelta, timezone, UTC\nfor boundary, hour in ((datetime.min, 1), (datetime.max, -1)):\n source=timezone(timedelta(hours=hour))\n value=boundary.replace(tzinfo=source, fold=1)\n equal=timezone(timedelta(hours=hour))\n farther=timezone(timedelta(hours=hour*2))\n print(source is equal, value.astimezone(source) is value, value.astimezone(source).fold)\n for target in (equal, farther, UTC):\n  try: print(value.astimezone(target))\n  except OverflowError as error: print(error)\nfor boundary, hour in ((datetime.min, -1), (datetime.max, 1)):\n try: print(boundary.replace(tzinfo=UTC).astimezone(timezone(timedelta(hours=hour))))\n except OverflowError as error: print(error)",
+    "StandardOutput": "False True 1\ndate value out of range\ndate value out of range\ndate value out of range\nFalse True 1\ndate value out of range\ndate value out of range\ndate value out of range\ndate value out of range\ndate value out of range\n",
+    "Input": null
+  },
+  {
     "Name": "aware-time-midnight",
     "Source": "import datetime\na=datetime.time(0,tzinfo=datetime.timezone(datetime.timedelta(hours=1)))\nb=datetime.time(23,tzinfo=datetime.timezone.utc)\nprint(a==b,a<b,len({a,b}),{a:'a',b:'b'}[a])",
     "StandardOutput": "False True 2 a\n",

@@ -29,7 +29,7 @@ function Add-Issue([System.Collections.Generic.List[string]] $issues, [string] $
 
 function Read-JsonFile([string] $path) {
     try {
-        return Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+        return Get-Content -Raw -LiteralPath $path -Encoding utf8 | ConvertFrom-Json
     }
     catch {
         throw "Invalid JSON in $path. $($_.Exception.Message)"
@@ -56,14 +56,18 @@ function Read-ZipEntryText([System.IO.Compression.ZipArchiveEntry] $entry) {
     }
 }
 
-function Validate-WorkbookHygiene(
+function Validate-Workbook(
     [string] $caseId,
     [string] $inputPath,
+    [string[]] $expectedParts,
     [System.Collections.Generic.List[string]] $issues
 ) {
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($inputPath)
+    $archive = $null
     try {
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($inputPath)
+        $parts = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in $archive.Entries) {
+            [void]$parts.Add($entry.FullName)
             if ($entry.Length -eq 0 -or $entry.Length -gt 2MB) {
                 continue
             }
@@ -105,22 +109,20 @@ function Validate-WorkbookHygiene(
                 }
             }
         }
+
+        foreach ($part in $expectedParts) {
+            if (-not $parts.Contains($part)) {
+                Add-Issue $issues "Case '$caseId' expected package part is missing: $part"
+            }
+        }
     }
     catch {
         Add-Issue $issues "Case '$caseId' is not a readable OOXML ZIP package. $($_.Exception.Message)"
     }
     finally {
-        $archive.Dispose()
-    }
-}
-
-function Get-WorkbookEntries([string] $inputPath) {
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($inputPath)
-    try {
-        return @($archive.Entries | ForEach-Object { $_.FullName })
-    }
-    finally {
-        $archive.Dispose()
+        if ($null -ne $archive) {
+            $archive.Dispose()
+        }
     }
 }
 
@@ -208,14 +210,7 @@ foreach ($caseDirectory in $caseDirectories) {
             Add-Issue $issues "Case '$($manifest.id)' input extension does not match kind '$($manifest.kind)'."
         }
 
-        $entries = @(Get-WorkbookEntries $inputPath)
-        foreach ($part in @($manifest.expectedParts)) {
-            if ($entries -notcontains $part) {
-                Add-Issue $issues "Case '$($manifest.id)' expected package part is missing: $part"
-            }
-        }
-
-        Validate-WorkbookHygiene $manifest.id $inputPath $issues
+        Validate-Workbook $manifest.id $inputPath $manifest.expectedParts $issues
     }
 
     $caseById[$manifest.id] = [pscustomobject]@{
@@ -299,20 +294,8 @@ foreach ($caseId in $caseById.Keys) {
     }
 }
 
-$testFile = Join-Path $repoRoot "tests/Lokad.Lython.Tests/OpenPyxlModuleFunctionTests.cs"
-if (Test-Path -LiteralPath $testFile) {
-    $testText = Get-Content -Raw -LiteralPath $testFile
-    foreach ($match in [regex]::Matches($testText, 'FixtureBytes\("(?<name>[^"]+)"\)')) {
-        $name = $match.Groups["name"].Value
-        $caseId = [System.IO.Path]::GetFileNameWithoutExtension($name)
-        if (-not $caseById.ContainsKey($caseId)) {
-            Add-Issue $issues "OpenPyxlModuleFunctionTests references missing fixture '$name'."
-        }
-    }
-}
-
 if ($issues.Count -ne 0) {
-    $issues | ForEach-Object { Write-Error $_ }
+    $issues | ForEach-Object { Write-Error $_ -ErrorAction Continue }
     throw "OpenPyxl fixture validation failed with $($issues.Count) issue(s)."
 }
 

@@ -259,6 +259,59 @@ __lython_file.close()
         Assert.Equal(baseline, budget.ReservedBytes);
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task StdinReadlineAndInputDistinguishEndOfStream(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import sys
+            assert input() == ''
+            assert input() == ''
+            assert sys.stdin.readline() == 'last\n'
+            assert sys.stdin.readline() == ''
+            assert sys.stdin.readline() == ''
+            assert sys.stdin.read() == ''
+            try:
+                input('prompt>')
+            except EOFError as error:
+                print(str(error))
+            else:
+                raise AssertionError('input accepted end of stream')
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+
+        var host = new MockLythonHost();
+        host.SetStandardInput(new TextInputWithExplicitEof());
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("prompt>EOF when reading a line\n", result.StandardOutput);
+    }
+
+    private sealed class TextInputWithExplicitEof : ILythonTextInput, ILythonSynchronousHostCapability
+    {
+        private int _nextLine;
+
+        public bool CompletesSynchronously => true;
+
+        public ValueTask<ReadOnlyMemory<byte>?> ReadLineUtf8Async(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult<ReadOnlyMemory<byte>?>(_nextLine++ switch
+            {
+                0 => "\n"u8.ToArray(),
+                1 => ReadOnlyMemory<byte>.Empty,
+                2 => "last\n"u8.ToArray(),
+                _ => (ReadOnlyMemory<byte>?)null,
+            });
+        }
+
+        public ValueTask<ReadOnlyMemory<byte>> ReadToEndUtf8Async(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(ReadOnlyMemory<byte>.Empty);
+        }
+    }
+
     private sealed class ReusingTextInput : ILythonTextInput, ILythonSynchronousHostCapability
     {
         private readonly byte[] _buffer = new byte[6];

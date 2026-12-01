@@ -88,7 +88,7 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
         return PrependPending(LythonRuntime.DecodeUtf8Text(utf8, _state.MemoryGovernor, span, _state), span);
     }
 
-    public PyString ReadLine(LythonSourceSpan? span)
+    internal async ValueTask<PyString?> ReadLineAsync(LythonSourceSpan? span, bool asynchronous)
     {
         if (TakePendingLine(out var pending)) return pending;
         if (_input is null)
@@ -97,29 +97,10 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
         }
 
         _state.CheckExecution(span);
-        var utf8 = HostOperation.Await(_input, () => _input.ReadLineUtf8Async(_state.CancellationToken), "stdin.readline", span, _state.MemoryGovernor);
-        if (utf8 is null)
-        {
-            throw new LythonRuntimeException("RuntimeError", "standard input reached end-of-stream.", span);
-        }
-        return LythonRuntime.DecodeUtf8Text(utf8.Value, _state.MemoryGovernor, span, _state);
-    }
-
-    public async ValueTask<PyString> ReadLineAsync(LythonSourceSpan? span)
-    {
-        if (TakePendingLine(out var pending)) return pending;
-        if (_input is null)
-        {
-            throw RuntimeErrors.Capability("standard input is not available.", span);
-        }
-
-        _state.CheckExecution(span);
-        var utf8 = await HostOperation.AwaitAsync(() => _input.ReadLineUtf8Async(_state.CancellationToken), "stdin.readline", span, _state.MemoryGovernor).ConfigureAwait(false);
-        if (utf8 is null)
-        {
-            throw new LythonRuntimeException("RuntimeError", "standard input reached end-of-stream.", span);
-        }
-        return LythonRuntime.DecodeUtf8Text(utf8.Value, _state.MemoryGovernor, span, _state);
+        var utf8 = asynchronous
+            ? await HostOperation.AwaitAsync(() => _input.ReadLineUtf8Async(_state.CancellationToken), "stdin.readline", span, _state.MemoryGovernor).ConfigureAwait(false)
+            : HostOperation.Await(_input, () => _input.ReadLineUtf8Async(_state.CancellationToken), "stdin.readline", span, _state.MemoryGovernor);
+        return utf8 is { } bytes ? LythonRuntime.DecodeUtf8Text(bytes, _state.MemoryGovernor, span, _state) : null;
     }
 
     public PyString RenderPython(PyRenderingContext context) => PyString.FromString("<stdin>");

@@ -294,7 +294,7 @@ internal sealed partial class LythonRuntime
                         localOffset = context.State.ReadHostLocalNow().Offset;
                     }
 
-                    return PyDateTimeOps.Timestamp(receiver, localOffset, span);
+                    return PyDateTimeOps.Timestamp(receiver, localOffset);
                 }),
                 "utcoffset" => BoundCallable.CreateNoArguments(
                     dateTime,

@@ -59,13 +59,13 @@ internal sealed partial class LythonRuntime
         private async ValueTask WriteBytesAsync(byte[] bytes, LythonSourceSpan span, bool asynchronous)
         {
             var value = CreateBytes(bytes, CurrentContext, span);
-            await PyBinaryStream.CallAsync(_stream, "write", [value], span, CurrentContext, asynchronous).ConfigureAwait(false);
+            await PyBinaryStream.CallAsync(_stream, "write", [CallArgumentValue.Positional(value)], span, CurrentContext, asynchronous).ConfigureAwait(false);
         }
 
         private async ValueTask PublishNativeOutputAsync(LythonSourceSpan span, bool asynchronous)
         {
             var value = _output.ToPyBytesAndRelease();
-            await PyBinaryStream.CallAsync(_stream, "write", [value], span, CurrentContext, asynchronous).ConfigureAwait(false);
+            await PyBinaryStream.CallAsync(_stream, "write", [CallArgumentValue.Positional(value)], span, CurrentContext, asynchronous).ConfigureAwait(false);
         }
 
         private async ValueTask CompressAsync(ReadOnlyMemory<byte> data, LythonSourceSpan span, bool asynchronous)

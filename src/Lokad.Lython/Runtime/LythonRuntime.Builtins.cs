@@ -149,6 +149,13 @@ internal sealed partial class LythonRuntime
     }
 
     private static object Input(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => InputCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+    private static ValueTask<object> InputAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => InputCoreAsync(arguments, span, context, true);
+
+    private static async ValueTask<object> InputCoreAsync(object[] arguments, LythonSourceSpan span,
+        ExecutionContext context, bool asynchronous)
     {
         if (arguments.Length > 1)
         {
@@ -162,31 +169,13 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", "input(prompt) expects prompt to be a string.", span);
             }
 
-            _ = context.State.Stdout.Write(prompt, span);
+            if (asynchronous) _ = await context.State.Stdout.WriteAsync(prompt, span).ConfigureAwait(false);
+            else _ = context.State.Stdout.Write(prompt, span);
         }
 
-        var line = context.State.Stdin.ReadLine(span);
-        return PyStringOps.TrimTrailingNewline(line);
-    }
-
-    private static async ValueTask<object> InputAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (arguments.Length > 1)
-        {
-            throw new LythonRuntimeException("TypeError", "input([prompt]) expects zero or one string argument.", span);
-        }
-
-        if (arguments.Length == 1)
-        {
-            if (!PyStringOps.TryAsString(arguments[0], out var prompt))
-            {
-                throw new LythonRuntimeException("TypeError", "input(prompt) expects prompt to be a string.", span);
-            }
-
-            _ = await context.State.Stdout.WriteAsync(prompt, span).ConfigureAwait(false);
-        }
-
-        var line = await context.State.Stdin.ReadLineAsync(span).ConfigureAwait(false);
+        var line = await context.State.Stdin.ReadLineAsync(span, asynchronous).ConfigureAwait(false);
+        if (line is null)
+            throw new LythonRuntimeException("EOFError", "EOF when reading a line", span);
         return PyStringOps.TrimTrailingNewline(line);
     }
 

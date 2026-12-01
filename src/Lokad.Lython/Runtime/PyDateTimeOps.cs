@@ -801,27 +801,23 @@ internal static partial class PyDateTimeOps
     public static LythonRuntime.TimeStructTimeValue TimeTuple(DateTime dateTime, int isDst, LythonRuntime.ExecutionContext context, LythonSourceSpan? span)
         => LythonRuntime.TimeStructTimeValue.FromDateTime(dateTime, isDst, PyNone.Instance, PyNone.Instance, context, span);
 
-    public static double Timestamp(PyDateTime dateTime, TimeSpan localOffset, LythonSourceSpan span)
+    public static double Timestamp(PyDateTime dateTime, TimeSpan localOffset)
     {
-        try
-        {
-            var offset = dateTime.TzInfo?.Offset ?? localOffset;
-            return (dateTime.Value.Ticks - offset.Ticks - UnixEpoch.UtcTicks) / (double)TimeSpan.TicksPerSecond;
-        }
-        catch (ArgumentOutOfRangeException ex)
-        {
-            throw new LythonRuntimeException("ValueError", ex.Message, span);
-        }
+        var offset = dateTime.TzInfo?.Offset ?? localOffset;
+        return (dateTime.Value.Ticks - offset.Ticks - UnixEpoch.UtcTicks) / (double)TimeSpan.TicksPerSecond;
     }
 
     public static PyDateTime Astimezone(PyDateTime dateTime, PyTimezone? targetTimezone, TimeSpan localOffset, LythonSourceSpan span)
     {
         var target = targetTimezone ?? new PyTimezone(localOffset);
         if (ReferenceEquals(dateTime.TzInfo, target)) return dateTime;
-        var ticks = dateTime.Value.Ticks - (dateTime.TzInfo?.Offset.Ticks ?? localOffset.Ticks) + target.Offset.Ticks;
-        if (ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks)
+        // Python converts through a representable UTC datetime before adding the target offset.
+        var utcTicks = dateTime.Value.Ticks - (dateTime.TzInfo?.Offset.Ticks ?? localOffset.Ticks);
+        var targetTicks = utcTicks + target.Offset.Ticks;
+        if (utcTicks < DateTime.MinValue.Ticks || utcTicks > DateTime.MaxValue.Ticks ||
+            targetTicks < DateTime.MinValue.Ticks || targetTicks > DateTime.MaxValue.Ticks)
             throw new LythonRuntimeException("OverflowError", "date value out of range", span);
-        return new PyDateTime(new DateTime(ticks, DateTimeKind.Unspecified), target);
+        return new PyDateTime(new DateTime(targetTicks, DateTimeKind.Unspecified), target);
     }
 
     public static object Add(object left, object right, LythonRuntime.ExecutionContext context, LythonSourceSpan span, string? operation = null)

@@ -160,8 +160,8 @@ internal sealed partial class LythonRuntime
                 "readline" => BoundCallable.CreateNoArguments(
                     handle,
                     "stream.readline",
-                    static (receiver, span, _) => receiver.ReadLine(span),
-                    static async (receiver, span, _) => await receiver.ReadLineAsync(span).ConfigureAwait(false)),
+                    static (receiver, span, _) => receiver.ReadLineAsync(span, false).GetAwaiter().GetResult() ?? PyString.Empty,
+                    static async (receiver, span, _) => await receiver.ReadLineAsync(span, true).ConfigureAwait(false) ?? PyString.Empty),
                 _ => MissingMemberValue.Instance
             };
 
