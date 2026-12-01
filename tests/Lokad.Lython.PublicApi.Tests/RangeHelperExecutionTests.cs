@@ -63,6 +63,19 @@ public sealed class RangeHelperExecutionTests
             + "3 is not in range\nTrue is not in range\n");
 
     [Fact]
+    public Task RangeSlicesFollowExactSliceIndicesForExtremeBounds()
+        => ResultsAndOwnershipMatchBothApis("""
+            length = 1 << 200
+            values = range(5, 5 + length * 3, 3)
+            for key in [slice(-length * 2, length * 2, 2), slice(length * 2, -length * 2, -2)]:
+                part = values[key]
+                first, stop, stride = key.indices(length)
+                print(part.start == 5 + first * 3, part.stop == 5 + stop * 3, part.step == stride * 3)
+            print(values[-1] == 5 + (length - 1) * 3)
+            print(hash(values) == hash(range(5, 6 + (length - 1) * 3, 3)))
+            """, "True True True\nTrue True True\nTrue\nTrue\n");
+
+    [Fact]
     public Task SlicesExposeNormalizedEndpointsWithoutRounding()
         => ResultsAndOwnershipMatchBothApis("""
             values = range(10)

@@ -6,6 +6,47 @@ namespace Lokad.Lython.Tests;
 [Collection("AllocationSensitive")]
 public sealed class NativeByteCancellationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CaseMappingNeedsOneResultBackingAndHonorsCancellation(bool cancelOnAdmission)
+    {
+        const int length = 4096;
+        const int allowance = 16_384;
+        var budget = new LythonMemoryBudget(allowance);
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        using var cancellation = new CancellationTokenSource();
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
+            new LythonRunOptions { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        var span = new LythonSourceSpan(0, 0, 0, 0);
+        var backing = new byte[length];
+        Array.Fill(backing, (byte)'A');
+        var input = new PyBytes(backing, context.MemoryGovernor, span);
+        Assert.True(LythonRuntime.BytesMembers.TryGetMember(input, "lower", out var member));
+        var callable = Assert.IsAssignableFrom<LythonRuntime.ICallable>(member);
+        // Leave headroom for one exact output backing, without room for two.
+        Assert.True(owner.TryReserve(allowance - budget.ReservedBytes - length - 512, out var pressure));
+        using var held = pressure;
+        var before = budget.ReservedBytes;
+        if (cancelOnAdmission)
+        {
+            hook.AfterGrowth = _ => cancellation.Cancel();
+            var failure = Assert.Throws<LythonRuntimeException>(() => callable.Invoke([], span, context));
+            Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+            Assert.Equal(before, budget.ReservedBytes);
+        }
+        else
+        {
+            var result = Assert.IsType<PyBytes>(callable.Invoke([], span, context));
+            Assert.Equal(length, result.Length);
+            Assert.Equal((byte)'a', result.Bytes[^1]);
+            Assert.Equal(before + result.CommittedStorageBytes, budget.ReservedBytes);
+        }
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        Assert.Equal((byte)'A', input.Bytes[^1]);
+    }
+
     [Fact]
     public async Task ActiveNativeCallObservesCancellationWithoutAnInterpreterExitCheck()
     {

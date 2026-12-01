@@ -58,11 +58,12 @@ internal sealed class PyRange : IPyIterableValue, IPySliceableValue, IPySubscrip
     public int GetPyHashCode()
     {
         var hash = new HashCode();
-        hash.Add(Length);
-        if (!Length.IsZero)
+        var length = Length;
+        hash.Add(length);
+        if (!length.IsZero)
         {
             hash.Add(Start);
-            if (Length != BigInteger.One)
+            if (!length.IsOne)
             {
                 hash.Add(Step);
             }
@@ -158,12 +159,13 @@ internal sealed class PyRange : IPyIterableValue, IPySliceableValue, IPySubscrip
             throw new LythonRuntimeException("TypeError", "range indices must be integers", span);
         }
 
+        var length = Length;
         if (integer < 0)
         {
-            integer += Length;
+            integer += length;
         }
 
-        if (integer < 0 || integer >= Length)
+        if (integer < 0 || integer >= length)
         {
             throw new LythonRuntimeException("IndexError", "range object index out of range", span);
         }
@@ -173,31 +175,8 @@ internal sealed class PyRange : IPyIterableValue, IPySliceableValue, IPySubscrip
 
     public object GetSlice(object? start, object? end, object? step, LythonSourceSpan span)
     {
-        var sliceStep = Bound(step, BigInteger.One, span);
-        if (sliceStep == 0)
-        {
-            throw new LythonRuntimeException("ValueError", "slice step cannot be zero", span);
-        }
-
-        var length = Length;
-        BigInteger from;
-        BigInteger to;
-        if (sliceStep < 0)
-        {
-            from = AdjustNegativeBound(start, length, length - 1, span);
-            to = AdjustNegativeBound(end, length, BigInteger.MinusOne, span);
-        }
-        else
-        {
-            from = Bound(start, BigInteger.Zero, span);
-            to = Bound(end, length, span);
-            if (from < 0) from += length;
-            if (to < 0) to += length;
-            from = BigInteger.Clamp(from, BigInteger.Zero, length);
-            to = BigInteger.Clamp(to, BigInteger.Zero, length);
-        }
-
-        return SliceRange(Start + from * Step, Start + to * Step, Step * sliceStep);
+        var bounds = PyIndexing.NormalizeSliceIndices(Length, start, end, step, span);
+        return SliceRange(Start + bounds.Start * Step, Start + bounds.Stop * Step, Step * bounds.Step);
     }
 
     private PyRange SliceRange(BigInteger newStart, BigInteger newStop, BigInteger newStep)
@@ -214,14 +193,6 @@ internal sealed class PyRange : IPyIterableValue, IPySliceableValue, IPySubscrip
         return child;
     }
 
-    private static BigInteger AdjustNegativeBound(object? value, BigInteger length, BigInteger fallback, LythonSourceSpan span)
-    {
-        if (value is null or PyNone) return fallback;
-        var bound = Bound(value, BigInteger.Zero, span);
-        if (bound < 0) bound += length;
-        return BigInteger.Clamp(bound, BigInteger.MinusOne, length - 1);
-    }
-
     public PyString RenderPython(PyRenderingContext context)
     {
         _ = context;
@@ -232,13 +203,6 @@ internal sealed class PyRange : IPyIterableValue, IPySliceableValue, IPySubscrip
     }
 
     public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
-
-    private static BigInteger Bound(object? value, BigInteger fallback, LythonSourceSpan span)
-        => value is null || value is PyNone
-            ? fallback
-            : Numbers.PyNumberOps.TryAsInteger(value, out var integer)
-                ? integer
-                : throw new LythonRuntimeException("TypeError", "slice indices must be integers", span);
 }
 
 internal sealed class PyEnumerateIterator : PyIteratorBase, IPyAsyncIteratorValue

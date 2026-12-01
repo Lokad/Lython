@@ -986,55 +986,31 @@ internal sealed partial class LythonRuntime
     private static object MapBytesCase(PyBytes value, BytesCaseMode mode, LythonSourceSpan span, ExecutionContext context)
     {
         var source = value.Bytes;
-        var builder = new GovernedByteBuilder(context.MemoryGovernor, span, source.Length);
-        try
+        var governor = context.MemoryGovernor;
+        using var storage = governor.ReserveTemporary(PyBytes.EstimateApproximateBytes(source.Length), span);
+        context.CheckExecution(span);
+        byte[] output = source.IsEmpty ? [] : new byte[source.Length];
+        var previousIsCased = false;
+        for (var i = 0; i < source.Length; i++)
         {
-
-            var previousIsCased = false;
-            var isFirst = true;
-            for (var i = 0; i < source.Length; i++)
+            if ((i & 1023) == 0) context.CheckExecution(span);
+            var octet = source[i];
+            var isUpper = octet is >= (byte)'A' and <= (byte)'Z';
+            var isLower = octet is >= (byte)'a' and <= (byte)'z';
+            var lower = isUpper ? (byte)(octet + 32) : octet;
+            var upper = isLower ? (byte)(octet - 32) : octet;
+            output[i] = mode switch
             {
-                if ((i & 1023) == 0) context.CheckExecution(span);
-                var octet = source[i];
-                var isUpper = octet >= 65 && octet <= 90;
-                var isLower = octet >= 97 && octet <= 122;
-                byte mapped;
-                switch (mode)
-                {
-                    case BytesCaseMode.Lower:
-                        mapped = isUpper ? (byte)(octet + 32) : octet;
-                        break;
-                    case BytesCaseMode.Upper:
-                        mapped = isLower ? (byte)(octet - 32) : octet;
-                        break;
-                    case BytesCaseMode.SwapCase:
-                        mapped = isUpper ? (byte)(octet + 32) : isLower ? (byte)(octet - 32) : octet;
-                        break;
-                    case BytesCaseMode.Capitalize:
-                        mapped = isFirst ? (isLower ? (byte)(octet - 32) : octet) : (isUpper ? (byte)(octet + 32) : octet);
-                        break;
-                    default:
-                        if (isUpper || isLower)
-                        {
-                            mapped = previousIsCased ? (isUpper ? (byte)(octet + 32) : octet) : (isLower ? (byte)(octet - 32) : octet);
-                            previousIsCased = true;
-                        }
-                        else
-                        {
-                            mapped = octet;
-                            previousIsCased = false;
-                        }
-                        break;
-                }
-
-                builder.Append(mapped);
-                isFirst = false;
-            }
-
-            context.CheckExecution(span);
-            return builder.ToPyBytesAndRelease();
+                BytesCaseMode.Lower => lower,
+                BytesCaseMode.Upper => upper,
+                BytesCaseMode.SwapCase => isUpper ? lower : upper,
+                BytesCaseMode.Capitalize => i == 0 ? upper : lower,
+                _ => previousIsCased ? lower : upper,
+            };
+            previousIsCased = isUpper || isLower;
         }
-        finally { builder.Release(); }
+        context.CheckExecution(span);
+        return new PyBytes(output, governor, span, storage);
     }
 
     private enum BytesStripMode

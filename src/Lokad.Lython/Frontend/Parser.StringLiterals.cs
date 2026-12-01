@@ -185,7 +185,7 @@ internal sealed partial class Parser
         return true;
     }
 
-    private static bool TryGetUnsupportedStringPrefix(string text, out string construct)
+    private static bool IsUnsupportedStringPrefix(ReadOnlySpan<char> text)
     {
         if (text.Length is > 0 and <= 3)
         {
@@ -193,26 +193,23 @@ internal sealed partial class Parser
             {
                 if (text[i] is not ('r' or 'R' or 'b' or 'B' or 'f' or 'F' or 'u' or 'U'))
                 {
-                    construct = string.Empty;
                     return false;
                 }
             }
 
-            construct = text;
             return true;
         }
 
-        construct = string.Empty;
         return false;
     }
 
 
-    private static bool IsBytesStringPrefix(string text)
+    private static bool IsBytesStringPrefix(ReadOnlySpan<char> text)
     {
         return text is "b" or "B" or "br" or "Br" or "bR" or "BR" or "rb" or "rB" or "Rb" or "RB";
     }
 
-    private static bool IsFormattedStringPrefix(string text)
+    private static bool IsFormattedStringPrefix(ReadOnlySpan<char> text)
     {
         return text is "f" or "F" or "fr" or "Fr" or "fR" or "FR" or "rf" or "rF" or "Rf" or "RF";
     }

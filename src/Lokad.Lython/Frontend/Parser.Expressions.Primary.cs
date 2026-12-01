@@ -73,7 +73,7 @@ internal sealed partial class Parser
         {
             if (PeekToken(1) == Token.String)
             {
-                var prefix = _tokens.GetString(_position);
+                var prefix = _tokens.GetSpan(_position);
                 if (IsFormattedStringPrefix(prefix) || prefix is "u" or "U")
                 {
                     return ParseStringLiteralExpression();
@@ -81,12 +81,12 @@ internal sealed partial class Parser
 
                 if (IsBytesStringPrefix(prefix))
                 {
-                    return ParseBytesLiteralExpression();
+                    return ParseBytesLiteralExpression(prefix);
                 }
 
-                if (TryGetUnsupportedStringPrefix(prefix, out var unsupportedPrefix))
+                if (IsUnsupportedStringPrefix(prefix))
                 {
-                    AddDiagnostic("LA1007", $"Invalid string literal. Unsupported string prefix '{unsupportedPrefix}'.", _position);
+                    AddDiagnostic("LA1007", $"Invalid string literal. Unsupported string prefix '{prefix}'.", _position);
                     return null;
                 }
             }
@@ -134,17 +134,18 @@ internal sealed partial class Parser
         return null;
     }
 
-    private ExpressionSyntax? ParseBytesLiteralExpression()
+    private ReadOnlySpan<char> PeekStringPrefix()
+        => IsNameToken(CurrentToken) && PeekToken(1) == Token.String ? _tokens.GetSpan(_position) : default;
+
+    private ExpressionSyntax? ParseBytesLiteralExpression(ReadOnlySpan<char> prefix)
     {
         var firstToken = _position;
         var lastToken = firstToken;
         byte[]? first = null;
         List<byte[]>? rest = null;
         var length = 0;
-        while (IsNameToken(CurrentToken) && PeekToken(1) == Token.String &&
-            IsBytesStringPrefix(_tokens.GetString(_position)))
+        while (IsBytesStringPrefix(prefix))
         {
-            var prefix = _tokens.GetString(_position);
             var prefixToken = ReadToken();
             var stringToken = ReadToken();
             if (_tokens.Tokens[prefixToken].Start + _tokens.Tokens[prefixToken].Length != _tokens.Tokens[stringToken].Start)
@@ -162,10 +163,9 @@ internal sealed partial class Parser
             else (rest ??= []).Add(bytes);
             length = checked(length + bytes.Length);
             lastToken = stringToken;
+            prefix = PeekStringPrefix();
         }
-        if (CurrentToken == Token.String ||
-            IsNameToken(CurrentToken) && PeekToken(1) == Token.String &&
-            (_tokens.GetString(_position) is "u" or "U" || IsFormattedStringPrefix(_tokens.GetString(_position))))
+        if (CurrentToken == Token.String || prefix is "u" or "U" || IsFormattedStringPrefix(prefix))
         {
             AddDiagnostic("LA1007", "Invalid string literal. Cannot mix bytes and nonbytes literals.", _position);
             return null;
@@ -206,12 +206,11 @@ internal sealed partial class Parser
 
         while (true)
         {
-            var prefix = IsNameToken(CurrentToken) && PeekToken(1) == Token.String
-                ? _tokens.GetString(_position) : null;
+            var prefix = PeekStringPrefix();
             if (CurrentToken == Token.String || prefix is "u" or "U")
             {
                 var pieceStart = _position;
-                if (prefix is not null)
+                if (!prefix.IsEmpty)
                 {
                     var unicodePrefixToken = ReadToken();
                     if (_tokens.Tokens[unicodePrefixToken].Start + _tokens.Tokens[unicodePrefixToken].Length != _tokens.Tokens[_position].Start)
@@ -234,7 +233,7 @@ internal sealed partial class Parser
                 continue;
             }
 
-            if (prefix is not null)
+            if (!prefix.IsEmpty)
             {
                 if (!IsFormattedStringPrefix(prefix))
                 {
@@ -260,7 +259,7 @@ internal sealed partial class Parser
                 }
 
                 var start = _tokens.Tokens[stringToken].Start + _spanOffset;
-                if (!TryParseFormattedStringLiteral(prefix, _tokens.GetString(stringToken), start, out var segmentParts, out var formattedMessage))
+                if (!TryParseFormattedStringLiteral(prefix, _tokens.GetSpan(stringToken), start, out var segmentParts, out var formattedMessage))
                 {
                     AddDiagnostic(StringLiteralDiagnosticCode(formattedMessage), formattedMessage, prefixToken);
                     return null;

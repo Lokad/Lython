@@ -6,7 +6,7 @@ internal sealed partial class Parser
 {
     private const string MalformedFormattedStringMessage = "Invalid string literal. Malformed f-string replacement field or unmatched brace.";
 
-    private bool TryParseFormattedStringLiteral(string prefix, string literal, int literalStart, out IReadOnlyList<FormattedStringPartSyntax> parts, out string message)
+    private bool TryParseFormattedStringLiteral(ReadOnlySpan<char> prefix, ReadOnlySpan<char> literal, int literalStart, out IReadOnlyList<FormattedStringPartSyntax> parts, out string message)
     {
         parts = Array.Empty<FormattedStringPartSyntax>();
         message = MalformedFormattedStringMessage;
@@ -16,11 +16,12 @@ internal sealed partial class Parser
         }
 
         var quoteWidth = literal.Length >= 3 && literal[0] == literal[1] && literal[0] == literal[2] ? 3 : 1;
-        return TryParseFormattedStringContent(prefix, content.ToString(), literalStart + quoteWidth, inFormatSpecifier: false, allowNestedFormatFields: true, out parts, out message);
+        var isRaw = prefix.Contains("r", StringComparison.OrdinalIgnoreCase);
+        return TryParseFormattedStringContent(isRaw, content.ToString(), literalStart + quoteWidth, inFormatSpecifier: false, allowNestedFormatFields: true, out parts, out message);
     }
 
     private bool TryParseFormattedStringContent(
-        string prefix,
+        bool isRaw,
         string content,
         int contentStart,
         bool inFormatSpecifier,
@@ -30,7 +31,6 @@ internal sealed partial class Parser
     {
         parts = Array.Empty<FormattedStringPartSyntax>();
         message = MalformedFormattedStringMessage;
-        var isRaw = prefix.Contains('r', StringComparison.OrdinalIgnoreCase);
 
         var parsedParts = new List<FormattedStringPartSyntax>();
         var text = new System.Text.StringBuilder();
@@ -74,7 +74,7 @@ internal sealed partial class Parser
                 }
 
                 if (!TryParseFormattedStringField(
-                        prefix,
+                        isRaw,
                         content,
                         i + 1,
                         contentStart,
@@ -127,7 +127,7 @@ internal sealed partial class Parser
     }
 
     private bool TryParseFormattedStringField(
-        string prefix,
+        bool isRaw,
         string content,
         int start,
         int contentStart,
@@ -181,7 +181,7 @@ internal sealed partial class Parser
         {
             if (!allowNestedFormatFields ||
                 !TryParseFormattedStringContent(
-                    prefix,
+                    isRaw,
                     formatSpecifier,
                     contentStart + bounds.Format + 1,
                     inFormatSpecifier: true,
@@ -196,7 +196,7 @@ internal sealed partial class Parser
         }
         else if (formatSpecifier is not null)
         {
-            if (!TryDecodeEscapedText(formatSpecifier, prefix.Contains('r', StringComparison.OrdinalIgnoreCase), out var decodedSpecifier, out message))
+            if (!TryDecodeEscapedText(formatSpecifier, isRaw, out var decodedSpecifier, out message))
                 return false;
             formatSpecifier = decodedSpecifier;
         }
