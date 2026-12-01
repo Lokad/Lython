@@ -7,6 +7,32 @@ public sealed class RegexAdapterCapabilityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task EscapePreservesUtf8AndModuleFunctionIdentityWithoutAProvider(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import re
+            assert re.escape is re.escape and re.purge is re.purge
+            return re.escape(subject)
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var prefix = new string('x', 4095) + "🌍";
+        var budget = new LythonMemoryBudget(256 * 1024);
+        var options = new LythonRunOptions
+        {
+            MemoryBudget = budget,
+            Globals = new Dictionary<string, object?> { ["subject"] = prefix + ".\t\n\r\v\f#!é" },
+        };
+        using (var result = asynchronous ? await script.RunAsync(new MockLythonHost(), options) : script.Run(new MockLythonHost(), options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(prefix + "\\.\\\t\\\n\\\r\\\v\\\f\\#!é", result.ReturnValue);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ReversedMatchWindowReportsBackendCapabilityWithoutInventingNoMatch(bool asynchronous)
     {
         var budget = new LythonMemoryBudget(2 * 1024 * 1024);

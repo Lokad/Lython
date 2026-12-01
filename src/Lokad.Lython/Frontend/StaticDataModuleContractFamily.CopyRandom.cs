@@ -187,28 +187,24 @@ internal static partial class StaticDataModuleContractFamily
     {
         AnalyzeIterableArgument(arguments, 0, "population", "random.choices(population, ...) expects an iterable population.", diagnostics, bindings);
 
-        if (arguments.TryGetValue(1, "weights", out var weightsExpression) &&
-            weightsExpression is not NoneLiteralExpressionSyntax &&
-            StaticAbstractFacts.IsDefinitelyKnownNonIterableLiteral(weightsExpression, bindings))
+        var hasWeights = arguments.TryResolveValue(1, "weights", bindings, out var weightsExpression, out var weights) &&
+            weights.Kind != AbstractValueKind.None;
+        var hasCumulative = arguments.TryResolveValue(2, "cum_weights", bindings, out var cumulativeExpression, out var cumulative) &&
+            cumulative.Kind != AbstractValueKind.None;
+
+        if (hasWeights && StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(weights))
         {
-            AddDiagnostic(diagnostics, "LA3098", "random.choices(..., weights=...) expects an iterable of numeric weights.", weightsExpression.Span);
+            AddDiagnostic(diagnostics, "LA3098", "random.choices(..., weights=...) expects an iterable of numeric weights.", weightsExpression!.Span);
         }
 
-        if (arguments.TryGetValue(2, "cum_weights", out var cumulativeExpression) &&
-            cumulativeExpression is not NoneLiteralExpressionSyntax &&
-            StaticAbstractFacts.IsDefinitelyKnownNonIterableLiteral(cumulativeExpression, bindings))
+        if (hasCumulative && StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(cumulative))
         {
-            AddDiagnostic(diagnostics, "LA3099", "random.choices(..., cum_weights=...) expects an iterable of numeric weights.", cumulativeExpression.Span);
+            AddDiagnostic(diagnostics, "LA3099", "random.choices(..., cum_weights=...) expects an iterable of numeric weights.", cumulativeExpression!.Span);
         }
 
-        if (arguments.TryGetValue(1, "weights", out var weightsArgument) &&
-            arguments.TryGetValue(2, "cum_weights", out var cumulativeArgument) &&
-            weightsArgument is not NoneLiteralExpressionSyntax &&
-            cumulativeArgument is not NoneLiteralExpressionSyntax &&
-            StaticAbstractFacts.IsDefinitelyKnownLiteral(weightsArgument, bindings) &&
-            StaticAbstractFacts.IsDefinitelyKnownLiteral(cumulativeArgument, bindings))
+        if (hasWeights && hasCumulative && weights.IsLiteralLike && cumulative.IsLiteralLike)
         {
-            AddDiagnostic(diagnostics, "LA3100", "random.choices(...) does not accept both weights and cum_weights.", cumulativeArgument.Span);
+            AddDiagnostic(diagnostics, "LA3100", "random.choices(...) does not accept both weights and cum_weights.", cumulativeExpression!.Span);
         }
 
         StaticContractChecks.AnalyzeOptionalIntegerArgument(

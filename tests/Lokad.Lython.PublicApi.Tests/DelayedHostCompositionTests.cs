@@ -430,6 +430,54 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task DequeSearchStopsAtItsBoundAndPreservesCallbackResults()
+    {
+        await AssertAsyncMatchesSync("""
+            from collections import deque
+
+            class Missing:
+                def __repr__(self):
+                    with open('/r.txt') as stream:
+                        return 'missing ' + stream.readline().strip()
+
+            class Mutator:
+                def __init__(self, owner, matches):
+                    self.owner = owner
+                    self.matches = matches
+                def __eq__(self, other):
+                    self.owner.append(99)
+                    return self.matches
+
+            q = deque([0])
+            q.append(Mutator(q, False))
+            seen = []
+            try:
+                q.index(Missing(), 0, 1)
+            except ValueError as error:
+                seen.append(str(error))
+            assert len(q) == 2
+            try:
+                q.index(2, 1, 2)
+            except RuntimeError as error:
+                seen.append(str(error))
+            q.clear()
+            q.append(Mutator(q, True))
+            assert q.index(2, 0, 1) == 0
+            try:
+                q.remove(2)
+            except IndexError as error:
+                seen.append(str(error))
+            q.clear()
+            try:
+                q.remove(Missing())
+            except ValueError as error:
+                seen.append(str(error))
+            return seen
+            """, new List<object?> { "missing 3 is not in deque", "deque mutated during iteration",
+                "deque mutated during iteration", "missing 3 is not in deque" });
+    }
+
+    [Fact]
     public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
     {
         await AssertAsyncMatchesSync("""

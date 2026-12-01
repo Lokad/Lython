@@ -51,13 +51,16 @@ fi
 
 download_checked() {
     local url=$1 target=$2 digest=$3 algorithm=$4
+    local archive=$target
     if [[ ! -f "$target" ]]; then
+        archive="$target.partial"
         curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 \
-            --max-time 600 "$url" --output "$target.partial"
-        printf '%s  %s\n' "$digest" "$target.partial" | "$algorithm" --check --status
-        mv "$target.partial" "$target"
+            --max-time 600 "$url" --output "$archive"
     fi
-    printf '%s  %s\n' "$digest" "$target" | "$algorithm" --check --status
+    printf '%s  %s\n' "$digest" "$archive" | "$algorithm" --check --status
+    if [[ "$archive" != "$target" ]]; then
+        mv "$archive" "$target"
+    fi
 }
 
 sdk_archive="$bench_root/downloads/dotnet-sdk-$sdk_version-linux-x64.tar.gz"

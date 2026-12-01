@@ -206,6 +206,34 @@ rng.missing()
     }
 
     [Fact]
+    public async Task ChoicesUnderstandProjectedWeightsAndOmittedAlternatives()
+    {
+        var engine = new LythonEngine();
+        using var valid = engine.Compile("""
+            import random
+            missing = None
+            print(random.choices(['ok'], weights=missing, cum_weights=[1], k=2))
+            options = {'weights': [1], 'cum_weights': missing, 'k': 2}
+            print(random.Random(0).choices(['ok'], **options))
+            """);
+        Assert.True(valid.IsValid);
+        using var sync = valid.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("['ok', 'ok']\n['ok', 'ok']\n", sync.StandardOutput);
+        using var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        using var invalid = engine.Compile("""
+            import random
+            options = {'cum_weights': 1}
+            random.choices(['ok'], **options)
+            """);
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA3099");
+    }
+
+    [Fact]
     public void SystemRandomDiagnosticFollowsTheImportedCallable()
     {
         var engine = new LythonEngine(Utf8RegexProvider.Instance);

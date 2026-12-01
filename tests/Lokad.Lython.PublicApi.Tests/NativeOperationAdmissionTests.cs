@@ -124,12 +124,14 @@ public sealed class NativeOperationAdmissionTests
     [InlineData(false, "decimal")] [InlineData(true, "decimal")]
     [InlineData(false, "random-bytes")] [InlineData(true, "random-bytes")]
     [InlineData(false, "random-bits")] [InlineData(true, "random-bits")]
+    [InlineData(false, "regex-escape")] [InlineData(true, "regex-escape")]
     public async Task NativeTextGrowthObservesCancellationAndRefundsStorage(bool asynchronous, string operation)
     {
         using var script = new LythonEngine().Compile(operation switch
         {
             "random-bytes" => "import random\nreturn len(random.randbytes(200000))",
             "random-bits" => "import random\nreturn random.getrandbits(1600000).bit_length()",
+            "regex-escape" => "import re\nreturn len(re.escape('" + new string('#', 20000) + "'))",
             "integer" => "return len((-1).to_bytes(100000,signed=True))",
             "decimal" => "import decimal,itertools\nreturn len(decimal.DecimalTuple(0,itertools.repeat(1,100000),0).digits)",
             "bytes" => "return len(bytes([9,46]).expandtabs(50000))",

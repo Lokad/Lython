@@ -48,7 +48,7 @@ public sealed class DequeAccountingTests
     }
 
     [Fact]
-    public void PopAndRemoveReleaseNodeCharges()
+    public async Task PopAndRemoveReleaseNodeCharges()
     {
         var host = new MockLythonHost();
         var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions(),regexProvider:Utf8RegexProvider.Instance);
@@ -62,7 +62,7 @@ public sealed class DequeAccountingTests
         _ = deque.Pop();
         _ = deque.PopLeft();
         Assert.Equal(128L + 8L * 128L, context.MemoryGovernor.CurrentCommittedBytes);
-        Assert.True(deque.RemoveValue(new BigInteger(5), context, span));
+        Assert.True(await deque.RemoveValueAsync(new BigInteger(5), context, span, asynchronous: false));
         Assert.Equal(128L + 7L * 128L, context.MemoryGovernor.CurrentCommittedBytes);
         Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
     }

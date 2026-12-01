@@ -226,7 +226,7 @@ internal static class StaticContractEngine
         AbstractState bindings)
         => StaticContracts.KnownCallModule(targetName) switch
         {
-            "dataclasses" => StaticDataclassContractFamily.AnalyzeKnownCallSemanticContract(targetName, call, arguments, diagnostics, bindings),
+            "dataclasses" => StaticDataclassContractFamily.AnalyzeKnownCallSemanticContract(targetName, arguments, diagnostics, bindings),
             "json" => StaticDataModuleContractFamily.AnalyzeJsonKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "csv" => StaticDataModuleContractFamily.AnalyzeCsvKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "copy" => StaticDataModuleContractFamily.AnalyzeCopyKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),

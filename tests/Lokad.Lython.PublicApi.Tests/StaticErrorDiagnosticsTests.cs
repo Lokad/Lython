@@ -3215,10 +3215,16 @@ class Row:
 row = Row("alpha", 3)
 replace(row, missing=1)
 replace(row, hidden="y")
+args = (row,)
+replace(*args, missing=1)
+replace(*args, hidden="y")
 """);
 
         Assert.False(compiled.IsValid);
-        Assert.Single(compiled.Diagnostics, d => d.Code == "LA3156");
+        Assert.Equal(2, compiled.Diagnostics.Count(d => d.Code == "LA3156" &&
+            d.Message.Contains("unexpected field 'missing'", StringComparison.Ordinal)));
+        Assert.DoesNotContain(compiled.Diagnostics, d => d.Code == "LA3156" &&
+            d.Message.Contains("hidden", StringComparison.Ordinal));
     }
 
     [Fact]

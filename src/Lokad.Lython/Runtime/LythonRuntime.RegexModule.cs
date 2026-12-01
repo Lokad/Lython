@@ -252,6 +252,8 @@ internal sealed partial class LythonRuntime
         private static readonly BuiltinCallable SubMethod = CreatePatternBuiltin(LythonKnownCallableSignatures.Regex.Sub, RegexPatternOperation.Sub);
         private static readonly BuiltinCallable SubCountMethod = CreatePatternBuiltin(LythonKnownCallableSignatures.Regex.Subn, RegexPatternOperation.SubCount);
         private static readonly BuiltinCallable SplitMethod = CreatePatternBuiltin(LythonKnownCallableSignatures.Regex.Split, RegexPatternOperation.Split);
+        private static readonly BuiltinCallable EscapeMethod = BuiltinCallable.Create(LythonKnownCallableSignatures.Regex.Escape, Escape);
+        private static readonly BuiltinCallable PurgeMethod = BuiltinCallable.Create(LythonKnownCallableSignatures.Regex.Purge, Purge);
 
         private ReModule() : base("re")
         {
@@ -270,8 +272,8 @@ internal sealed partial class LythonRuntime
                 "sub" => SubMethod,
                 "subn" => SubCountMethod,
                 "split" => SplitMethod,
-                "escape" => BuiltinCallable.Create(LythonKnownCallableSignatures.Regex.Escape, Escape),
-                "purge" => BuiltinCallable.Create(LythonKnownCallableSignatures.Regex.Purge, Purge),
+                "escape" => EscapeMethod,
+                "purge" => PurgeMethod,
                 "error" or "PatternError" => PatternErrorType,
                 "RegexFlag" => new RegexFlagFactory(),
                 "NOFLAG" => BigInteger.Zero,
@@ -298,7 +300,7 @@ internal sealed partial class LythonRuntime
                 (arguments, span, context) => RePatternMembers.ExecuteModule(arguments, span, context, signature.Name, operation, true),
                 useNullForOmittedArguments: true);
 
-        private object Escape(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        private static object Escape(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
             context.CheckExecution(span);
             if (arguments.Length != 1 || !PyStringOps.TryAsString(arguments[0], out var text))
@@ -306,10 +308,10 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", "re.escape(string) expects one string argument.", span);
             }
 
-            return PyStringOps.EscapeRegex(text);
+            return PyStringOps.EscapeRegex(text, context, span);
         }
 
-        private object Purge(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        private static object Purge(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
             if (arguments.Length != 0)
             {

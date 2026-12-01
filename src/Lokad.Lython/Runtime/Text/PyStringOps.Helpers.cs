@@ -553,17 +553,6 @@ internal static partial class PyStringOps
         return SliceUtf8(value, startByte, endByte, value.OwnerMemoryGovernor, PyStructuralGuard.AmbientSpan);
     }
 
-    private static GovernedByteBuilder CreateBuilder(PyString value)
-        => CreateBuilder(value, 0);
-
-    private static GovernedByteBuilder CreateBuilder(PyString value, int capacity)
-        => value.OwnerMemoryGovernor is null
-            ? new GovernedByteBuilder(capacity)
-            : new GovernedByteBuilder(value.OwnerMemoryGovernor, PyStructuralGuard.AmbientSpan, capacity);
-
-    private static GovernedByteBuilder CreateBuilder(MemoryGovernor? governor, LythonSourceSpan? span)
-        => CreateBuilder(governor, span, 0);
-
     private static GovernedByteBuilder CreateBuilder(MemoryGovernor? governor, LythonSourceSpan? span, int capacity)
         => governor is null ? new GovernedByteBuilder(capacity) : new GovernedByteBuilder(governor, span, capacity);
 

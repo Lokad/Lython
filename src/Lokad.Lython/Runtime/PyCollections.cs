@@ -653,22 +653,6 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         return count;
     }
 
-    public int IndexOf(object candidate, int start, int stop, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
-    {
-        var index = 0;
-        foreach (var item in _items)
-        {
-            if (index >= start && index < stop && LythonRuntime.MembershipEquals(item, candidate, context, span))
-            {
-                return index;
-            }
-
-            index++;
-        }
-
-        return -1;
-    }
-
     public async ValueTask<int> CountValueAsync(object candidate, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
         var count = 0;
@@ -683,24 +667,33 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         return count;
     }
 
-    public async ValueTask<int> IndexOfAsync(object candidate, int start, int stop, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    public async ValueTask<int> IndexOfAsync(object candidate, int start, int stop, LythonRuntime.ExecutionContext context,
+        LythonSourceSpan span, bool asynchronous)
     {
-        var index = 0;
-        foreach (var item in _items)
+        if (start >= stop) return -1;
+
+        using var traversal = _items.GetEnumerator();
+        var hasItem = traversal.MoveNext();
+        for (var index = 0; hasItem && index < stop; index++)
         {
-            if (index >= start && index < stop && await LythonRuntime.MembershipEqualsAsync(item, candidate, context, span).ConfigureAwait(false))
+            if ((index & 63) == 0) context.CheckExecution(span);
+            if (index >= start)
             {
-                return index;
+                var match = asynchronous
+                    ? await LythonRuntime.MembershipEqualsAsync(traversal.Current, candidate, context, span).ConfigureAwait(false)
+                    : LythonRuntime.MembershipEquals(traversal.Current, candidate, context, span);
+                context.CheckExecution(span);
+                if (match) return index;
             }
 
-            index++;
+            // A failed comparison must validate mutation even at the last
+            // eligible position. A successful comparison returns immediately.
+            try { hasItem = traversal.MoveNext(); }
+            catch (InvalidOperationException) { throw new LythonRuntimeException("RuntimeError", "deque mutated during iteration", span); }
         }
 
         return -1;
     }
-
-    public ValueTask<bool> RemoveValueAsync(object candidate, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
-        => RemoveValueCoreAsync(candidate, context, span, true);
 
     public void Insert(int index, object value, LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
     {
@@ -736,10 +729,7 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         }
     }
 
-    public bool RemoveValue(object candidate, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
-        => RemoveValueCoreAsync(candidate, context, span, false).GetAwaiter().GetResult();
-
-    private async ValueTask<bool> RemoveValueCoreAsync(object candidate, LythonRuntime.ExecutionContext context,
+    public async ValueTask<bool> RemoveValueAsync(object candidate, LythonRuntime.ExecutionContext context,
         LythonSourceSpan span, bool asynchronous)
     {
         using var traversal = _items.GetEnumerator();
@@ -868,11 +858,7 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         return PyRendering.JoinRenderedReprValues("deque([", _items, suffix, context);
     }
 
-    public PyString RenderInterpolated(PyRenderingContext context)
-    {
-        var suffix = MaxLength is null ? "])" : $"], maxlen={MaxLength.Value})";
-        return PyRendering.JoinRenderedReprValues("deque([", _items, suffix, context);
-    }
+    public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
 
     public IEnumerator<object> GetEnumerator() => _items.GetEnumerator();
 

@@ -1,5 +1,6 @@
 using Lokad.Lython.Runtime;
 using Lokad.Lython.Runtime.Text;
+using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.Tests;
 
@@ -36,7 +37,8 @@ public sealed class PyStringOpsPrimitiveTests
     [Fact]
     public void EscapeRegexHandlesUnicode()
     {
-        var escaped = PyStringOps.EscapeRegex(PyString.FromString("a+b?(é)"));
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), options: null);
+        var escaped = PyStringOps.EscapeRegex(PyString.FromString("a+b?(é)"), context, new(0, 0, 0, 0));
 
         Assert.Equal(@"a\+b\?\(é\)", escaped.AsString());
     }

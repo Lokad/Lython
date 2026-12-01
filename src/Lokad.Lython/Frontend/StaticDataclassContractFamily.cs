@@ -32,14 +32,13 @@ internal static class StaticDataclassContractFamily
 
     public static bool AnalyzeKnownCallSemanticContract(
         string targetName,
-        CallExpressionSyntax call,
         ConcreteCallArguments arguments,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
         if (string.Equals(targetName, LythonKnownCallableSignatures.Dataclasses.Replace.Name, StringComparison.Ordinal))
         {
-            return AnalyzeDataclassesReplaceContract(call, arguments, diagnostics, bindings);
+            return AnalyzeDataclassesReplaceContract(arguments, diagnostics, bindings);
         }
 
         return false;
@@ -87,19 +86,15 @@ internal static class StaticDataclassContractFamily
     }
 
     private static bool AnalyzeDataclassesReplaceContract(
-        CallExpressionSyntax call,
         ConcreteCallArguments arguments,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
-        if (!arguments.TryGetValue(0, "obj", out var objExpression) ||
-            !StaticAbstractValueResolver.TryResolve(objExpression, bindings, out var objValue) ||
-            objValue.Kind != AbstractValueKind.UserInstance)
+        if (!TryResolveDataclassInstance(arguments, bindings, out var instance))
         {
             return false;
         }
 
-        var instance = objValue.RequireInstanceSummary();
         var emitted = false;
         foreach (var (keyword, expression) in arguments.Keywords)
         {
@@ -108,40 +103,19 @@ internal static class StaticDataclassContractFamily
                 continue;
             }
 
-            if (!instance.Class.FieldsByName.TryGetValue(keyword, out var field))
+            if (!instance.Class.FieldsByName.ContainsKey(keyword))
             {
                 AddDiagnostic(diagnostics, "LA3156", $"dataclasses.replace() got an unexpected field '{keyword}'.", expression.Span);
                 emitted = true;
-                continue;
-            }
-
-            if (!field.IncludeInInit)
-            {
-                // dataclasses.replace deliberately reports init=False overrides as a
-                // catchable runtime ValueError.
-                continue;
             }
         }
 
         return emitted;
     }
 
-    private static bool TryResolveDataclassTarget(ConcreteCallArguments arguments, AbstractState bindings, out AbstractValue target)
-    {
-        if (arguments.TryGetValue(0, "value", out var expression) ||
-            arguments.TryGetValue(0, "class_or_instance", out expression) ||
-            arguments.TryGetValue(0, "obj", out expression))
-        {
-            return StaticAbstractValueResolver.TryResolve(expression, bindings, out target);
-        }
-
-        target = default;
-        return false;
-    }
-
     private static bool TryResolveDataclassInstance(ConcreteCallArguments arguments, AbstractState bindings, [MaybeNullWhen(false)] out AbstractInstanceSummary instance)
     {
-        if (TryResolveDataclassTarget(arguments, bindings, out var target) &&
+        if (arguments.TryResolveValue(0, "obj", bindings, out var target) &&
             target.Kind == AbstractValueKind.UserInstance)
         {
             instance = target.RequireInstanceSummary();

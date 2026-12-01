@@ -32,38 +32,49 @@ internal sealed partial class LythonRuntime
             return new BigInteger(await deque.CountValueAsync(arguments[0], context, span).ConfigureAwait(false));
         }
 
-        private static async ValueTask<object> IndexAsync(PyDeque deque, object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        private static async ValueTask<object> IndexAsync(PyDeque deque, object[] arguments, LythonSourceSpan span,
+            ExecutionContext context, bool asynchronous)
         {
             if (arguments.Length is < 1 or > 3)
             {
                 throw new LythonRuntimeException("TypeError", "deque.index(value[, start[, stop]]) expects one to three arguments.", span);
             }
 
-            var bounds = await RuntimeArgumentValidation.CoerceSearchBoundsAsync(arguments, context, span, true).ConfigureAwait(false);
+            var bounds = await RuntimeArgumentValidation.CoerceSearchBoundsAsync(arguments, context, span, asynchronous).ConfigureAwait(false);
             var start = RuntimeArgumentValidation.NormalizeSearchBound(bounds.Start, deque.Count, 0);
             var stop = RuntimeArgumentValidation.NormalizeSearchBound(bounds.Stop, deque.Count, deque.Count);
-            var index = await deque.IndexOfAsync(arguments[0], start, stop, context, span).ConfigureAwait(false);
+            var index = await deque.IndexOfAsync(arguments[0], start, stop, context, span, asynchronous).ConfigureAwait(false);
             if (index < 0)
             {
-                throw new LythonRuntimeException("ValueError", ToReprPyString(arguments[0], context).AsString() + " is not in deque", span);
+                throw await MissingItemAsync(arguments[0], context, span, asynchronous).ConfigureAwait(false);
             }
 
             return new BigInteger(index);
         }
 
-        private static async ValueTask<object> RemoveAsync(PyDeque deque, object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        private static async ValueTask<object> RemoveAsync(PyDeque deque, object[] arguments, LythonSourceSpan span,
+            ExecutionContext context, bool asynchronous)
         {
             if (arguments.Length != 1)
             {
                 throw new LythonRuntimeException("TypeError", "deque.remove(value) expects one argument.", span);
             }
 
-            if (!await deque.RemoveValueAsync(arguments[0], context, span).ConfigureAwait(false))
+            if (!await deque.RemoveValueAsync(arguments[0], context, span, asynchronous).ConfigureAwait(false))
             {
-                throw new LythonRuntimeException("ValueError", ToReprPyString(arguments[0], context).AsString() + " is not in deque", span);
+                throw await MissingItemAsync(arguments[0], context, span, asynchronous).ConfigureAwait(false);
             }
 
             return PyNone.Instance;
+        }
+
+        private static async ValueTask<LythonRuntimeException> MissingItemAsync(object value, ExecutionContext context,
+            LythonSourceSpan span, bool asynchronous)
+        {
+            var repr = asynchronous
+                ? await PyRendering.ToReprPyStringAsync(value, new PyRenderingContext(context)).ConfigureAwait(false)
+                : ToReprPyString(value, context);
+            return new LythonRuntimeException("ValueError", repr.AsString() + " is not in deque", span);
         }
 
         private static PyDeque TrackDequeCopy(PyDeque receiver, ExecutionContext context, LythonSourceSpan span)
@@ -179,41 +190,15 @@ internal sealed partial class LythonRuntime
 
                     return new BigInteger(deque.CountValue(arguments[0], context, span));
                 }, DequeCountSignature, (arguments, span, context) => CountAsync(deque, arguments, span, context)),
-                "index" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    if (arguments.Length is < 1 or > 3)
-                    {
-                        throw new LythonRuntimeException("TypeError", "deque.index(value[, start[, stop]]) expects one to three arguments.", span);
-                    }
-
-                    var bounds = RuntimeArgumentValidation.CoerceSearchBoundsAsync(arguments, context, span, false).GetAwaiter().GetResult();
-                    var start = RuntimeArgumentValidation.NormalizeSearchBound(bounds.Start, deque.Count, 0);
-                    var stop = RuntimeArgumentValidation.NormalizeSearchBound(bounds.Stop, deque.Count, deque.Count);
-                    var index = deque.IndexOf(arguments[0], start, stop, context, span);
-                    if (index < 0)
-                    {
-                        throw new LythonRuntimeException("ValueError", ToReprPyString(arguments[0], context).AsString() + " is not in deque", span);
-                    }
-
-                    return new BigInteger(index);
-                }, DequeIndexSignature, (arguments, span, context) => IndexAsync(deque, arguments, span, context)),
+                "index" => BoundCallable.Create(
+                    (a, s, c) => IndexAsync(deque, a, s, c, false).GetAwaiter().GetResult(), DequeIndexSignature,
+                    (a, s, c) => IndexAsync(deque, a, s, c, true)),
                 "insert" => BoundCallable.Create(
                     (a, s, c) => InsertAsync(deque, a, s, c, false).GetAwaiter().GetResult(), DequeInsertSignature,
                     (a, s, c) => InsertAsync(deque, a, s, c, true)),
-                "remove" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    if (arguments.Length != 1)
-                    {
-                        throw new LythonRuntimeException("TypeError", "deque.remove(value) expects one argument.", span);
-                    }
-
-                    if (!deque.RemoveValue(arguments[0], context, span))
-                    {
-                        throw new LythonRuntimeException("ValueError", ToReprPyString(arguments[0], context).AsString() + " is not in deque", span);
-                    }
-
-                    return PyNone.Instance;
-                }, DequeRemoveSignature, (arguments, span, context) => RemoveAsync(deque, arguments, span, context)),
+                "remove" => BoundCallable.Create(
+                    (a, s, c) => RemoveAsync(deque, a, s, c, false).GetAwaiter().GetResult(), DequeRemoveSignature,
+                    (a, s, c) => RemoveAsync(deque, a, s, c, true)),
                 "reverse" => BoundCallable.CreateNoArguments(deque, "deque.reverse", static (receiver, span, context) =>
                 {
                     receiver.Reverse(context, span);

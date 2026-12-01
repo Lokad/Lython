@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Numerics;
 using System.Text;
 using System.Text.Unicode;
@@ -340,20 +341,60 @@ internal static partial class PyStringOps
         return written;
     }
 
-    public static PyString EscapeRegex(PyString value)
+    private static readonly SearchValues<byte> RegexEscapeBytes = SearchValues.Create(".^$*+?{}[]\\|()&~#- \t\n\r\v\f"u8);
+
+    public static PyString EscapeRegex(PyString value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
-        var builder = CreateBuilder(value, value.ByteLength * 2);
-        foreach (var rune in value.EnumerateRunes())
+        var source = value.Utf8Span;
+        if (source.IsEmpty) return value;
+        var governor = context.MemoryGovernor;
+        var escapes = 0;
+        for (var offset = 0; offset < source.Length;)
         {
-            if (rune.ByteLength == 1 && ".^$*+?{}[]\\|()&~#- \t\n\r\v\f".Contains((char)rune.Utf8Span[0], StringComparison.Ordinal))
+            context.CheckExecution(span);
+            var count = Math.Min(4096, source.Length - offset);
+            var block = source.Slice(offset, count);
+            while (block.IndexOfAny(RegexEscapeBytes) is >= 0 and var marker)
             {
-                builder.Append((byte)'\\');
+                escapes++;
+                block = block[(marker + 1)..];
             }
-
-            builder.Append(rune);
+            offset += count;
         }
+        if (escapes == 0) return PyString.CopyFromUtf8(source, governor, span, context);
 
-        return builder.ToPyStringAndRelease();
+        var length = (long)source.Length + escapes;
+        if (length > Array.MaxLength) throw RuntimeErrors.Memory("escaped string exceeds supported capacity", span);
+        var charge = PyString.EstimateApproximateBytes((int)length);
+        governor.Reserve(charge, span);
+        try
+        {
+            context.CheckExecution(span);
+            var result = PyString.CreateReservedUtf8((int)length, governor);
+            var output = result.UnpublishedUtf8;
+            for (var offset = 0; offset < source.Length;)
+            {
+                context.CheckExecution(span);
+                var count = Math.Min(4096, source.Length - offset);
+                var block = source.Slice(offset, count);
+                while (block.IndexOfAny(RegexEscapeBytes) is >= 0 and var marker)
+                {
+                    block[..marker].CopyTo(output);
+                    output[marker] = (byte)'\\';
+                    output[marker + 1] = block[marker];
+                    output = output[(marker + 2)..];
+                    block = block[(marker + 1)..];
+                }
+                block.CopyTo(output);
+                output = output[block.Length..];
+                offset += count;
+            }
+            result.CompleteUnpublishedUtf8((int)length);
+            context.CheckExecution(span);
+            governor.Commit(charge);
+            return result;
+        }
+        catch { governor.ReleaseReserved(charge); throw; }
     }
 
 }
