@@ -1,4 +1,4 @@
-"""Explicit CPython correctness check; no comparative performance measurements."""
+"""Check pure CPython catalog jobs against their complete stdout goldens."""
 
 import argparse
 import contextlib
@@ -35,7 +35,6 @@ def verify(case):
                 raise ValueError("Catalog digest mismatch: " + field)
         if len(source) > 1_000_000 or len(expected.encode("utf-8")) > 16 * 1024 * 1024:
             raise ValueError("Catalog exceeds ordinary source/output caps")
-        json.loads(fixture)
         code = compile(source, case["id"] + ".py", "exec")
         for repetition in range(2):
             stdout = io.StringIO()
@@ -63,6 +62,8 @@ def main():
     args = parser.parse_args()
     if not sys.flags.isolated or not sys.flags.no_site or not gc.isenabled():
         parser.error("Launch with -I -S and ordinary enabled cyclic GC")
+    if args.out.exists() or args.out.is_symlink():
+        parser.error("Choose a new --out path; existing inputs and receipts are preserved")
     catalog_bytes = args.catalog.read_bytes()
     catalog = json.loads(catalog_bytes.decode("utf-8", errors="strict"))
     if catalog["schemaVersion"] != 1 or catalog["catalogVersion"] != 1:
@@ -70,6 +71,14 @@ def main():
     cases = catalog["cases"]
     if len({case["id"] for case in cases}) != len(cases):
         parser.error("Duplicate case identifiers")
+    for case in cases:
+        try:
+            fixture = json.loads(case["fixtureJson"])
+        except json.JSONDecodeError as error:
+            parser.error(f"{case['id']}: invalid fixture JSON: {error}")
+        if (case.get("expectedFilesSha256") is not None
+                or isinstance(fixture, dict) and ("inputFiles" in fixture or "outputFiles" in fixture)):
+            parser.error(f"{case['id']}: use supervised --compare verify for file-backed cases")
     receipts = [verify(case) for case in cases]
     with open(sys.executable, "rb") as stream:
         executable_digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -95,7 +104,8 @@ def main():
     temporary = args.out.with_name(args.out.name + "." + uuid.uuid4().hex + ".partial")
     try:
         temporary.write_text(json.dumps(output, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
-        temporary.replace(args.out)
+        # Publish the completed receipt without replacing another writer's output.
+        os.link(temporary, args.out)
     finally:
         temporary.unlink(missing_ok=True)
     failures = [row for row in receipts if row["status"] != "Equivalent"]

@@ -337,7 +337,9 @@ this first comparison. Later I/O work needs equivalent storage/host paths.
 
 ## Candidate catalog and correctness checks
 
-Export the finite catalog without running a benchmark:
+Export the finite catalog without running a benchmark. The standalone
+CPython check accepts pure stdout-golden cases and requires a new receipt
+path. Use supervised `--compare verify` for file-backed cases.
 
 ```bash
 dotnet run -c Release -f net11.0 --project benchmarks/Lokad.Lython.Benchmarks -- --compare list --out /absolute/path/catalog.json

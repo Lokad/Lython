@@ -7,6 +7,27 @@ public sealed class CounterCountProtocolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task MappingProxySuppliesCountsAndPreservesValueAliases(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from collections import Counter
+            class Record:
+                score = 7
+                marker = object()
+            counts = Counter(Record.__dict__)
+            updated = Counter()
+            updated.update(Record.__dict__)
+            print(counts['score'], updated['score'])
+            print(counts['marker'] is Record.marker, updated['marker'] is Record.marker)
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("7 7\nTrue True\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task InitialCountsCopyAndUpdatesUsePythonOperandOrder(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

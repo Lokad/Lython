@@ -94,7 +94,8 @@ internal sealed partial class LythonRuntime
                 }
             }
 
-            throw new LythonRuntimeException("ValueError", ToReprPyString(arguments[0], context).AsString() + " is not in list", span);
+            var repr = await PyRendering.ToReprPyStringAsync(arguments[0], new PyRenderingContext(context)).ConfigureAwait(false);
+            throw new LythonRuntimeException("ValueError", repr.AsString() + " is not in list", span);
         }
 
         private static async ValueTask<object> RemoveAsync(PyList list, object[] arguments, LythonSourceSpan span, ExecutionContext context)

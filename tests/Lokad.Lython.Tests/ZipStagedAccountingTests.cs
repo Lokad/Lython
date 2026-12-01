@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Lokad.Lython.Runtime;
+using Lokad.Lython.Runtime.Text;
 using Lokad.Lython.Runtime.Zip;
 using Lokad.Lython.Tests.Harness;
 
@@ -17,6 +18,55 @@ namespace Lokad.Lython.Tests;
 /// </summary>
 public sealed class ZipStagedAccountingTests
 {
+    [Theory]
+    [InlineData("read")]
+    [InlineData("readline")]
+    public void MemberReadAdmitsItsResultOnceAndAdvancesAfterPublication(string method)
+    {
+        var host = new MockLythonHost();
+        using var built = new LythonEngine().Run("import zipfile\nwith zipfile.ZipFile('/input.zip','w') as archive:\n    archive.writestr('x', b'a'*8192+b'\\n')", host);
+        Assert.True(built.Success, built.Failure?.Message);
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(host, new LythonRunOptions { MemoryBudget = hook });
+        var span = new LythonSourceSpan(0, 0, 0, 0);
+        var module = LythonRuntime.ResolveBuiltinModule("zipfile", context);
+        Assert.NotNull(module);
+        Assert.True(module.TryGetMember("ZipFile", out var constructor));
+        var archive = Assert.IsAssignableFrom<IPyDynamicAttributes>(Assert.IsAssignableFrom<LythonRuntime.ICallable>(constructor)
+            .Invoke([CallArgumentValue.Positional(PyString.FromString("/input.zip"))], span, context));
+        object Invoke(IPyDynamicAttributes receiver, string member, params CallArgumentValue[] arguments)
+        {
+            Assert.True(receiver.TryGetMember(member, out var value));
+            return Assert.IsAssignableFrom<LythonRuntime.ICallable>(value).Invoke(arguments, span, context);
+        }
+
+        var reader = Assert.IsAssignableFrom<IPyDynamicAttributes>(Invoke(archive, "open", CallArgumentValue.Positional(PyString.FromString("x"))));
+        const int length = 509;
+        var charge = PyBytes.EstimateApproximateBytes(length);
+        var requests = 0;
+        var before = budget.ReservedBytes;
+        hook.RefuseGrowth = bytes => bytes == charge && ++requests > 1;
+        try
+        {
+            var result = Assert.IsType<PyBytes>(Invoke(reader, method, CallArgumentValue.Positional(new BigInteger(length))));
+            Assert.Equal(1, requests);
+            Assert.Equal(new BigInteger(length), Invoke(reader, "tell"));
+            Assert.Same(context.MemoryGovernor, result.OwnerMemoryGovernor);
+            Assert.Equal(before + charge, budget.ReservedBytes);
+            Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+            Assert.Equal(length, result.Length);
+            Assert.Equal((byte)'a', result.Bytes[^1]);
+        }
+        finally
+        {
+            try { ((IPyContextManager)reader).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance); }
+            finally { ((IPyContextManager)archive).Exit(PyNone.Instance, PyNone.Instance, PyNone.Instance); }
+        }
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
+    }
 
     [Fact]
     public async Task ClosedArchivesKeepPublicationFunded()

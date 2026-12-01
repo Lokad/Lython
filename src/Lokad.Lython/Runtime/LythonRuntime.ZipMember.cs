@@ -58,9 +58,9 @@ internal sealed partial class LythonRuntime
                     return false;
                 }),
                 "seek" => BoundCallable.Create((_, span, _) => throw new LythonRuntimeException("NotImplementedError", "zip member seek/random access is unsupported by Lython.", span), "zip member.seek", ["offset", "whence"], 1),
-                "close" => BoundCallable.CreateNoArguments(this, "zip member.close", static (receiver, span, _) =>
+                "close" => BoundCallable.CreateNoArguments(this, "zip member.close", static (receiver, _, _) =>
                 {
-                    receiver.Close(span);
+                    receiver.Close();
                     return PyNone.Instance;
                 }),
                 "__enter__" => BoundCallable.CreateNoArguments(this, "zip member.__enter__", static (receiver, span, _) => receiver.Enter(span)),
@@ -71,7 +71,7 @@ internal sealed partial class LythonRuntime
                         throw new LythonRuntimeException("TypeError", "zip member __exit__(exc_type, exc, tb) expects three arguments", span);
                     }
 
-                    ExitWithOutcome(arguments[0] is PyNone, span);
+                    Close();
                     return false;
                 }, "zip member.__exit__", ["exc_type", "exc_value", "traceback"], 3),
                 "__iter__" => BoundCallable.CreateNoArguments(this, "zip member.__iter__", static (receiver, span, _) =>
@@ -112,21 +112,15 @@ internal sealed partial class LythonRuntime
 
         ValueTask<object> IPyAsyncContextManager.EnterAsync() => ValueTask.FromResult<object>(Enter(null));
 
-        private void ExitWithOutcome(bool completedNormally, LythonSourceSpan? span)
-        {
-            _ = completedNormally;
-            Close(span);
-        }
-
         bool IPyContextManager.Exit(object exceptionType, object exceptionValue, object traceback)
         {
-            ExitWithOutcome(exceptionType is PyNone, null);
+            Close();
             return false;
         }
 
         ValueTask<bool> IPyAsyncContextManager.ExitAsync(object exceptionType, object exceptionValue, object traceback)
         {
-            ExitWithOutcome(exceptionType is PyNone, null);
+            Close();
             return ValueTask.FromResult(false);
         }
 
@@ -134,19 +128,11 @@ internal sealed partial class LythonRuntime
 
         public PyIterationResult TryMoveNext()
         {
-            if (ReadLine(-1, null) is not PyBytes line || line.Length == 0)
-            {
-                return PyIterationResult.End;
-            }
-
-            return PyIterationResult.Yield(line);
+            var line = ReadLine(-1, null);
+            return line.Length == 0 ? PyIterationResult.End : PyIterationResult.Yield(line);
         }
 
-        public void Close(LythonSourceSpan? span)
-        {
-            _ = span;
-            IsClosed = true;
-        }
+        private void Close() => IsClosed = true;
 
         private void EnsureOpen(LythonSourceSpan? span)
         {
@@ -156,53 +142,52 @@ internal sealed partial class LythonRuntime
             }
         }
 
-        private object Read(int size, LythonSourceSpan? span)
+        private PyBytes Read(int size, LythonSourceSpan? span)
         {
             EnsureOpen(span);
-            if (_cursor >= _content.Length)
-            {
-                return CreateBytes([], _context, span);
-            }
-
-            var remaining = _content.Length - _cursor;
-            var take = size < 0 ? remaining : Math.Min(remaining, size);
-            var end = _cursor + take;
-            var length = end - _cursor;
-            using (_context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(length), span))
-            {
-                var binary = _content.Bytes.Slice(_cursor, length).ToArray();
-                _cursor = end;
-                return CreateBytes(binary, _context, span);
-            }
+            return ReadThrough(ReadEnd(size), span);
         }
 
-        private object ReadLine(int size, LythonSourceSpan? span)
+        private PyBytes ReadLine(int size, LythonSourceSpan? span)
         {
             EnsureOpen(span);
-            if (_cursor >= _content.Length)
-            {
-                return CreateBytes([], _context, span);
-            }
-
             var source = _content.Bytes;
-            var end = TextLineScanning.FindLineEndByte(source, _cursor, TextNewlineMode.PreserveLineFeed, out _);
-            if (size >= 0)
+            var end = ReadEnd(size);
+            for (var start = _cursor; start < end;)
             {
-                // Clamp the requested size against the remaining bytes before addition,
-                // mirroring the gzip member reader, so a huge size with a nonzero
-                // cursor cannot overflow into a CLR range failure.
-                var remainingBytes = _content.Length - _cursor;
-                var take = Math.Min(size, remainingBytes);
-                end = Math.Min(end, _cursor + take);
+                _context.CheckExecution(span);
+                var blockEnd = start + Math.Min(4096, end - start);
+                var lineEnd = TextLineScanning.FindLineEndByte(source[..blockEnd], start,
+                    TextNewlineMode.PreserveLineFeed, out var terminated);
+                if (terminated) return ReadThrough(lineEnd, span);
+                start = blockEnd;
             }
+            return ReadThrough(end, span);
+        }
 
-            var lineLength = end - _cursor;
-            using (_context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(lineLength), span))
+        private int ReadEnd(int size)
+            => size < 0 ? _content.Length : _cursor + Math.Min(size, _content.Length - _cursor);
+
+        private PyBytes ReadThrough(int end, LythonSourceSpan? span)
+        {
+            var source = _content.Bytes[_cursor..end];
+            if (source.IsEmpty) return new PyBytes([]);
+            _context.CheckExecution(span);
+            var governor = _context.MemoryGovernor;
+            using var storage = governor.ReserveTemporary(PyBytes.EstimateApproximateBytes(source.Length), span);
+            _context.CheckExecution(span);
+            var copy = new byte[source.Length];
+            for (var offset = 0; offset < copy.Length;)
             {
-                var lineBytes = source.Slice(_cursor, lineLength).ToArray();
-                _cursor = end;
-                return CreateBytes(lineBytes, _context, span);
+                _context.CheckExecution(span);
+                var count = Math.Min(4096, copy.Length - offset);
+                source.Slice(offset, count).CopyTo(copy.AsSpan(offset));
+                offset += count;
             }
+            _context.CheckExecution(span);
+            var result = new PyBytes(copy, governor, span, storage);
+            _cursor = end;
+            return result;
         }
 
         private object ReadLines(int hint, LythonSourceSpan? span)
@@ -212,7 +197,7 @@ internal sealed partial class LythonRuntime
             var total = 0;
             while (true)
             {
-                var line = (PyBytes)ReadLine(-1, span);
+                var line = ReadLine(-1, span);
                 if (line.Length == 0)
                 {
                     break;
@@ -221,10 +206,6 @@ internal sealed partial class LythonRuntime
                 lines.Add(line);
                 total += line.Length;
                 _context.CheckExecution(span);
-                if ((lines.Count & 63) == 0)
-                {
-                    _context.CheckExecution(span);
-                }
 
                 if (hint > 0 && total > hint)
                 {

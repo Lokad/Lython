@@ -38,6 +38,21 @@ public sealed class MutationAsyncCompositionTests
     }
 
     [Fact]
+    public async Task ListIndexMissAwaitsRepresentation()
+    {
+        await AssertAsyncMatchesSync("""
+            class Missing:
+                def __repr__(self):
+                    with open('/r.txt') as stream:
+                        return stream.readline().strip()
+            try:
+                [None].index(Missing())
+            except ValueError as error:
+                return str(error)
+            """, "3 is not in list");
+    }
+
+    [Fact]
     public async Task ListConstructorOverSuspendingSourceComposes()
     {
         await AssertAsyncMatchesSync(

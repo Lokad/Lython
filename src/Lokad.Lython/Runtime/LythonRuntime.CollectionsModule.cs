@@ -806,6 +806,7 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span, ExecutionContext context, bool subtract, bool asynchronous)
     {
         if (source is PyNone) return;
+        if (source is PyMappingProxy proxy) source = proxy.Dictionary;
         if (source is PyDict or PyDefaultDict or PyCounter or PyChainMap)
         {
             await PopulateCounterMappingAsync(counter, EnumerateMappingItems(source, context, span),
