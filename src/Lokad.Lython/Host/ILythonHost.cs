@@ -94,7 +94,8 @@ public interface ILythonHost
 
     /// <summary>Copies one contained file, overwriting a regular-file destination.</summary>
     /// <remarks>Validate both actual paths and kinds, reject aliases to the same file,
-    /// and admit replacement storage before effects. Refusal or rejected source must
+    /// and admit replacement storage before effects. Report alias rejection as
+    /// <see cref="LythonHostFailureKind.SameFile"/>. Refusal or rejected source must
     /// preserve existing destination content. Do not emulate this by deleting first.</remarks>
     ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken);
 

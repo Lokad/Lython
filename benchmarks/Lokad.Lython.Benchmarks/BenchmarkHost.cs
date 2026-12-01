@@ -126,15 +126,34 @@ internal sealed class BenchmarkHost : ILythonHost, ILythonSynchronousHostCapabil
     {
         cancellationToken.ThrowIfCancellationRequested();
         var source = ResolvePath(sourceRequest); var destination = ResolvePath(destinationRequest);
-        _files[destination] = new FileData(_files[source].Bytes.ToArray());
+        var content = _files[source];
+        if (_files.TryGetValue(destination, out var existing) && ReferenceEquals(content, existing))
+            throw new LythonHostException(LythonHostFailureKind.SameFile, "Source and destination are the same file");
+        _files[destination] = new FileData(content.Bytes.ToArray());
         return ValueTask.CompletedTask;
     }
 
     public ValueTask MoveAsync(LythonPathRequest sourceRequest, LythonPathRequest destinationRequest, CancellationToken cancellationToken)
+        => MoveFile(sourceRequest, destinationRequest, overwrite: false, cancellationToken);
+
+    // The in-memory fixture uses POSIX-style rename semantics.
+    public ValueTask RenameAsync(LythonPathRequest sourceRequest, LythonPathRequest destinationRequest,
+        LythonRenameDestination destinationPolicy, CancellationToken cancellationToken)
+        => MoveFile(sourceRequest, destinationRequest, overwrite: true, cancellationToken);
+
+    private ValueTask MoveFile(LythonPathRequest sourceRequest, LythonPathRequest destinationRequest,
+        bool overwrite, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var source = ResolvePath(sourceRequest); var destination = ResolvePath(destinationRequest);
-        _files[destination] = _files[source];
+        var source = ResolvePath(sourceRequest);
+        var destination = ResolvePath(destinationRequest);
+        if (!_files.TryGetValue(source, out var content))
+            throw new LythonHostException(LythonHostFailureKind.NotFound, "Source file does not exist: " + source);
+        if (destination == "/") throw new LythonHostException(LythonHostFailureKind.IsDirectory, "Destination is a directory");
+        if (overwrite && source == destination) return ValueTask.CompletedTask;
+        if (!overwrite && _files.ContainsKey(destination))
+            throw new LythonHostException(LythonHostFailureKind.AlreadyExists, "Destination file already exists: " + destination);
+        _files[destination] = content;
         _files.Remove(source);
         return ValueTask.CompletedTask;
     }

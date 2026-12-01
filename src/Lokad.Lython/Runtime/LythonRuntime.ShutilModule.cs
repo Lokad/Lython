@@ -71,13 +71,20 @@ internal sealed partial class LythonRuntime
         if (!destinationMayBeDirectory && destinationStat.IsDir)
             throw new LythonRuntimeException("IsADirectoryError", $"{owner}() destination is a directory: {destination}", span);
         var resolved = destinationStat.IsDir ? PathOps.Combine(destination, PathOps.BaseName(source)) : destination;
-        EnsureDistinctFiles(source, resolved, owner, context, span);
         // A file destination returns its already-funded original object. Only
         // a joined directory result needs new storage before the host effect.
         var result = destinationStat.IsDir ? PyString.FromString(resolved, context.MemoryGovernor, span) : arguments[1];
         context.CheckExecution(span);
-        if (asynchronous) await context.HostCopyAsync(source, resolved, span).ConfigureAwait(false);
-        else context.HostCopy(source, resolved, span);
+        try
+        {
+            if (asynchronous) await context.HostCopyAsync(source, resolved, span).ConfigureAwait(false);
+            else context.HostCopy(source, resolved, span);
+        }
+        catch (HostOperationException error) when (error.InnerException is LythonHostException { Kind: LythonHostFailureKind.SameFile })
+        {
+            throw new LythonRuntimeException(ModuleException("shutil", "SameFileError"), error.Message, span, error, null)
+            { Attribution = error.Attribution };
+        }
         context.CheckExecution(span);
         return result;
     }
@@ -159,12 +166,6 @@ internal sealed partial class LythonRuntime
             if (asynchronous) await CallableInvocation.InvokeUnaryAsync(write, chunk, span, context).ConfigureAwait(false);
             else CallableInvocation.InvokeUnary(write, chunk, span, context);
         }
-    }
-
-    private static void EnsureDistinctFiles(string source, string destination, string owner, ExecutionContext context, LythonSourceSpan span)
-    {
-        if (PathOps.Normalize(source, context.Host.Cwd) == PathOps.Normalize(destination, context.Host.Cwd))
-            throw new LythonRuntimeException(ModuleException("shutil", "SameFileError"), $"{owner}() source and destination are the same file.", span);
     }
 
     private static bool ParseFollowSymlinks(object[] arguments, int index, string owner, LythonSourceSpan span)

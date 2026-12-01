@@ -298,7 +298,22 @@ internal sealed class ComparisonFileHost : ILythonHost, ILythonSynchronousHostCa
         File.Move(from.FullName, to.FullName, overwrite);
         return ValueTask.CompletedTask;
     }
-    public ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) { token.ThrowIfCancellationRequested(); File.Copy(Resolve(source, token).Entry.FullName, Resolve(destination, token).Entry.FullName, overwrite: true); return ValueTask.CompletedTask; }
+    public ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (from, sourceAttributes) = Resolve(source, token);
+        var (to, destinationAttributes) = Resolve(destination, token);
+        if (sourceAttributes == MissingAttributes)
+            throw new LythonHostException(LythonHostFailureKind.NotFound, "Source file does not exist");
+        if ((sourceAttributes & FileAttributes.Directory) != 0 ||
+            (destinationAttributes != MissingAttributes && (destinationAttributes & FileAttributes.Directory) != 0))
+            throw new LythonHostException(LythonHostFailureKind.IsDirectory, "Copy expects regular files");
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(from.FullName, to.FullName, comparison))
+            throw new LythonHostException(LythonHostFailureKind.SameFile, "Source and destination are the same file");
+        File.Copy(from.FullName, to.FullName, overwrite: true);
+        return ValueTask.CompletedTask;
+    }
     public ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

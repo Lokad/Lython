@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Run in a dedicated systemd service with RuntimeMaxSec=30,
+# Run in a dedicated systemd service with RuntimeMaxSec=45,
 # TimeoutStopSec=0 and KillMode=control-group. Build and transfer first.
 if (( $# < 5 || $# > 6 )); then
   printf '%s\n' 'Usage: run-micro-linux.sh <dotnet> <python> <baseline-worker.dll> <new-output-directory> <shared-lock-file> [case-id]' >&2
@@ -25,8 +25,10 @@ date -u +%FT%TZ > "$notes/started.utc"
 trap 'result=$?; printf "%s\n" "$result" > "$notes/exit-code.txt"; date -u +%FT%TZ > "$notes/stopped.utc"' EXIT
 assembly="$root/benchmarks/Lokad.Lython.Benchmarks/bin/Release/net11.0/Lokad.Lython.Benchmarks.dll"
 "$dotnet" "$assembly" --compare list --profile "$profile" --out "$notes/catalog.json" > "$notes/catalog.log" 2>&1
+result=0
 /usr/bin/env DOTNET_TieredCompilation=0 "$dotnet" "$assembly" --compare micro \
   --catalog "$notes/catalog.json" --dotnet "$dotnet" --baseline-worker "$baseline" \
   --python "$python" --python-worker "$root/benchmarks/cpython-worker.py" \
-  --out "$notes/micro.json" --case "$case_id" > "$notes/micro.log" 2>&1
+  --out "$notes/micro.json" --case "$case_id" > "$notes/micro.log" 2>&1 || result=$?
 cat "$notes/micro.log"
+exit "$result"

@@ -17,6 +17,32 @@ public sealed class BenchmarkOwnershipTests
         Assert.Equal(0, budget.ReservedBytes);
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task BenchmarkHostDistinguishesStrictMoveFromRename(bool asynchronous)
+    {
+        var host = new BenchmarkHost();
+        host.SeedBytes("/source", "new"u8.ToArray());
+        host.SeedBytes("/target", "old"u8.ToArray());
+        var source = new LythonPathRequest("source", "/");
+        var target = new LythonPathRequest("target", "/");
+        var collision = await Assert.ThrowsAsync<LythonHostException>(
+            () => host.MoveAsync(source, target, default).AsTask());
+        Assert.Equal(LythonHostFailureKind.AlreadyExists, collision.Kind);
+        Assert.Equal("new"u8.ToArray(), host.ReadBytes("/source"));
+        Assert.Equal("old"u8.ToArray(), host.ReadBytes("/target"));
+
+        using var script = new LythonEngine().Compile("""
+            import os
+            os.rename('source','source')
+            os.rename('source','target')
+            """);
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.False(await host.ExistsAsync(source, default));
+        Assert.Equal("new"u8.ToArray(), host.ReadBytes("/target"));
+    }
+
     [Fact]
     public void TheArchiveBenchmarkHostRunsCreateAppendReadAndExtract()
     {

@@ -7,6 +7,31 @@ namespace Lokad.Lython.Tests;
 public sealed class RegexFindIteratorReentryTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndOfExecutionRetiresRegexCursorWithoutOpenFiles(bool asynchronous)
+    {
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), options: null,
+            regexProvider: Utf8RegexProvider.Instance);
+        var span = new LythonSourceSpan(0, 0, 1, 1);
+        try
+        {
+            var pattern = await LythonRuntime.RegexCompiler.CreatePattern([PyString.FromString("x")],
+                "re.compile", span, context, asynchronous);
+            var subject = PyString.FromString("xx", context.MemoryGovernor, span);
+            var range = LythonRuntime.RegexCompiler.CreateSubjectRange(subject, 0, subject.Length, span, context);
+            using var iterator = LythonRuntime.PyRegexFindIterator.Create(pattern, range, context, span);
+            Assert.True(iterator.TryMoveNext().HasValue);
+
+            if (asynchronous) await context.State.CloseOpenResourcesAsync(context);
+            else context.State.CloseOpenResources(context);
+
+            Assert.False(iterator.TryMoveNext().HasValue);
+        }
+        finally { context.State.CloseResources(); }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ReentrantPullPreservesTheActiveMatchAndCursorFunding(bool duringPreparation)

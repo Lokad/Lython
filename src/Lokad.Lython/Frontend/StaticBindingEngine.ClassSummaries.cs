@@ -7,13 +7,13 @@ internal static partial class StaticBindingEngine
         AbstractState bindings,
         [MaybeNullWhen(false)] out AbstractDataclassSummary summary)
     {
+        summary = null;
         if (classDefinition.DataclassDecorator is not { } decorator || classDefinition.HeaderArguments.Count != 0)
-        {
-            summary = default;
             return false;
-        }
 
         var fields = new List<AbstractClassFieldSummary>();
+        var fieldsByName = new Dictionary<string, AbstractClassFieldSummary>(StringComparer.Ordinal);
+        HashSet<string>? excludedNames = null;
         var methods = new Dictionary<string, AbstractFunctionSummary>(StringComparer.Ordinal);
         foreach (var statement in classDefinition.Body)
         {
@@ -30,37 +30,43 @@ internal static partial class StaticBindingEngine
                     break;
 
                 case AnnotatedAssignmentStatementSyntax { Target: NameAssignmentTargetSyntax name } annotated:
+                    // A redeclaration needs the executed class namespace to
+                    // determine its effective annotation and retained default.
                     if (IsClassOnlyDataclassField(annotated.Annotation))
                     {
+                        if (fieldsByName.ContainsKey(name.Name) ||
+                            !(excludedNames ??= new(StringComparer.Ordinal)).Add(name.Name))
+                            return false;
                         break;
                     }
 
+                    if (excludedNames?.Contains(name.Name) == true)
+                        return false;
                     var initOnly = IsInitOnlyDataclassField(annotated.Annotation);
                     var (defaultValue, hasDefault, includeInInit, keywordOnly) =
                         ResolveDataclassFieldOptions(annotated, bindings);
-                    fields.Add(new AbstractClassFieldSummary(
+                    var field = new AbstractClassFieldSummary(
                         name.Name,
                         defaultValue,
                         hasDefault,
                         includeInInit,
                         decorator.KwOnly || keywordOnly,
                         StoreOnInstance: !initOnly,
-                        annotated.Span));
+                        annotated.Span);
+                    if (!fieldsByName.TryAdd(field.Name, field))
+                        return false;
+                    fields.Add(field);
                     break;
 
                 default:
-                    summary = default;
                     return false;
             }
         }
 
         if (fields.Count == 0)
-        {
-            summary = default;
             return false;
-        }
 
-        summary = new AbstractDataclassSummary(classDefinition.Name, fields, methods, classDefinition.Span);
+        summary = new AbstractDataclassSummary(classDefinition.Name, fields, fieldsByName, methods, classDefinition.Span);
         return true;
     }
 

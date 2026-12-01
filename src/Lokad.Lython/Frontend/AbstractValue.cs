@@ -138,12 +138,10 @@ internal sealed record AbstractRegexMatchSummary(
 internal sealed record AbstractDataclassSummary(
     string Name,
     IReadOnlyList<AbstractClassFieldSummary> Fields,
+    IReadOnlyDictionary<string, AbstractClassFieldSummary> FieldsByName,
     IReadOnlyDictionary<string, AbstractFunctionSummary> Methods,
     LythonSourceSpan Span)
 {
-    public IReadOnlyDictionary<string, AbstractClassFieldSummary> FieldsByName { get; } =
-        Fields.ToDictionary(static field => field.Name, StringComparer.Ordinal);
-
     public AbstractClassFieldSummary[] InitFields { get; } =
         Fields.Where(static field => field.IncludeInInit).ToArray();
 

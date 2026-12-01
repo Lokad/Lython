@@ -177,6 +177,98 @@ except shutil.SameFileError as ex:
     }
 
     [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task CopyUsesTheHostResolvedIdentity(bool asynchronous)
+    {
+        var host = new ResolvingCopyHost();
+        using var script = new LythonEngine().Compile("""
+            import shutil
+            print(shutil.copyfile('link/../file','file'))
+            try: shutil.copy('file','alias')
+            except shutil.SameFileError: print('same file')
+            """);
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("file\nsame file\n", result.StandardOutput);
+        Assert.Equal("new", host.Files.ReadText("/repo/file"));
+        Assert.Equal("new", host.Files.ReadText("/repo/other/file"));
+        Assert.Equal(
+            [
+                (new LythonPathRequest("link/../file", "/repo"), new LythonPathRequest("file", "/repo")),
+                (new LythonPathRequest("file", "/repo"), new LythonPathRequest("alias", "/repo")),
+            ],
+            host.Copies);
+    }
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task ResolvedCopyRefusalPreservesTheDestinationAndRemainsTerminal(bool asynchronous)
+    {
+        var host = new ResolvingCopyHost { RefuseCopy = true };
+        var budget = new LythonMemoryBudget(256 * 1024);
+        using var script = new LythonEngine().Compile("""
+            import shutil
+            try: shutil.copyfile('link/../file','file')
+            except BaseException: print('suppressed')
+            finally: return 7
+            """, budget);
+        var baseline = budget.ReservedBytes;
+        using (var result = asynchronous ? await script.RunAsync(host) : script.Run(host))
+        {
+            Assert.False(result.Success);
+            Assert.Equal(LythonFailureReason.SharedMemoryAllowance, result.FailureAttribution?.Reason);
+            Assert.Equal(12345, result.FailureAttribution?.Requested);
+            Assert.Equal("copy refused", result.Failure?.Message);
+            Assert.Empty(result.StandardOutput);
+        }
+        Assert.Single(host.Copies);
+        Assert.Equal("old", host.Files.ReadText("/repo/file"));
+        Assert.Equal("new", host.Files.ReadText("/repo/other/file"));
+        Assert.Equal(baseline, budget.ReservedBytes);
+    }
+
+    private sealed class ResolvingCopyHost : ILythonHost, ILythonSynchronousHostCapability
+    {
+        public MockLythonHost Files { get; } = new("/repo");
+        public List<(LythonPathRequest Source, LythonPathRequest Destination)> Copies { get; } = [];
+        public bool RefuseCopy { get; init; }
+        public bool CompletesSynchronously => true;
+        public string Cwd => Files.Cwd;
+        public DateTimeOffset LocalNow => Files.LocalNow;
+        public DateTimeOffset UtcNow => Files.UtcNow;
+
+        public ResolvingCopyHost()
+        {
+            Files.SeedFile("/repo/file", "old");
+            Files.SeedFile("/repo/other/file", "new");
+        }
+
+        private static LythonPathRequest Resolve(LythonPathRequest request) => request.Path switch
+        {
+            // A contained link can resolve into a deeper directory before '..'.
+            "link/../file" => request with { Path = "other/file" },
+            "alias" => request with { Path = "file" },
+            _ => request,
+        };
+
+        public ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken token)
+            => Files.StatAsync(Resolve(path), token);
+        public ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Copies.Add((source, destination));
+            if (RefuseCopy) throw new LythonHostException(LythonHostFailureKind.MemoryAdmission, "copy refused", requestedBytes: 12345);
+            return Files.CopyAsync(Resolve(source), Resolve(destination), token);
+        }
+
+        public ValueTask<bool> ExistsAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<string>> ListDirAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask MkDirAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask RemoveAsync(LythonPathRequest path, CancellationToken token) => throw new NotSupportedException();
+        public ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) => throw new NotSupportedException();
+    }
+
+    [Theory]
     [InlineData("import shutil\nshutil.copyfile('/repo/missing.txt', '/repo/out.txt')\n", "FileNotFoundError")]
     [InlineData("import shutil\nshutil.copyfile('/repo/a.txt', '/repo/out')\n", "IsADirectoryError")]
     [InlineData("import shutil\nshutil.copyfile('/repo/a.txt', '/repo/b.txt', follow_symlinks=False)\n", "NotImplementedError")]
@@ -243,7 +335,7 @@ except shutil.SameFileError as ex:
     }
 
     [Fact]
-    public async Task ComparisonHostAppliesNativeRenameAndExplicitReplacementPolicies()
+    public async Task ComparisonHostAppliesRenameAndCopyIdentityPolicies()
     {
         var directory = Directory.CreateTempSubdirectory(OwnedWorkerProcess.FixtureDirectoryPrefix).FullName;
         try
@@ -272,6 +364,10 @@ except shutil.SameFileError as ex:
             await host.RenameAsync(source, target, LythonRenameDestination.AllowFileReplacement, default);
             await host.RenameAsync(target, target, LythonRenameDestination.HostDefault, default);
             Assert.False(await host.ExistsAsync(source, default));
+            var alias = new LythonPathRequest(OperatingSystem.IsWindows() ? "TARGET" : "./target", "/");
+            var aliasError = await Assert.ThrowsAsync<LythonHostException>(
+                () => host.CopyAsync(target, alias, default).AsTask());
+            Assert.Equal(LythonHostFailureKind.SameFile, aliasError.Kind);
             host.ReadOutputs();
         }
         finally

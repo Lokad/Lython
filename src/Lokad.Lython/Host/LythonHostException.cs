@@ -12,6 +12,8 @@ public enum LythonHostFailureKind
     BrokenPipe,
     Transport,
     MemoryAdmission,
+    /// <summary>A copy source and destination resolve to the same file.</summary>
+    SameFile,
 }
 
 /// <summary>Reports a host failure with a diagnostic safe to expose to guest Python.</summary>

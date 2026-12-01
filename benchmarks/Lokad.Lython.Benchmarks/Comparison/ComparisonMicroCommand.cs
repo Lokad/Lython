@@ -5,10 +5,15 @@ namespace Lokad.Lython.Benchmarks.Comparison;
 // Short diagnostic feedback, deliberately separate from milestone qualification.
 internal static class ComparisonMicroCommand
 {
-    internal const int CollectionSeconds = 15;
+    internal const int CollectionSeconds = 28;
+    internal const int ExternalDeadlineSeconds = 45;
     internal const int Rounds = 7;
-    internal const double WarmupSeconds = 1;
-    internal const double BatchSeconds = .025;
+    internal const double WarmupSeconds = 2;
+    internal const double BatchSeconds = .100;
+    internal const double StabilityTolerance = .15;
+    internal const int StableCalibrationBatches = 3;
+    internal const int WarmupBatchLimit = 40;
+    internal const int CalibrationBatchLimit = 16;
     internal sealed record Attempt(string Engine, string Phase, int RequestedIterations, WorkerResponse Response);
     internal sealed record Summary(string Engine, double MedianMicroseconds, double IqrFraction);
 
@@ -38,7 +43,7 @@ internal static class ComparisonMicroCommand
         Console.Error.WriteLine("Usage: --compare micro --catalog <catalog.json> --dotnet <absolute executable> " +
             "--baseline-worker <old benchmark.dll> --python <absolute executable> --python-worker <cpython-worker.py> " +
             "--out <new receipt.json> [--case <id; default loops.integer.large>] [--lane warm|warm-async|compile-run|compile]. " +
-            "Diagnostic only; run in a 30-second owned service.");
+            $"Diagnostic only; run in a {ExternalDeadlineSeconds}-second owned service.");
         return 2;
     }
 
@@ -76,11 +81,13 @@ internal static class ComparisonMicroCommand
         Summary[] summaries = [];
         void Save() => ComparisonVerifyCommand.WriteAtomic(output, new
         {
-            schemaVersion = 1, protocolVersion = ComparisonProtocol.Version, performanceQualified = false,
-            purpose = "short old/new Lython microbenchmark with CPython context; no noise or milestone qualification",
+            schemaVersion = 2, protocolVersion = ComparisonProtocol.Version, performanceQualified = false,
+            purpose = "short old/new Lython microbenchmark with CPython context and stability checks; no milestone qualification",
             lane,
             state, started, updated = DateTimeOffset.UtcNow, collectionSeconds = CollectionSeconds,
-            requiredExternalHardDeadlineSeconds = 30, rounds = Rounds, warmupSeconds = WarmupSeconds, batchSeconds = BatchSeconds,
+            requiredExternalHardDeadlineSeconds = ExternalDeadlineSeconds, rounds = Rounds, warmupSeconds = WarmupSeconds, batchSeconds = BatchSeconds,
+            stableCalibrationBatches = StableCalibrationBatches, stabilityTolerance = StabilityTolerance,
+            warmupBatchLimit = WarmupBatchLimit, calibrationBatchLimit = CalibrationBatchLimit,
             catalogSha256 = manifest.Sha256, workload, files, identities, attempts, summaries, error,
         });
         Save();
@@ -111,14 +118,27 @@ internal static class ComparisonMicroCommand
                 || reference.Identity.GetProperty("debug").GetBoolean())
                 throw new InvalidDataException("CPython input identity differs.");
             var clients = new[] { baseline, candidate, reference };
-            await SampleAsync(workload, async (engine, operation, count, ct) => operation == "verify"
+            var exclusion = await SampleAsync(workload, async (engine, operation, count, ct) => operation == "verify"
                 ? await clients[engine].VerifyAsync(workload, ct).ConfigureAwait(false)
                 : await clients[engine].BatchAsync(workload, lane, count, ct).ConfigureAwait(false), attempts, Save, token,
                 compilationOnly: lane == "compile").ConfigureAwait(false);
             foreach (var client in clients) await client.CloseAsync(token).ConfigureAwait(false);
             if (!files.SequenceEqual(files.Select(file => ComparisonVerifyCommand.FileIdentity(file.Path))))
                 throw new InvalidDataException("An input changed during the microbenchmark.");
-            summaries = Summarize(attempts);
+            if (exclusion is null)
+            {
+                var measured = Summarize(attempts);
+                exclusion = MeasuredExclusion(attempts, measured);
+                if (exclusion is null) summaries = measured;
+            }
+            if (exclusion is not null)
+            {
+                state = "Inconclusive";
+                error = exclusion;
+                Save();
+                Console.WriteLine("Inconclusive microbenchmark: " + error + " Receipt: " + output);
+                return 3;
+            }
             state = "Completed";
             Save();
             foreach (var row in summaries)
@@ -137,7 +157,7 @@ internal static class ComparisonMicroCommand
 
     internal static readonly string[] Engines = ["baseline", "candidate", "CPython"];
 
-    internal static async Task SampleAsync(ComparisonWorkload workload,
+    internal static async Task<string?> SampleAsync(ComparisonWorkload workload,
         Func<int, string, int, CancellationToken, Task<WorkerResponse>> request,
         List<Attempt> attempts, Action save, CancellationToken token, bool compilationOnly = false)
     {
@@ -160,38 +180,90 @@ internal static class ComparisonMicroCommand
                 throw new InvalidDataException("Unsuccessful, incomplete or mismatched microbenchmark response.");
             return response.ElapsedTicks is { } ticks ? (double)ticks / response.ClockFrequency : 0;
         }
-        var counts = new int[3];
-        for (var engine = 0; engine < 3; engine++)
+        int[] counts = [1, 1, 1];
+        var warmed = new double[Engines.Length];
+        for (var batch = 0; batch < WarmupBatchLimit; batch++)
         {
-            await Record(engine, "verify", 2).ConfigureAwait(false);
-            var count = 32;
-            var elapsed = 0.0;
-            for (var batch = 0; elapsed < WarmupSeconds; batch++)
+            for (var offset = 0; offset < Engines.Length; offset++)
             {
-                if (batch >= 8) throw new InvalidDataException("Microbenchmark warmup count ceiling reached.");
-                var seconds = await Record(engine, "warmup", count).ConfigureAwait(false);
-                elapsed += seconds;
-                if (elapsed < WarmupSeconds) count = PairedSampler.NextCount(count, seconds, WarmupSeconds - elapsed, true);
+                var engine = RoundEngine(batch, offset);
+                if (warmed[engine] >= WarmupSeconds) continue;
+                if (batch == 0) await Record(engine, "verify", 2).ConfigureAwait(false);
+                var seconds = await Record(engine, "warmup", counts[engine]).ConfigureAwait(false);
+                warmed[engine] += seconds;
+                counts[engine] = PairedSampler.NextCount(counts[engine], seconds, BatchSeconds, allowClampedWarmup: true);
             }
-            counts[engine] = 1;
-            for (var batch = 0; ; batch++)
-            {
-                if (batch >= 8) throw new InvalidDataException("Microbenchmark calibration ceiling reached.");
-                var seconds = await Record(engine, "calibrate", counts[engine]).ConfigureAwait(false);
-                if (seconds >= BatchSeconds) break;
-                counts[engine] = PairedSampler.NextCount(counts[engine], seconds, BatchSeconds);
-            }
+            if (warmed.All(seconds => seconds >= WarmupSeconds)) break;
         }
-        // Let ordinary background compilation settle without changing worker defaults.
-        await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
-        for (var round = 0; round < Rounds; round++)
-            for (var offset = 0; offset < 3; offset++)
+        if (warmed.Any(seconds => seconds < WarmupSeconds)) return "Warmup reached its finite batch ceiling.";
+
+        counts[0] = counts[1] = Math.Max(counts[0], counts[1]);
+        var calibrated = false;
+        for (var batch = 0; batch < CalibrationBatchLimit; batch++)
+        {
+            // Hold the Lython count equal throughout a round, including after a
+            // worker becomes faster. Recalibrate both using the larger estimate.
+            var nextLythonCount = counts[0];
+            for (var offset = 0; offset < Engines.Length; offset++)
             {
-                var engine = round % 2 == 0 ? (round + offset) % 3 : (round + 3 - offset) % 3;
+                var engine = RoundEngine(batch, offset);
+                var count = counts[engine];
+                var seconds = await Record(engine, "calibrate", count).ConfigureAwait(false);
+                if (seconds >= BatchSeconds) continue;
+                if (count == ComparisonProtocol.MaximumBatchIterations)
+                    return Engines[engine] + " reached the batch iteration ceiling below the target duration.";
+                var next = PairedSampler.NextCount(count, seconds, BatchSeconds, allowClampedWarmup: true);
+                if (engine == 2) counts[engine] = next;
+                else nextLythonCount = Math.Max(nextLythonCount, next);
+            }
+            counts[0] = counts[1] = nextLythonCount;
+            calibrated = Enumerable.Range(0, Engines.Length).All(engine => Settled(attempts, engine, counts[engine]));
+            if (calibrated) break;
+        }
+        if (!calibrated) return "Calibration did not stabilize within its finite batch ceiling.";
+
+        for (var round = 0; round < Rounds; round++)
+            for (var offset = 0; offset < Engines.Length; offset++)
+            {
+                var engine = RoundEngine(round, offset);
                 await Record(engine, "measure", counts[engine]).ConfigureAwait(false);
             }
-        for (var engine = 0; engine < 3; engine++) await Record(engine, "verify", 2).ConfigureAwait(false);
+        for (var engine = 0; engine < Engines.Length; engine++) await Record(engine, "verify", 2).ConfigureAwait(false);
+        return null;
     }
+
+    private static int RoundEngine(int round, int offset)
+        => (round + (round % 2 == 0 ? offset : Engines.Length - offset)) % Engines.Length;
+
+    private static bool Settled(IReadOnlyList<Attempt> attempts, int engine, int count)
+    {
+        var last = attempts.Where(a => a.Phase == "calibrate" && a.Engine == Engines[engine])
+            .TakeLast(StableCalibrationBatches).ToArray();
+        if (last.Length != StableCalibrationBatches || last.Any(a => a.RequestedIterations != count)) return false;
+        var min = last.Min(ElapsedSeconds);
+        return min >= BatchSeconds && last.Max(ElapsedSeconds) <= min * (1 + StabilityTolerance);
+    }
+
+    internal static string? MeasuredExclusion(IReadOnlyList<Attempt> attempts, Summary[] summaries)
+    {
+        foreach (var summary in summaries)
+        {
+            if (summary.IqrFraction > StabilityTolerance) return summary.Engine + " measured batches remained noisy.";
+            var seconds = attempts.Where(a => a.Phase == "measure" && a.Engine == summary.Engine)
+                .Select(PerInvocationSeconds).ToArray();
+            var first = seconds.Take(StableCalibrationBatches).Order().ElementAt(1);
+            var last = seconds.TakeLast(StableCalibrationBatches).Order().ElementAt(1);
+            if (Math.Max(first, last) > Math.Min(first, last) * (1 + StabilityTolerance))
+                return summary.Engine + " measured rates drifted across rounds.";
+        }
+        return null;
+    }
+
+    private static double ElapsedSeconds(Attempt attempt)
+        => (double)attempt.Response.ElapsedTicks!.Value / attempt.Response.ClockFrequency;
+
+    private static double PerInvocationSeconds(Attempt attempt)
+        => ElapsedSeconds(attempt) / attempt.RequestedIterations;
 
     internal static Summary[] Summarize(IReadOnlyList<Attempt> attempts)
         => Engines.Select(engine =>
@@ -201,8 +273,7 @@ internal static class ComparisonMicroCommand
                 || a.RequestedIterations <= 0
                 || a.Response.CompletedInvocations != a.RequestedIterations || a.Response.ElapsedTicks is null or <= 0
                 || a.Response.ClockFrequency <= 0)) throw new InvalidDataException("Incomplete microbenchmark series.");
-            var seconds = rows.Select(a => (double)a.Response.ElapsedTicks!.Value / a.Response.ClockFrequency / a.RequestedIterations)
-                .Order().ToArray();
+            var seconds = rows.Select(PerInvocationSeconds).Order().ToArray();
             var median = seconds[3];
             return new Summary(engine, median * 1_000_000, (seconds[4] + seconds[5] - seconds[1] - seconds[2]) / (2 * median));
         }).ToArray();

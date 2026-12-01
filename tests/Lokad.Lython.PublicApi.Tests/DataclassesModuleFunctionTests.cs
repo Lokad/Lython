@@ -74,6 +74,30 @@ public sealed class DataclassesModuleFunctionTests
     }
 
     [Fact]
+    public async Task RepeatedAnnotationsUseTheExecutedClassNamespace()
+    {
+        await AssertBothModes("""
+            from dataclasses import dataclass, fields
+            from typing import ClassVar
+            @dataclass
+            class Entry:
+                value: int
+                marker: str = 'tail'
+                value: str = 'now'
+                prior: int = 2
+                prior: str
+            @dataclass
+            class Shared:
+                label: str
+                count: int = 7
+                label: ClassVar[str] = 'shared'
+            print(Entry().value, Entry().prior, Entry.__annotations__['prior'] is str,
+                  [f.name for f in fields(Entry)])
+            print(Shared().count, Shared.label, [f.name for f in fields(Shared)])
+            """, "now 2 True ['value', 'marker', 'prior']\n7 shared ['count']\n");
+    }
+
+    [Fact]
     public async Task InterleavedFieldsUseTheirOwnDefaultsAndFactories()
     {
         await AssertBothModes("""

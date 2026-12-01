@@ -52,6 +52,10 @@ internal sealed class DelayedBenchmarkHost : ILythonHost
     public ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken cancellationToken)
         => _inner.MoveAsync(source, destination, cancellationToken);
 
+    public ValueTask RenameAsync(LythonPathRequest source, LythonPathRequest destination,
+        LythonRenameDestination destinationPolicy, CancellationToken cancellationToken)
+        => _inner.RenameAsync(source, destination, destinationPolicy, cancellationToken);
+
     public ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken cancellationToken)
         => _inner.StatAsync(path, cancellationToken);
 

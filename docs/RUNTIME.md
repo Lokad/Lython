@@ -171,9 +171,10 @@ owners. [Subprocess request](../src/Lokad.Lython/Host/LythonSubprocessRequest.cs
   Preserve trailing-slash and empty-path intent. The host enforces containment, symlink
   policy and entry kind at the operation.
 - **Mutations.** Implement file unlink, empty-directory removal and replacement with their
-  explicit host methods. Copy validates both operands, rejects same-file aliases and admits
-  replacement storage before effects. Copy refusal or an invalid source preserves the
-  destination. Replacement is one host operation.
+  explicit host methods. Copy validates both operands and determines alias identity on the
+  resolved paths. Hosts report `LythonHostFailureKind.SameFile` for `shutil.SameFileError`
+  and admit replacement storage before effects. Copy refusal or an invalid source preserves
+  the destination. Replacement is one host operation.
 - **Rename and move.** `RenameAsync` lets the host apply its rename collision policy.
   Direct `shutil.move` permits replacing an existing file. Moves into a destination
   directory use the non-overwriting `MoveAsync` hook. Hosts can reject cross-device

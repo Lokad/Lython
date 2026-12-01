@@ -270,7 +270,7 @@ internal sealed partial class ExecutionState
     // Outstanding native resources live on the shared run state. Handles
     // unregister on explicit close. At execution end writers publish staged
     // writes unless admission refusal or cancellation requires retirement only.
-    private readonly List<IExecutionResource> _openResources = new();
+    private List<IExecutionResource>? _openResources;
     private IExecutionResource? _poppedResource;
 
     // Active provider resources only: no guest-reference inventory or tracing.
@@ -368,16 +368,16 @@ internal sealed partial class ExecutionState
         while (_regexIterators is { } iterator) iterator.Dispose();
     }
 
-    internal void TrackOpenResource(IExecutionResource resource) => _openResources.Add(resource);
+    internal void TrackOpenResource(IExecutionResource resource) => (_openResources ??= []).Add(resource);
 
     internal void UntrackOpenResource(IExecutionResource resource)
     {
-        if (ReferenceEquals(_poppedResource, resource)) return;
+        if (ReferenceEquals(_poppedResource, resource) || _openResources is not { } resources) return;
         // Most closes retire the newest handle, including all normal drains.
-        for (var index = _openResources.Count - 1; index >= 0; index--)
+        for (var index = resources.Count - 1; index >= 0; index--)
         {
-            if (!ReferenceEquals(_openResources[index], resource)) continue;
-            _openResources.RemoveAt(index);
+            if (!ReferenceEquals(resources[index], resource)) continue;
+            resources.RemoveAt(index);
             return;
         }
     }
@@ -398,14 +398,14 @@ internal sealed partial class ExecutionState
         LythonRuntime.ExecutionContext context, bool asynchronous, bool bestEffort)
     {
         CloseRegexIterators();
-        while (_openResources.Count > 0)
+        while (_openResources is { Count: > 0 } resources)
         {
-            var resource = _openResources[^1];
+            var resource = resources[^1];
             // After a failure, retire each registration before invoking the
             // close so even an early cleanup exception cannot stall the drain.
             if (bestEffort)
             {
-                _openResources.RemoveAt(_openResources.Count - 1);
+                resources.RemoveAt(resources.Count - 1);
                 _poppedResource = resource;
             }
             try

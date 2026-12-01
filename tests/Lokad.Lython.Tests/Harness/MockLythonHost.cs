@@ -236,7 +236,8 @@ internal sealed partial class MockLythonHost : ILythonHost, ILythonSynchronousHo
         cancellationToken.ThrowIfCancellationRequested();
         var source = ResolvePath(sourceRequest); var destination = ResolvePath(destinationRequest);
         if (!_files.TryGetValue(source, out var payload)) throw new InvalidOperationException($"File does not exist: {source}");
-        if (source == destination) throw new LythonHostException(LythonHostFailureKind.Transport, "Source and destination are the same file");
+        if (_files.TryGetValue(destination, out var existing) && ReferenceEquals(payload, existing))
+            throw new LythonHostException(LythonHostFailureKind.SameFile, "Source and destination are the same file");
         if (_directories.Contains(destination)) throw new LythonHostException(LythonHostFailureKind.IsDirectory, "Destination is a directory");
         if (!_directories.Contains(ParentOf(destination)))
             throw new LythonHostException(LythonHostFailureKind.NotFound, "No such parent directory: " + destination);

@@ -73,10 +73,10 @@ suspending-I/O correctness/throughput. Milestone collection lanes are unchanged.
 ```
 
 The default case is `loops.integer.large`. Select an existing case explicitly
-when testing another hypothesis. These jobs should last seconds. Collection has
-a 15-second deadline; allow another 15 seconds for owned-worker cleanup. On the
-VM, enforce the complete **30-second hard limit** with a dedicated systemd service
-using `RuntimeMaxSec=30`, `TimeoutStopSec=0` and `KillMode=control-group`.
+when testing another hypothesis. Collection has a 28-second deadline. On the VM,
+enforce the complete **45-second hard limit**, including owned-worker cleanup,
+with a dedicated systemd service using `RuntimeMaxSec=45`, `TimeoutStopSec=0`
+and `KillMode=control-group`.
 [run-micro-linux.sh](run-micro-linux.sh) supplies the shared VM lease and the
 core-loop manifest for loop/control cases, or the full catalog for other selected
 cases. For `scripts.*` file jobs, generate the `representative` catalog and invoke
@@ -84,6 +84,16 @@ cases. For `scripts.*` file jobs, generate the `representative` catalog and invo
 timed. The wrapper takes absolute dotnet/Python paths, the old worker DLL,
 a new evidence directory, the lease path and an optional case ID. The supervisor
 alone disables its tiered compilation; every worker removes that override.
+
+Workers alternate through at least two seconds each of active timed warmup.
+Calibration targets batches of at least 100 ms and requires three consecutive
+fixed-count batches within a 1.15 largest-to-smallest duration ratio. Both
+Lython workers use the same fixed invocation count for the seven measured
+rounds. CPython uses its own fixed count. The receipt preserves all attempts.
+Exit 3 marks an inconclusive diagnostic when warmup or calibration exhausts its cap,
+measured IQR exceeds 15% of the median, or the early and late median rates
+differ by more than a factor of 1.15. Keep these receipts and perform any
+confirmation as a separate observation.
 
 The `compile` micro lane uses the workers' existing compilation-only operation.
 Untimed verification still executes the complete script and validates output

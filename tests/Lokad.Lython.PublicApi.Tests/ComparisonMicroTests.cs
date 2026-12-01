@@ -47,6 +47,58 @@ public sealed class ComparisonMicroTests
     }
 
     [Fact]
+    public async Task SettledLythonWorkersMeasureTheSameFixedCount()
+    {
+        var attempts = new List<ComparisonMicroCommand.Attempt>();
+        var invocationTicks = new long[] { 2000, 1000, 500 };
+        var excluded = await ComparisonMicroCommand.SampleAsync(Workload, (engine, operation, count, _) =>
+            Task.FromResult(operation == "verify" ? Reply(count, null)
+                : Reply(count, count * invocationTicks[engine]) with { ClockFrequency = 1_000_000 }),
+            attempts, () => { }, default);
+
+        Assert.Null(excluded);
+        var baseline = attempts.Where(a => a.Engine == "baseline" && a.Phase == "measure").ToArray();
+        var candidate = attempts.Where(a => a.Engine == "candidate" && a.Phase == "measure").ToArray();
+        var python = attempts.Where(a => a.Engine == "CPython" && a.Phase == "measure").ToArray();
+        Assert.Equal(ComparisonMicroCommand.Rounds, baseline.Length);
+        var common = Assert.Single(baseline.Select(a => a.RequestedIterations).Distinct());
+        Assert.All(candidate, a => Assert.Equal(common, a.RequestedIterations));
+        Assert.True(Assert.Single(python.Select(a => a.RequestedIterations).Distinct()) > common);
+        Assert.Null(ComparisonMicroCommand.MeasuredExclusion(attempts, ComparisonMicroCommand.Summarize(attempts)));
+    }
+
+    [Fact]
+    public async Task UnsettledRatesRemainEvidenceAndDoNotEnterMeasurement()
+    {
+        var attempts = new List<ComparisonMicroCommand.Attempt>();
+        var excluded = await ComparisonMicroCommand.SampleAsync(Workload, (engine, operation, count, _) =>
+        {
+            if (operation == "verify") return Task.FromResult(Reply(count, null));
+            var baselineCalibrations = attempts.Count(a => a.Engine == "baseline" && a.Phase == "calibrate");
+            var invocationTicks = engine == 0 && baselineCalibrations % 2 == 1 ? 1600L : 1000L;
+            return Task.FromResult(Reply(count, count * invocationTicks) with { ClockFrequency = 1_000_000 });
+        }, attempts, () => { }, default);
+
+        Assert.Contains("did not stabilize", excluded);
+        Assert.Equal(ComparisonMicroCommand.CalibrationBatchLimit,
+            attempts.Count(a => a.Engine == "baseline" && a.Phase == "calibrate"));
+        Assert.DoesNotContain(attempts, a => a.Phase == "measure");
+    }
+
+    [Fact]
+    public void AMeasuredTierChangeIsInconclusiveEvenWithNarrowIqr()
+    {
+        var attempts = ComparisonMicroCommand.Engines.SelectMany(engine =>
+            Enumerable.Range(0, ComparisonMicroCommand.Rounds).Select(round =>
+                new ComparisonMicroCommand.Attempt(engine, "measure", 10,
+                    Reply(10, engine == "baseline" && round < 2 ? 120 : 100)))).ToArray();
+        var summaries = ComparisonMicroCommand.Summarize(attempts);
+        Assert.All(summaries, summary => Assert.True(summary.IqrFraction < ComparisonMicroCommand.StabilityTolerance));
+        Assert.Equal("baseline measured rates drifted across rounds.",
+            ComparisonMicroCommand.MeasuredExclusion(attempts, summaries));
+    }
+
+    [Fact]
     public async Task CancellationDuringWarmupLeavesNoNumericalSummary()
     {
         using var cancelled = new CancellationTokenSource();
@@ -71,13 +123,14 @@ public sealed class ComparisonMicroTests
     {
         var workload = WorkloadCatalog.CreateRepresentative().Single(w => w.Id == "scripts.csv-summary.small");
         var attempts = new List<ComparisonMicroCommand.Attempt>();
-        await ComparisonMicroCommand.SampleAsync(workload, (_, operation, count, _) => Task.FromResult(
+        var excluded = await ComparisonMicroCommand.SampleAsync(workload, (_, operation, count, _) => Task.FromResult(
             new WorkerResponse(ComparisonProtocol.Version, 1, workload.Id,
                 operation == "verify" ? "Equivalent" : "Completed", count, operation == "verify" ? null : count * 1000L, 1000,
                 workload.SourceSha256, workload.FixtureSha256, workload.ExpectedOutputSha256,
                 operation == "verify" ? workload.ExpectedOutputSha256 : null, null,
                 operation == "verify" ? workload.ExpectedFilesSha256 : null)), attempts, () => { }, default,
             compilationOnly: true);
+        Assert.Null(excluded);
         Assert.All(ComparisonMicroCommand.Summarize(attempts), row => Assert.Equal(1_000_000, row.MedianMicroseconds));
         Assert.All(attempts.Where(a => a.Phase == "measure"), a =>
         {

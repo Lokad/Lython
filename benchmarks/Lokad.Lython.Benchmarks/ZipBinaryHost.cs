@@ -45,6 +45,9 @@ internal sealed class ZipBinaryHost : ILythonHost, ILythonSynchronousHostCapabil
     public ValueTask RemoveAsync(LythonPathRequest path, CancellationToken token) => _files.RemoveAsync(path, token);
     public ValueTask CopyAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) => _files.CopyAsync(source, destination, token);
     public ValueTask MoveAsync(LythonPathRequest source, LythonPathRequest destination, CancellationToken token) => _files.MoveAsync(source, destination, token);
+    public ValueTask RenameAsync(LythonPathRequest source, LythonPathRequest destination,
+        LythonRenameDestination destinationPolicy, CancellationToken token)
+        => _files.RenameAsync(source, destination, destinationPolicy, token);
     public async ValueTask<LythonPathStat> StatAsync(LythonPathRequest path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
