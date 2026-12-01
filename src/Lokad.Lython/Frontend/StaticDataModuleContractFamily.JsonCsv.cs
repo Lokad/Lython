@@ -196,21 +196,20 @@ internal static partial class StaticDataModuleContractFamily
             List<LythonDiagnostic> diagnostics,
             AbstractState bindings)
         {
-            if (!arguments.TryGetValue(position, "dialect", out var dialectExpression) ||
-                dialectExpression is NoneLiteralExpressionSyntax)
+            if (!TryGetArgument(arguments, position, "dialect", bindings, out var expression, out var dialect) ||
+                dialect.Kind == AbstractValueKind.None)
             {
                 return;
             }
 
-            if (StaticAbstractValueResolver.TryResolveKnownString(dialectExpression, bindings, out var text) &&
-                string.Equals(text, "excel", StringComparison.Ordinal))
+            if (dialect.Kind == AbstractValueKind.String && string.Equals(dialect.RequireText(), "excel", StringComparison.Ordinal))
             {
                 return;
             }
 
-            if (StaticAbstractFacts.IsDefinitelyKnownLiteral(dialectExpression, bindings))
+            if (dialect.IsLiteralLike)
             {
-                AddDiagnostic(diagnostics, "LA3067", "csv dialect registry is unsupported; pass explicit CSV options instead.", dialectExpression.Span);
+                AddDiagnostic(diagnostics, "LA3067", "csv dialect registry is unsupported; pass explicit CSV options instead.", expression.Span);
             }
         }
 
@@ -224,19 +223,19 @@ internal static partial class StaticDataModuleContractFamily
 
     private static void AnalyzeCsvCharacterOption(ConcreteCallArguments arguments, int position, string keyword, bool allowNone, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(position, keyword, out var expression))
+        if (!TryGetArgument(arguments, position, keyword, bindings, out var expression, out var value))
         {
             return;
         }
 
-        if (allowNone && expression is NoneLiteralExpressionSyntax)
+        if (allowNone && value.Kind == AbstractValueKind.None)
         {
             return;
         }
 
-        if (!StaticAbstractValueResolver.TryResolveKnownString(expression, bindings, out var text))
+        if (value.Kind != AbstractValueKind.String)
         {
-            if (StaticAbstractFacts.IsDefinitelyKnownLiteral(expression, bindings))
+            if (value.IsLiteralLike)
             {
                 AddDiagnostic(diagnostics, "LA3067", $"csv {keyword} must be a string.", expression.Span);
             }
@@ -244,6 +243,7 @@ internal static partial class StaticDataModuleContractFamily
             return;
         }
 
+        var text = value.RequireText();
         var runes = text.EnumerateRunes();
         if (!runes.MoveNext() || runes.MoveNext())
         {
@@ -281,14 +281,14 @@ internal static partial class StaticDataModuleContractFamily
 
     private static bool AnalyzeDictWriterExtrasAction(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(3, "extrasaction", out var expression))
+        if (!TryGetArgument(arguments, 3, "extrasaction", bindings, out var expression, out var value))
         {
             return false;
         }
 
-        if (!StaticAbstractValueResolver.TryResolveKnownString(expression, bindings, out var text))
+        if (value.Kind != AbstractValueKind.String)
         {
-            if (StaticAbstractFacts.IsDefinitelyKnownLiteral(expression, bindings))
+            if (value.IsLiteralLike)
             {
                 AddDiagnostic(diagnostics, "LA3067", "csv.DictWriter(..., extrasaction=...) expects a string.", expression.Span);
                 return true;
@@ -297,6 +297,7 @@ internal static partial class StaticDataModuleContractFamily
             return false;
         }
 
+        var text = value.RequireText();
         if (!string.Equals(text, "raise", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(text, "ignore", StringComparison.OrdinalIgnoreCase))
         {

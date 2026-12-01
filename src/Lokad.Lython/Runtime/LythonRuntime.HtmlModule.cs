@@ -113,7 +113,7 @@ internal sealed partial class LythonRuntime
                     else if (changed) builder.Append(source.Slice(cursor, width));
                     cursor += width;
                 }
-                return changed ? FinishHtmlText(builder, span, services) : text;
+                return changed ? builder.ToPyStringAndRelease() : text;
             }
             finally { builder.Release(); }
         }
@@ -127,11 +127,5 @@ internal sealed partial class LythonRuntime
             '\'' when (mask & EscapeMask.Apostrophe) != 0 => ApostropheEntity,
             _ => null,
         };
-
-        private static PyString FinishHtmlText(GovernedByteBuilder builder, LythonSourceSpan span, ExecutionState services)
-        {
-            var result = builder.ToPyStringAndRelease();
-            return result;
-        }
     }
 }

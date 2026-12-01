@@ -4,6 +4,47 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class CsvCompatibilityTests
 {
+    [Fact]
+    public async Task ExpandedCsvOptionsUseTheBoundValues()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+import csv
+import io
+
+reader_args = [['a,b'], 'excel']
+print(list(csv.reader(*reader_args)))
+options = {'delimiter': '§', 'quotechar': None, 'escapechar': None}
+print(list(csv.reader(['x§y'], **options)))
+output = io.StringIO()
+writer_args = [output, ['x'], '', 'ignore', 'excel']
+writer = csv.DictWriter(*writer_args)
+print(writer.writerow({'x': 'hi', 'extra': 'ignored'}), repr(output.getvalue()))
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("[['a', 'b']]\n[['x', 'y']]\n4 'hi\\r\\n'\n", result.StandardOutput);
+        }
+    }
+
+    [Theory]
+    [InlineData("options = {'delimiter': 1}\ncsv.reader(['a'], **options)", "LA3067")]
+    [InlineData("options = {'delimiter': '::'}\ncsv.reader(['a'], **options)", "LA3068")]
+    [InlineData("options = {'delimiter': '\\n'}\ncsv.reader(['a'], **options)", "LA3069")]
+    [InlineData("args = [['a'], 'unsupported']\ncsv.reader(*args)", "LA3067")]
+    public void ExpandedInvalidCsvOptionsKeepTheirDiagnostics(string body, string code)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile($"import csv\n{body}\n");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(code, Assert.Single(compiled.Diagnostics).Code);
+    }
+
     [Theory]
     [InlineData("1,2", false, "extra", "{'a': '2'}")]
     [InlineData("\"1\",\"2\"", true, "extra", "{'a': '2'}")]

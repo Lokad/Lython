@@ -24,7 +24,6 @@ internal sealed partial class LythonRuntime
             var source = text.Utf8Span;
             var builder = new GovernedByteBuilder(services.MemoryGovernor, span);
             var changed = false;
-            long scalars = 0;
             long nextCheck = 0;
             Span<byte> encoded = stackalloc byte[4];
             try
@@ -38,7 +37,6 @@ internal sealed partial class LythonRuntime
                     }
                     if (source[cursor] == (byte)'&' && TryReadReference(source, cursor, span, services, out var reference))
                     {
-                        scalars += reference.Scalars;
                         if (!changed) { builder.Append(source[..cursor]); changed = true; }
                         if (reference.Text is not null) builder.Append(reference.Text);
                         else if (reference.Scalar >= 0)
@@ -52,17 +50,16 @@ internal sealed partial class LythonRuntime
                     else
                     {
                         Rune.DecodeFromUtf8(source[cursor..], out _, out var width);
-                        scalars++;
                         if (changed) builder.Append(source.Slice(cursor, width));
                         cursor += width;
                     }
                 }
-                return changed ? FinishHtmlText(builder, span, services) : text;
+                return changed ? builder.ToPyStringAndRelease() : text;
             }
             finally { builder.Release(); }
         }
 
-        private readonly record struct DecodedReference(int EndByte, PyString? Text, int Scalar, int Scalars);
+        private readonly record struct DecodedReference(int EndByte, PyString? Text, int Scalar);
 
         private static bool TryReadReference(ReadOnlySpan<byte> source, int ampersand,
             LythonSourceSpan span, ExecutionState services, out DecodedReference reference)
@@ -92,7 +89,7 @@ internal sealed partial class LythonRuntime
             {
                 if (HtmlEntityData.TryGetNamed(name[..length], out var entity))
                 {
-                    reference = new DecodedReference(start + length, entity.Text, -1, entity.Scalars);
+                    reference = new DecodedReference(start + length, entity, -1);
                     return true;
                 }
             }
@@ -122,7 +119,7 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("ValueError", "HTML numeric reference exceeds the 4300 decimal digit limit", span);
             if (cursor < source.Length && source[cursor] == (byte)';') cursor++;
             var scalar = NormalizeNumericReference(value);
-            reference = new DecodedReference(cursor, null, scalar, scalar < 0 ? 0 : 1);
+            reference = new DecodedReference(cursor, null, scalar);
             return true;
         }
 

@@ -50,15 +50,22 @@ internal sealed partial class LythonRuntime
                 PyBytes data => data.Memory,
                 _ => throw RuntimeErrors.Type("Struct() argument 1 must be a str or bytes object", span),
             };
-            for (var i = 0; i < bytes.Length; i++)
+            // Text goes through ASCII validation before the struct parser
+            // sees any embedded NUL. Bytes enter the parser without encoding.
+            var formatBytes = bytes.Span;
+            var isText = format is PyString;
+            var hasNull = false;
+            for (var i = 0; i < formatBytes.Length; i++)
             {
                 if ((i & 255) == 0) context.CheckExecution(span);
-                if (bytes.Span[i] >= 128)
+                var code = formatBytes[i];
+                if (isText && code >= 128)
                     throw new LythonRuntimeException("UnicodeEncodeError", "struct format must be ASCII", span);
-                if (bytes.Span[i] == 0) throw Error("embedded null character", span);
+                hasNull |= code == 0;
             }
-            var prefix = bytes.Length == 0 ? (byte)'<' : bytes.Span[0];
-            var start = bytes.Length != 0 && prefix is (byte)'<' or (byte)'>' or (byte)'=' or (byte)'!' or (byte)'@' ? 1 : 0;
+            if (hasNull) throw Error("embedded null character", span);
+            var prefix = formatBytes.IsEmpty ? (byte)'<' : formatBytes[0];
+            var start = !formatBytes.IsEmpty && prefix is (byte)'<' or (byte)'>' or (byte)'=' or (byte)'!' or (byte)'@' ? 1 : 0;
             if (prefix == (byte)'@') throw NativeLayout(span);
             long size = 0, items = 0;
             var fields = new FieldCursor(bytes, start);
@@ -74,7 +81,7 @@ internal sealed partial class LythonRuntime
                 }
                 catch (OverflowException) { throw Error("total struct size too long", span); }
             }
-            if (bytes.Length != 0 && (start == 0 || prefix == (byte)'@'))
+            if (!formatBytes.IsEmpty && start == 0)
                 throw NativeLayout(span);
             return new(format, bytes, start, prefix is (byte)'<' or (byte)'=', size, items);
         }
@@ -89,7 +96,6 @@ internal sealed partial class LythonRuntime
             (byte)'h' or (byte)'H' or (byte)'e' => 2,
             (byte)'i' or (byte)'I' or (byte)'l' or (byte)'L' or (byte)'f' => 4,
             (byte)'q' or (byte)'Q' or (byte)'d' => 8,
-            (byte)'n' or (byte)'N' or (byte)'P' => throw Error("bad char in struct format", span),
             _ => throw Error("bad char in struct format", span),
         };
 
@@ -149,11 +155,11 @@ internal sealed partial class LythonRuntime
                     offset += length;
                     continue;
                 }
+                var width = Width(code, span);
                 for (long i = 0; i < count; i++)
                 {
                     context.CheckExecution(span);
                     var value = args[argument++];
-                    var width = Width(code, span);
                     ulong bits;
                     if (code == (byte)'c')
                     {
@@ -298,10 +304,10 @@ internal sealed partial class LythonRuntime
                     offset += (int)count;
                     continue;
                 }
+                var width = Width(code, span);
                 for (long i = 0; i < count; i++)
                 {
                     context.CheckExecution(span);
-                    var width = Width(code, span);
                     ulong bits = 0;
                     for (var b = 0; b < width; b++)
                         bits |= (ulong)data.Span[offset + (layout.LittleEndian ? b : width - 1 - b)] << (8 * b);

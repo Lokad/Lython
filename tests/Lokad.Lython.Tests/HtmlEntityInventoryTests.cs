@@ -22,8 +22,8 @@ public sealed class HtmlEntityInventoryTests
             Assert.InRange(item.Name.Length, 1, 32);
             Assert.All(item.Name, ch => Assert.True(char.IsAsciiLetterOrDigit(ch) || ch == ';'));
             Assert.True(HtmlEntityData.TryGetNamed(item.Name.AsSpan(), out var value));
-            Assert.Equal(item.Value.GetString(), value.Text.AsString());
-            Assert.InRange(value.Scalars, 1, 2);
+            Assert.Equal(item.Value.GetString(), value.AsString());
+            Assert.InRange(value.Length, 1, 2);
         }
     }
 }
