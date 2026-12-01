@@ -647,16 +647,11 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span,
         ExecutionContext context)
     {
-        var positional = arguments.Where(argument => argument.IsPositional).ToArray();
-        if (positional.Length > 1)
-        {
-            throw new LythonRuntimeException("TypeError", "dict.update expected at most 1 positional argument", span);
-        }
-
+        var source = GetDictionaryUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
         target.AttachMemoryGovernor(context.MemoryGovernor, span);
-        if (positional.Length == 1)
+        if (source is not null)
         {
-            UpdateDictionaryFromSource(target, positional[0].Value, context, span);
+            UpdateDictionaryFromSource(target, source, context, span);
         }
 
         ApplyUpdateKeywords(target, arguments, context, span);
@@ -670,16 +665,11 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span,
         ExecutionContext context)
     {
-        var positional = arguments.Where(argument => argument.IsPositional).ToArray();
-        if (positional.Length > 1)
-        {
-            throw new LythonRuntimeException("TypeError", "dict.update expected at most 1 positional argument", span);
-        }
-
+        var source = GetDictionaryUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
         target.AttachMemoryGovernor(context.MemoryGovernor, span);
-        if (positional.Length == 1)
+        if (source is not null)
         {
-            await UpdateDictionaryFromSourceAsync(target, positional[0].Value, context, span).ConfigureAwait(false);
+            await UpdateDictionaryFromSourceAsync(target, source, context, span).ConfigureAwait(false);
         }
 
         ApplyUpdateKeywords(target, arguments, context, span);
@@ -687,8 +677,20 @@ internal sealed partial class LythonRuntime
         return PyNone.Instance;
     }
 
-    private static void ApplyUpdateKeywords(
-        PyDict target,
+    internal static object? GetDictionaryUpdateSource(CallArgumentValue[] arguments, LythonSourceSpan span, string arityError)
+    {
+        object? source = null;
+        foreach (var argument in arguments)
+        {
+            if (!argument.IsPositional) continue;
+            if (source is not null) throw RuntimeErrors.Type(arityError, span);
+            source = argument.Value;
+        }
+        return source;
+    }
+
+    internal static void ApplyUpdateKeywords(
+        IChainMapSource target,
         CallArgumentValue[] arguments,
         ExecutionContext context,
         LythonSourceSpan span)

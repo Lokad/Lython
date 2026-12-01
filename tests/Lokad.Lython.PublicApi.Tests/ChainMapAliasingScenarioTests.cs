@@ -345,4 +345,32 @@ public sealed class ChainMapAliasingScenarioTests
             new List<object?> { "a", "b", "c" },
         }, result.ReturnValue);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CopyReplacesFirstMappingProxyWithMutableDictionary(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile(
+            """
+            from collections import ChainMap
+            class Record:
+                x = 1
+            second = {"y": 2}
+            original = ChainMap(Record.__dict__, second)
+            copied = original.copy()
+            Record.x = 3
+            copied["x"] = 4
+            second["y"] = 5
+            return [type(copied.maps[0]).__name__, copied.maps[1] is second,
+                    Record.x, original["x"], copied["x"], copied["y"]]
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(new List<object?>
+        {
+            "dict", true, new BigInteger(3), new BigInteger(3), new BigInteger(4), new BigInteger(5),
+        }, result.ReturnValue);
+    }
 }

@@ -749,10 +749,6 @@ internal sealed class ChainMapMissingKey(object key) : IPyRenderableValue
 // subscript reads resolve those through PyChainMap with an execution context.
 internal interface IChainMapSource
 {
-    // The original mapping object, exposed through the maps view with stable
-    // identity like CPython.
-    object Underlying { get; }
-
     int Count { get; }
 
     IEnumerable<object> Keys { get; }
@@ -801,11 +797,11 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
         var values = _memoryGovernor is null ? new PyList() : new PyList(Array.Empty<object>(), _memoryGovernor, span);
         try
         {
-            values.Add(first.Underlying);
+            values.Add(first);
             while (source.MoveNext())
             {
                 context?.CheckExecution(span);
-                values.Add(source.Current.Underlying);
+                values.Add(source.Current);
             }
             _mapValues = values;
             shell?.Commit(64L);
@@ -852,7 +848,7 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
     }
 
     // Returned snapshots are batch-owned; counting uses only private scratch.
-    public IEnumerable<object> Iterate() => BuildOwnedKeySnapshot(_context, _span);
+    public IEnumerable<object> Iterate() => BuildOwnedKeySnapshot();
 
     public object GetSubscript(object index, LythonSourceSpan span)
     {
@@ -1039,7 +1035,7 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
         catch { governor?.RefundUnpublishedValue(merged); throw; }
     }
 
-    internal PyList BuildOwnedKeySnapshot(LythonRuntime.ExecutionContext? context, LythonSourceSpan? span)
+    internal PyList BuildOwnedKeySnapshot(LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
     {
         context ??= _context;
         span ??= _span;
@@ -1051,9 +1047,6 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
         }
         finally { governor?.RefundUnpublishedValue(merged); }
     }
-
-    internal PyList BuildMergedKeys(LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
-        => BuildOwnedKeySnapshot(context, span);
 
     // Native mapping consumers borrow private merge storage only until their
     // enumeration ends. Guest iterators use the separately owned snapshot above.
@@ -1159,56 +1152,20 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
         => value is IChainMapSource source ? source
             : throw new LythonRuntimeException("TypeError", "ChainMap maps must be dictionaries.", span);
 
-    // First-map copies preserve their kind (a defaultdict stays a defaultdict
-    // with the same factory); every other map aliases like CPython.
+    // The first layer is a mutable copy. A mapping proxy copies to a dict,
+    // while defaultdict and Counter preserve their kinds. Later layers alias.
     private static IChainMapSource CopyChainMapSource(IChainMapSource source, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
         var governor = context.MemoryGovernor;
-        IChainMapSource copy = source.Underlying switch
+        using var ambient = PyStructuralGuard.PushAmbient(context, span);
+        return source switch
         {
-            PyDefaultDict defaultdict => CopyDefaultDict(defaultdict, governor, span),
+            PyDict dict => new PyDict(dict, governor, span),
+            PyMappingProxy proxy => new PyDict(proxy.Dictionary, governor, span),
+            PyDefaultDict defaultdict => new PyDefaultDict(defaultdict.DefaultFactory, defaultdict.InnerDict, governor, span),
             PyCounter counter => new PyCounter(counter, governor, span),
-            _ => new PyDict((PyDict)source.Underlying, governor, span),
+            _ => throw new InvalidOperationException("Unsupported native ChainMap source."),
         };
-        return copy;
-    }
-
-    private static PyDefaultDict CopyDefaultDict(PyDefaultDict source, MemoryGovernor governor, LythonSourceSpan span)
-        => new(source.DefaultFactory, source.InnerDict, governor, span);
-
-    // Update writes plain keys into the first mapping like CPython, whatever its
-    // kind: dicts take the shared path, while defaultdicts and counters write
-    // through the source contract (plain overwrite, never counter-add or factory
-    // reads). Keyword names adopt fresh governed strings like dict.update.
-    private static object UpdateFirstMap(PyChainMap owner, CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
-    {
-        var first = owner.FirstMap;
-        if (first is PyDict plain)
-        {
-            return LythonRuntime.UpdateDictionary(plain, arguments, span, context);
-        }
-
-        var positional = arguments.Where(argument => argument.IsPositional).ToArray();
-        if (positional.Length > 1)
-        {
-            throw new LythonRuntimeException("TypeError", "ChainMap.update expected at most 1 positional argument.", span);
-        }
-
-        if (positional.Length == 1)
-        {
-            LythonRuntime.UpdateDictionaryFromSource(first, positional[0].Value, context, span);
-        }
-
-        foreach (var argument in arguments)
-        {
-            if (argument.IsKeyword)
-            {
-                var keyword = PyString.FromString(argument.KeywordName, context.MemoryGovernor, span);
-                first.SetItem(keyword, argument.Value);
-            }
-        }
-
-        return PyNone.Instance;
     }
 
     private sealed class BoundChainMapGet : LythonRuntime.ICallable
@@ -1390,22 +1347,31 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
 
         public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
         {
+            var (first, source) = PrepareUpdate(arguments, span, context);
+            if (source is not null) LythonRuntime.UpdateDictionaryFromSource(first, source, context, span);
+            LythonRuntime.ApplyUpdateKeywords(first, arguments, context, span);
             context.CheckExecution(span);
-            var positional = 0;
-            foreach (var argument in arguments)
-            {
-                if (argument.IsPositional)
-                {
-                    positional++;
-                }
-            }
+            return PyNone.Instance;
+        }
 
-            if (positional > 1)
-            {
-                throw new LythonRuntimeException("TypeError", "ChainMap.update expected at most 1 positional argument.", span);
-            }
+        public async ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+        {
+            var (first, source) = PrepareUpdate(arguments, span, context);
+            if (source is not null)
+                await LythonRuntime.UpdateDictionaryFromSourceAsync(first, source, context, span).ConfigureAwait(false);
+            LythonRuntime.ApplyUpdateKeywords(first, arguments, context, span);
+            context.CheckExecution(span);
+            return PyNone.Instance;
+        }
 
-            return UpdateFirstMap(_owner, arguments, span, context);
+        private (IChainMapSource First, object? Source) PrepareUpdate(
+            CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+        {
+            context.CheckExecution(span);
+            var source = LythonRuntime.GetDictionaryUpdateSource(arguments, span, "ChainMap.update expected at most 1 positional argument.");
+            var first = _owner.FirstMap;
+            if (first is PyDict plain) plain.AttachMemoryGovernor(context.MemoryGovernor, span);
+            return (first, source);
         }
     }
 
@@ -1520,7 +1486,7 @@ internal sealed class ChainMapKeysView : IReadOnlyCollection<object>, IPyRendera
 
     public int Count => _owner.CountMergedKeys();
 
-    public IEnumerator<object> GetEnumerator() => _owner.BuildMergedKeys().GetEnumerator();
+    public IEnumerator<object> GetEnumerator() => _owner.BuildOwnedKeySnapshot().GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
@@ -1543,7 +1509,7 @@ internal sealed class ChainMapValuesView : IReadOnlyCollection<object>, IPyRende
 
     public IEnumerator<object> GetEnumerator()
     {
-        foreach (var key in _owner.BuildMergedKeys())
+        foreach (var key in _owner.BuildOwnedKeySnapshot())
         {
             yield return _owner.GetLiveValue(key);
         }
@@ -1571,7 +1537,7 @@ internal sealed class ChainMapItemsView : IReadOnlyCollection<object>, IPyRender
     public IEnumerator<object> GetEnumerator()
     {
         var governor = _owner.OwnerMemoryGovernor;
-        foreach (var key in _owner.BuildMergedKeys())
+        foreach (var key in _owner.BuildOwnedKeySnapshot())
         {
             var value = _owner.GetLiveValue(key);
             yield return governor is null

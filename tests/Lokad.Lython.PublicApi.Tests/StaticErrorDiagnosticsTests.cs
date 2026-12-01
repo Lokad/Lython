@@ -714,6 +714,19 @@ with open("/repo/output.txt", "w") as writer:
         Assert.Equal(9, Assert.Single(compiled.Diagnostics, diagnostic => diagnostic.Code == "LA3109").Span?.Line);
     }
 
+    [Theory]
+    [InlineData("chain.update({'x': 1}, mapping=2, other=3)", null)]
+    [InlineData("chain.update(other=3)", null)]
+    [InlineData("chain.update({}, {}, other=3)", "LA3114")]
+    public void ChainMapUpdateContractKeepsKeywordsSeparateFromThePositionalSource(string call, string? errorCode)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            $"from collections import ChainMap\nchain = ChainMap()\n{call}\n");
+
+        Assert.Equal(errorCode is null, compiled.IsValid);
+        Assert.Equal(errorCode, compiled.Diagnostics.SingleOrDefault()?.Code);
+    }
+
     [Fact]
     public void StaticCallableContracts_ReportKeywordShapeErrorsAtCompileTime()
     {

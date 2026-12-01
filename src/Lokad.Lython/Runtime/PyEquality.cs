@@ -358,7 +358,7 @@ internal static class PyEquality
         int leftCount,
         Func<object, (bool Found, object? Value)> leftLookup)
     {
-        var rightKeys = rightChain.BuildMergedKeys();
+        var rightKeys = rightChain.BuildOwnedKeySnapshot();
         if (rightKeys.Count != leftCount)
         {
             return false;
@@ -387,7 +387,7 @@ internal static class PyEquality
         int rightCount,
         Func<object, (bool Found, object? Value)> rightLookup)
     {
-        var leftKeys = leftChain.BuildMergedKeys();
+        var leftKeys = leftChain.BuildOwnedKeySnapshot();
         if (leftKeys.Count != rightCount)
         {
             return false;

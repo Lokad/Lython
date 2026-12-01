@@ -176,7 +176,9 @@ internal readonly record struct StaticCallShapeContract(CallableParameterLayout 
         }
 
         var matchedKeywordCount = 0;
-        for (var index = 0; index < named.ParameterNames.Length; index++)
+        // A positional-only parameter name can appear in **kwargs without binding that slot.
+        var firstKeywordIndex = named.AllowsExtraKeywords ? named.PositionalOnlyCount : 0;
+        for (var index = firstKeywordIndex; index < named.ParameterNames.Length; index++)
         {
             var parameterName = named.ParameterNames[index];
             if (!arguments.Keywords.TryGetValue(parameterName, out var keywordExpression))
@@ -217,7 +219,7 @@ internal readonly record struct StaticCallShapeContract(CallableParameterLayout 
 
         for (var index = arguments.PositionalCount; index < named.RequiredCount; index++)
         {
-            if (arguments.Keywords.ContainsKey(named.ParameterNames[index]))
+            if (index >= named.PositionalOnlyCount && arguments.Keywords.ContainsKey(named.ParameterNames[index]))
             {
                 continue;
             }

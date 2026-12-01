@@ -120,7 +120,7 @@ internal sealed partial class LythonRuntime
 
     private static IEnumerable<KeyValuePair<object, object>> MergeChainMapMergePairs(PyChainMap chainMap, LythonSourceSpan span)
     {
-        foreach (var key in chainMap.BuildMergedKeys())
+        foreach (var key in chainMap.BuildOwnedKeySnapshot())
         {
             yield return new KeyValuePair<object, object>(key, chainMap.GetSubscript(key, span));
         }

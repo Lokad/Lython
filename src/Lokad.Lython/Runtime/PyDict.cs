@@ -71,7 +71,6 @@ internal partial class PyDict : IEnumerable<KeyValuePair<object, object>>, IPyDi
     }
 
     public int Count => _items.Count;
-    object IChainMapSource.Underlying => this;
     internal long CommittedStorageBytes => _items.CommittedBytes;
     public int Length => Count;
     internal bool HasProtocolKeys => _nativeItems is null ? _items.HasProtocolKeys : _nativeProtocolCount != 0;

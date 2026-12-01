@@ -42,8 +42,6 @@ internal sealed class PyDefaultDict : IEnumerable<KeyValuePair<object, object>>,
 
     public int Count => _items.Count;
 
-    object IChainMapSource.Underlying => this;
-
     public int Length => Count;
 
     public MemoryGovernor? OwnerMemoryGovernor => _items.OwnerMemoryGovernor;
@@ -217,8 +215,6 @@ internal sealed class PyCounter : IEnumerable<KeyValuePair<object, object>>, IPy
     }
 
     public int Count => _items.Count;
-
-    object IChainMapSource.Underlying => this;
 
     public int Length => Count;
 

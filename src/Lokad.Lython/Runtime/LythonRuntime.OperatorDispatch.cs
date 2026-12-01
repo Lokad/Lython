@@ -750,7 +750,7 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span)
     {
         var guardState = context.State.StructuralTraversal;
-        var leftKeys = leftChain.BuildMergedKeys();
+        var leftKeys = leftChain.BuildOwnedKeySnapshot();
         if (leftKeys.Count != rightCount)
         {
             return false;
@@ -782,7 +782,7 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span)
     {
         var guardState = context.State.StructuralTraversal;
-        var rightKeys = rightChain.BuildMergedKeys();
+        var rightKeys = rightChain.BuildOwnedKeySnapshot();
         if (rightKeys.Count != leftCount)
         {
             return false;
@@ -851,7 +851,7 @@ internal sealed partial class LythonRuntime
         {
             using (PyStructuralGuard.EnterPair(guardState, left, right, span, context))
             {
-                var leftKeys = leftChain.BuildMergedKeys();
+                var leftKeys = leftChain.BuildOwnedKeySnapshot();
                 if (leftKeys.Count != rightChain.Count)
                 {
                     return false;

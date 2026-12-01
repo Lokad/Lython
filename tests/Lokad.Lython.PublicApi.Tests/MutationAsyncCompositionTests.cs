@@ -125,6 +125,27 @@ public sealed class MutationAsyncCompositionTests
             new BigInteger(3));
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("defaultdict(int)")]
+    [InlineData("Counter()")]
+    public async Task ChainMapUpdateOverSuspendingPairsComposes(string map)
+    {
+        await AssertAsyncMatchesSync($$"""
+            from collections import ChainMap, Counter, defaultdict
+            first = {{map}}
+            first['3\n'] = 99
+            parent = {'parent': 9}
+            chain = ChainMap(first, parent)
+            with open('/r.txt') as source:
+                update = chain.update
+                assert update(((line, len(line)) for line in source), tail=4) is None
+            assert list(first.items()) == [('3\n', 2), ('1\n', 2), ('4\n', 2), ('tail', 4)]
+            assert 'parent' in chain and parent == {'parent': 9}
+            return len(first)
+            """, new BigInteger(4));
+    }
+
     [Fact]
     public async Task DictInPlaceOrOverSuspendingPairsComposes()
     {
