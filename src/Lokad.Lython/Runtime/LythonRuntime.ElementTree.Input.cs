@@ -20,11 +20,11 @@ internal sealed partial class LythonRuntime
             private readonly LythonSourceSpan _span;
             private readonly MemoryGovernor.TemporaryMemoryReservation _working;
             private readonly MemoryGovernor.TemporaryMemoryReservation _parser;
-            private readonly GovernedByteBuilder _prefix;
             private readonly OpenedByteFile? _file;
             private object? _source;
             private byte[] _buffer;
             private ReadOnlyMemory<byte> _current;
+            private GovernedByteBuilder? _prefix;
             private Decoder? _decoder;
             private TextEncodingMode _encoding;
             private bool _first = true, _textInput, _prepared, _eof, _asynchronous;
@@ -40,7 +40,6 @@ internal sealed partial class LythonRuntime
                 {
                     _parser = context.MemoryGovernor.ReserveTemporary(16_384L + 192L * (MaximumDepth + 1), span);
                     _buffer = file is null ? [] : new byte[ChunkBytes];
-                    _prefix = new(context.MemoryGovernor, span);
                 }
                 catch { _parser?.Dispose(); _working.Dispose(); throw; }
             }
@@ -102,7 +101,7 @@ internal sealed partial class LythonRuntime
             private async ValueTask PullAsync(bool asynchronous)
             {
                 _current = default;
-                if (_prepared) _prefix.Release();
+                if (_prepared) ReleasePrefix();
                 // XmlReader can retain names and token capacity. Keep this
                 // conservative bound until that reader has actually retired.
                 _parser.Grow(24L * ChunkBytes, _span);
@@ -154,32 +153,34 @@ internal sealed partial class LythonRuntime
                     _prepared = true;
                     return;
                 }
-                while (true)
+                // The first complete declaration can use the same borrowed
+                // bytes as ordinary decoder input. Assemble only a split one.
+                if (!ProbeEncoding(_current.Span, out var skip))
                 {
-                    _prefix.Append(_current.Span);
-                    _current = default;
-                    if (ProbeEncoding(out var skip))
+                    var prefix = _prefix = new(_context.MemoryGovernor, _span);
+                    prefix.Append(_current.Span);
+                    do
                     {
-                        _current = _prefix.WrittenMemory[skip..];
-                        _decoder = _encoding switch
-                        {
-                            TextEncodingMode.Utf16LittleEndian => Utf16Little.GetDecoder(),
-                            TextEncodingMode.Utf16BigEndian => Utf16Big.GetDecoder(),
-                            TextEncodingMode.Latin1 => Encoding.Latin1.GetDecoder(),
-                            TextEncodingMode.Ascii => Encoding.GetEncoding(20127, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetDecoder(),
-                            TextEncodingMode.Windows1252 => null,
-                            _ => StrictUtf8.GetDecoder(),
-                        };
-                        _prepared = true;
-                        return;
-                    }
-                    await PullAsync(asynchronous).ConfigureAwait(false);
+                        await PullAsync(asynchronous).ConfigureAwait(false);
+                        prefix.Append(_current.Span);
+                    } while (!ProbeEncoding(prefix.WrittenSpan, out skip));
+                    _current = prefix.WrittenMemory;
                 }
+                _current = _current[skip..];
+                _decoder = _encoding switch
+                {
+                    TextEncodingMode.Utf16LittleEndian => Utf16Little.GetDecoder(),
+                    TextEncodingMode.Utf16BigEndian => Utf16Big.GetDecoder(),
+                    TextEncodingMode.Latin1 => Encoding.Latin1.GetDecoder(),
+                    TextEncodingMode.Ascii => Encoding.GetEncoding(20127, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetDecoder(),
+                    TextEncodingMode.Windows1252 => null,
+                    _ => StrictUtf8.GetDecoder(),
+                };
+                _prepared = true;
             }
 
-            private bool ProbeEncoding(out int skip)
+            private bool ProbeEncoding(ReadOnlySpan<byte> bytes, out int skip)
             {
-                var bytes = _prefix.WrittenSpan;
                 skip = 0;
                 if (bytes.Length < 4 && !_eof) return false;
                 if (bytes.StartsWith(new byte[] { 0xff, 0xfe, 0, 0 }) || bytes.StartsWith(new byte[] { 0, 0, 0xfe, 0xff }) ||
@@ -239,13 +240,20 @@ internal sealed partial class LythonRuntime
                 if (value is not null) _context.MemoryGovernor.RefundUnpublishedValue(value);
             }
 
+            private void ReleasePrefix()
+            {
+                var prefix = _prefix;
+                _prefix = null;
+                prefix?.Release();
+            }
+
             protected override void Dispose(bool disposing)
             {
                 if (disposing)
                 {
                     _current = default; _source = null; _buffer = []; _decoder = null;
                     ReleaseLegacy();
-                    _prefix.Release();
+                    ReleasePrefix();
                     _parser.Dispose();
                     _working.Dispose();
                 }

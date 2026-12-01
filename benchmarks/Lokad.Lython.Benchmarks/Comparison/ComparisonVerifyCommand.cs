@@ -144,15 +144,17 @@ internal static class ComparisonVerifyCommand
         }
     }
 
-    internal static void ValidateLythonFiles(JsonElement identity, BinaryIdentity adapter, BinaryIdentity library)
+    internal static void ValidateLythonFiles(JsonElement identity, BinaryIdentity adapter, BinaryIdentity library,
+        Func<string, BinaryIdentity>? identify = null)
     {
         var rows = identity.GetProperty("libraries").EnumerateArray().ToArray();
         foreach (var expected in new[] { adapter, library })
             if (!rows.Any(row => row.GetProperty("path").GetString() == expected.Path
                 && row.GetProperty("sha256").GetString() == expected.Sha256))
                 throw new InvalidDataException("Lython worker loaded a different adapter or library.");
+        identify ??= FileIdentity;
         foreach (var row in rows)
-            if (FileIdentity(row.GetProperty("path").GetString()!).Sha256 != row.GetProperty("sha256").GetString())
+            if (identify(row.GetProperty("path").GetString()!).Sha256 != row.GetProperty("sha256").GetString())
                 throw new InvalidDataException("Loaded Lython runtime file digest differs.");
     }
 

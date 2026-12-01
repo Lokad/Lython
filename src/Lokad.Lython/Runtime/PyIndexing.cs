@@ -221,6 +221,7 @@ internal static class PyIndexing
         {
             PyDeque => throw new LythonRuntimeException("TypeError", "sequence index must be integer, not 'slice'", span),
             PyBytes bytes when context is not null => bytes.Slice(NormalizeSliceBounds(bytes.Length, start, end, step, span), context, span),
+            PyList list when context is not null => list.Slice(NormalizeSliceBounds(list.Length, start, end, step, span), context, span),
             PyTuple tuple when context is not null => tuple.Slice(NormalizeSliceBounds(tuple.Length, start, end, step, span), context, span),
             PyString text when context is not null => text.Slice(
                 NormalizeSliceBounds(text.GetCharacterCount(context.State.CancellationToken, span), start, end, step, span),

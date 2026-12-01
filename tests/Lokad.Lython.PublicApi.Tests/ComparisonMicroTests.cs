@@ -6,6 +6,36 @@ public sealed class ComparisonMicroTests
 {
     private static readonly ComparisonWorkload Workload = WorkloadCatalog.Create().Single(w => w.Id == "loops.integer.large");
 
+    [Fact]
+    public void ChangesToWorkerDependenciesInvalidateFrozenInputs()
+    {
+        var directory = Directory.CreateTempSubdirectory("lython-micro-inputs-");
+        try
+        {
+            var baseline = directory.CreateSubdirectory("baseline");
+            var candidate = directory.CreateSubdirectory("candidate");
+            var oldWorker = Path.Combine(baseline.FullName, "worker.dll");
+            var newWorker = Path.Combine(candidate.FullName, "worker.dll");
+            File.WriteAllBytes(oldWorker, [1]);
+            File.WriteAllBytes(newWorker, [2]);
+            var adapter = Path.Combine(baseline.FullName, "Lokad.Lython.Utf8Regex.dll");
+            var provider = Path.Combine(candidate.CreateSubdirectory("dependencies").FullName, "Lokad.Utf8Regex.PythonRe.dll");
+            File.WriteAllBytes(adapter, [3]);
+            File.WriteAllBytes(provider, [4]);
+
+            var frozen = ComparisonMicroCommand.CaptureInputs([oldWorker, newWorker], [oldWorker, newWorker]);
+            Assert.Equal(4, frozen.Count);
+            Assert.Contains(adapter, frozen.Keys);
+            Assert.Contains(provider, frozen.Keys);
+            ComparisonMicroCommand.VerifyInputs(frozen.Values);
+
+            File.WriteAllBytes(provider, [5]);
+            Assert.Contains(provider, Assert.Throws<InvalidDataException>(
+                () => ComparisonMicroCommand.VerifyInputs(frozen.Values)).Message);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData("Mismatch")]
     [InlineData("BudgetDenied")]

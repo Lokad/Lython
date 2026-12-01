@@ -134,6 +134,39 @@ public sealed class XmlIterparseTests
     }
 
     [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task FirstCompleteBytesChunkFitsWithoutACopy(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import time
+            import xml.etree.ElementTree as ET
+            data = b'<r>' + b' ' * 16377 + b'</r>'
+            class Reader:
+                more = True
+                def read(self, n):
+                    if not self.more: return b''
+                    self.more = False
+                    time.time()
+                    return data
+            parser = ET.iterparse(Reader(), events=['start'])
+            print(next(parser)[1].tag)
+            parser.close()
+            """);
+        var budget = new AdmissionGateBudget();
+        // The parser and the source bytes are already funded at first read.
+        // This leaves room for the first event without another 16 KiB array.
+        var host = new AdmissionGateHost(budget, 8 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("r\n", result.StandardOutput);
+        }
+        Assert.True(budget.AtGate > 0);
+        Assert.Equal(0, budget.Root.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OwnedFileClosesAfterEarlyExitWithoutReadingTheWholeDocument(bool close)

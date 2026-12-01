@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static Lokad.Lython.Benchmarks.Comparison.ComparisonVerifyCommand;
 
 namespace Lokad.Lython.Benchmarks.Comparison;
 
@@ -62,14 +63,15 @@ internal static class ComparisonMicroCommand
         if (!Path.IsPathFullyQualified(dotnet) || !Path.IsPathFullyQualified(python))
             throw new ArgumentException("Use explicit absolute executable paths.");
         if (File.Exists(output)) throw new IOException("Preserve existing microbenchmark receipts; choose a new output.");
-        var inputPaths = new[] { catalog, oldAdapter, newAdapter, oldLibrary, newLibrary, dotnet, python, pythonWorker,
+        var inputPaths = new[] { catalog, oldAdapter, newAdapter, oldLibrary, newLibrary, dotnet, python, pythonWorker, typeof(object).Assembly.Location,
             Path.ChangeExtension(oldAdapter, ".deps.json"), Path.ChangeExtension(oldAdapter, ".runtimeconfig.json"),
             Path.ChangeExtension(newAdapter, ".deps.json"), Path.ChangeExtension(newAdapter, ".runtimeconfig.json") };
-        var files = inputPaths.Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
-            .Select(ComparisonVerifyCommand.FileIdentity).ToArray();
-        if (files.Any(file => string.Equals(file.Path, output,
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
+        var files = CaptureInputs(inputPaths, [oldAdapter, newAdapter]);
+        if (files.ContainsKey(output))
             throw new ArgumentException("Receipt must differ from every input.");
+        // A worker can target a different runtime. Its reported runtime path
+        // still needs an independent check when it is outside these images.
+        BinaryIdentity ReadyFile(string path) => files.TryGetValue(path, out var frozen) ? frozen : FileIdentity(path);
         var manifest = ComparisonManifest.Load(catalog);
         var id = options.GetValueOrDefault("--case", "loops.integer.large");
         if (!manifest.Cases.TryGetValue(id, out var workload)) throw new ArgumentException("Case is absent from the manifest: " + id);
@@ -79,7 +81,7 @@ internal static class ComparisonMicroCommand
         var state = "Running";
         string? error = null;
         Summary[] summaries = [];
-        void Save() => ComparisonVerifyCommand.WriteAtomic(output, new
+        void Save() => WriteAtomic(output, new
         {
             schemaVersion = 2, protocolVersion = ComparisonProtocol.Version, performanceQualified = false,
             purpose = "short old/new Lython microbenchmark with CPython context and stability checks; no milestone qualification",
@@ -88,7 +90,7 @@ internal static class ComparisonMicroCommand
             requiredExternalHardDeadlineSeconds = ExternalDeadlineSeconds, rounds = Rounds, warmupSeconds = WarmupSeconds, batchSeconds = BatchSeconds,
             stableCalibrationBatches = StableCalibrationBatches, stabilityTolerance = StabilityTolerance,
             warmupBatchLimit = WarmupBatchLimit, calibrationBatchLimit = CalibrationBatchLimit,
-            catalogSha256 = manifest.Sha256, workload, files, identities, attempts, summaries, error,
+            catalogSha256 = manifest.Sha256, workload, files = files.Values, identities, attempts, summaries, error,
         });
         Save();
         try
@@ -98,20 +100,18 @@ internal static class ComparisonMicroCommand
                 [oldAdapter, "--compare", "worker", "--catalog", catalog], Environment.CurrentDirectory, removeOverride),
                 "Lython", manifest.Sha256, token, fileFixtures: manifest.Cases.Values.Any(w => w.Files is not null)).ConfigureAwait(false);
             identities.Add("baseline", baseline.Identity);
-            ComparisonVerifyCommand.ValidateLythonFiles(baseline.Identity,
-                ComparisonVerifyCommand.FileIdentity(oldAdapter), ComparisonVerifyCommand.FileIdentity(oldLibrary));
+            ValidateLythonFiles(baseline.Identity, files[oldAdapter], files[oldLibrary], ReadyFile);
             await using var candidate = await ComparisonWorkerClient.StartAsync(new WorkerLaunch(dotnet,
                 [newAdapter, "--compare", "worker", "--catalog", catalog], Environment.CurrentDirectory, removeOverride),
                 "Lython", manifest.Sha256, token, fileFixtures: manifest.Cases.Values.Any(w => w.Files is not null)).ConfigureAwait(false);
             identities.Add("candidate", candidate.Identity);
-            ComparisonVerifyCommand.ValidateLythonFiles(candidate.Identity,
-                ComparisonVerifyCommand.FileIdentity(newAdapter), ComparisonVerifyCommand.FileIdentity(newLibrary));
+            ValidateLythonFiles(candidate.Identity, files[newAdapter], files[newLibrary], ReadyFile);
             await using var reference = await ComparisonWorkerClient.StartAsync(new WorkerLaunch(python,
                 ["-I", "-S", .. (manifest.Cases.Values.Any(w => w.Files is not null) ? new[] { "-X", "utf8" } : Array.Empty<string>()), pythonWorker, "--catalog", catalog], Environment.CurrentDirectory, removeOverride),
                 "CPython", manifest.Sha256, token, fileFixtures: manifest.Cases.Values.Any(w => w.Files is not null)).ConfigureAwait(false);
             identities.Add("CPython", reference.Identity);
-            if (reference.Identity.GetProperty("executableSha256").GetString() != ComparisonVerifyCommand.FileIdentity(python).Sha256
-                || reference.Identity.GetProperty("adapterSha256").GetString() != ComparisonVerifyCommand.FileIdentity(pythonWorker).Sha256
+            if (reference.Identity.GetProperty("executableSha256").GetString() != files[Path.GetFullPath(python)].Sha256
+                || reference.Identity.GetProperty("adapterSha256").GetString() != files[pythonWorker].Sha256
                 || !reference.Identity.GetProperty("gcEnabled").GetBoolean()
                 || !reference.Identity.GetProperty("gilEnabled").GetBoolean()
                 || reference.Identity.GetProperty("freeThreaded").GetBoolean()
@@ -123,8 +123,7 @@ internal static class ComparisonMicroCommand
                 : await clients[engine].BatchAsync(workload, lane, count, ct).ConfigureAwait(false), attempts, Save, token,
                 compilationOnly: lane == "compile").ConfigureAwait(false);
             foreach (var client in clients) await client.CloseAsync(token).ConfigureAwait(false);
-            if (!files.SequenceEqual(files.Select(file => ComparisonVerifyCommand.FileIdentity(file.Path))))
-                throw new InvalidDataException("An input changed during the microbenchmark.");
+            VerifyInputs(files.Values);
             if (exclusion is null)
             {
                 var measured = Summarize(attempts);
@@ -153,6 +152,22 @@ internal static class ComparisonMicroCommand
             Save();
             throw;
         }
+    }
+
+    internal static Dictionary<string, BinaryIdentity> CaptureInputs(IEnumerable<string> inputs, IReadOnlyList<string> workerAdapters)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var imageDlls = workerAdapters.Select(path => Path.GetDirectoryName(path)!).Distinct(comparer)
+            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.dll", SearchOption.AllDirectories));
+        return inputs.Concat(imageDlls).Select(Path.GetFullPath).Distinct(comparer).Order(comparer)
+            .ToDictionary(path => path, FileIdentity, comparer);
+    }
+
+    internal static void VerifyInputs(IEnumerable<BinaryIdentity> files)
+    {
+        foreach (var file in files)
+            if (FileIdentity(file.Path) != file)
+                throw new InvalidDataException("An input changed during the microbenchmark: " + file.Path);
     }
 
     internal static readonly string[] Engines = ["baseline", "candidate", "CPython"];

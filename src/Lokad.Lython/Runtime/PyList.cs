@@ -435,6 +435,42 @@ internal sealed partial class PyList : IMutablePySequenceValue, IMutablePyIndexa
 
     public object GetIndex(int index) => _items[index];
 
+    internal PyList Slice(PyIndexing.SliceBounds bounds, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    {
+        var sourceCount = _count;
+        var resultCount = bounds.Count;
+        var governor = context.MemoryGovernor;
+        var bytes = EstimateCapacityBytes(resultCount);
+        using var storage = governor.ReserveTemporary(bytes, span);
+        context.CheckExecution(span);
+        // Admission can reenter before the copy. Read from the current backing
+        // after confirming that the bounds still describe the source count.
+        CheckStorageAdmission(sourceCount);
+        var items = resultCount == 0 ? [] : new object[resultCount];
+        if (bounds.Step == 1)
+        {
+            for (var offset = 0; offset < items.Length;)
+            {
+                context.CheckExecution(span);
+                var length = Math.Min(4096, items.Length - offset);
+                Array.Copy(_items, bounds.Start + offset, items, offset, length);
+                offset += length;
+            }
+        }
+        else
+        {
+            for (var offset = 0; offset < items.Length; offset++)
+            {
+                if ((offset & 1023) == 0) context.CheckExecution(span);
+                items[offset] = _items[(int)(bounds.Start + (long)offset * bounds.Step)];
+            }
+        }
+        context.CheckExecution(span);
+        var result = FromTransferredArray(items, governor, span);
+        storage.Commit(bytes);
+        return result;
+    }
+
     public object GetSlice(IEnumerable<int> indices) => _memoryGovernor is null
         ? new PyList(PySequenceMaterialization.MaterializeSlice(this, indices, null, _allocationSpan))
         : new PyList(PySequenceMaterialization.MaterializeSlice(this, indices, _memoryGovernor, _allocationSpan), _memoryGovernor, _allocationSpan);

@@ -43,9 +43,9 @@ boundary; sparse guest CPU samples cannot isolate their elapsed contribution.
 Build the old and candidate benchmark workers in Release before timing. The
 short command uses one identical case in old Lython, candidate
 Lython and isolated CPython, with fresh state, ordinary limits/GC, complete
-golden-output checks, one second of warmup per worker, a two-second settling
-pause and seven rotating-order batches calibrated to 25 ms. It records every
-response, loaded worker identity and before/after input hashes. Its table reports
+golden-output checks, active warmup, stable calibration and seven rotating-order
+batches. It records every response and loaded worker identity, and checks all
+DLLs in both worker images before launch and after shutdown. Its table reports
 per-job medians and interpolated IQR/median; no confidence interval or certified
 multiplier is claimed. The default `--lane warm` reuses compiled code and excludes
 compilation. `--lane compile-run` compiles a fresh code object and executes it once
