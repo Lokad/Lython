@@ -202,11 +202,13 @@ loop()
         Assert.Equal(0, value.GetEnumeratorCallCount);
     }
 
-    [Fact]
-    public void HostGlobals_RejectReferenceCycles()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HostGlobals_RejectReferenceCycles(bool tuple)
     {
-        var cycle = new List<object?>();
-        cycle.Add(cycle);
+        IList<object?> cycle = tuple ? new object?[1] : new List<object?> { null };
+        cycle[0] = cycle;
 
         var result = new LythonEngine(Utf8RegexProvider.Instance).Run(
             "value = payload",
@@ -306,6 +308,129 @@ loop()
             finally { context.State.CloseResources(); }
         }
         Assert.Equal(0, targetBudget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SequenceGlobalUsesOneBackingAndPreservesAliases(bool tuple, bool runtimeSource)
+    {
+        var values = Enumerable.Range(0, 16).Select(value => (object)value).ToArray();
+        var sharedChild = new List<object?>();
+        values[^2] = values[^1] = sharedChild;
+        object source = (tuple, runtimeSource) switch
+        {
+            (true, true) => new PyTuple(values.AsSpan()),
+            (true, false) => values,
+            (false, true) => new PyList(values),
+            _ => new List<object?>(values)
+        };
+        var retainedBytes = (tuple ? PyTuple.EstimateStorageBytes(values) : PyList.EstimateCapacityBytes(values.Length))
+            + PyList.EstimateCapacityBytes(0);
+        // Headroom covers memo storage. A simultaneous second backing would
+        // exceed it because this sequence's scratch charge is 256 bytes.
+        var budget = new LythonMemoryBudget(retainedBytes + 128);
+        using (var scope = budget.CreateScope())
+        {
+            var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions
+            {
+                MemoryBudget = scope,
+                Globals = new Dictionary<string, object?> { ["payload"] = source, ["alias"] = source }
+            });
+            try
+            {
+                var normalized = Assert.IsAssignableFrom<IPySequenceValue>(context.Variables["payload"]);
+                Assert.Equal(tuple, normalized is PyTuple);
+                Assert.Same(normalized, context.Variables["alias"]);
+                Assert.NotSame(source, normalized);
+                Assert.Equal(values[..^2], normalized.Take(values.Length - 2).ToArray());
+                var child = Assert.IsType<PyList>(normalized[values.Length - 2]);
+                Assert.Same(child, normalized[values.Length - 1]);
+                Assert.NotSame(sharedChild, child);
+                Assert.Empty(child);
+                if (source is IList<object?> clrSource) clrSource[0] = 99;
+                if (source is PyList runtimeList) runtimeList[0] = 99;
+                Assert.Equal(0, normalized[0]);
+                Assert.Equal(retainedBytes, budget.ReservedBytes);
+            }
+            finally { context.State.CloseResources(); }
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void SequenceGlobalValidatesChildrenBeforeRetainedAdmission(bool tuple, bool invalidChild)
+    {
+        object?[] items = [1, invalidChild ? new object() : 2];
+        object source = tuple ? items : new List<object?>(items);
+        var budget = new LythonMemoryBudget(96); // Memo and two backing slots only.
+        using var scope = budget.CreateScope();
+        var options = new LythonRunOptions
+        {
+            MemoryBudget = scope,
+            Globals = new Dictionary<string, object?> { ["payload"] = source }
+        };
+        var error = Assert.Throws<LythonRuntimeException>(() => new LythonRuntime.ExecutionContext(new MockLythonHost(), options));
+        Assert.Equal(invalidChild ? "TypeError" : "MemoryError", error.ExceptionType);
+        if (invalidChild) Assert.Contains("supported scalar and collection values", error.Message);
+        else Assert.Equal(LythonFailureReason.SharedMemoryAllowance, error.Attribution?.Reason);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SequenceGlobalRejectsLengthChangeDuringAdmission(bool finalAdmission)
+    {
+        var source = Enumerable.Repeat<object?>(null, 16).ToList();
+        var backingBytes = 16L * source.Count;
+        var retainedBytes = PyList.EstimateCapacityBytes(source.Count);
+        var growth = finalAdmission ? retainedBytes - backingBytes : backingBytes;
+        var budget = new LythonMemoryBudget(retainedBytes + 128);
+        using var scope = budget.CreateScope();
+        var admission = new AdmissionHookMemoryBudget(scope) { AfterGrowth = amount =>
+        {
+            if (amount == growth) source.RemoveAt(0);
+        } };
+        var options = new LythonRunOptions
+        {
+            MemoryBudget = admission,
+            Globals = new Dictionary<string, object?> { ["payload"] = source }
+        };
+        var error = Assert.Throws<LythonRuntimeException>(() => new LythonRuntime.ExecutionContext(new MockLythonHost(), options));
+        Assert.Equal("TypeError", error.ExceptionType);
+        Assert.Contains("changed length", error.Message);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Fact]
+    public void CancellationDuringSequenceGlobalFinalAdmissionRefundsUnpublishedStorage()
+    {
+        var source = new object?[16];
+        var retainedBytes = PyTuple.EstimateApproximateBytes(source.Length);
+        var growth = retainedBytes - 16L * source.Length;
+        using var cancellation = new CancellationTokenSource();
+        var budget = new LythonMemoryBudget(retainedBytes + 128);
+        using var scope = budget.CreateScope();
+        var admission = new AdmissionHookMemoryBudget(scope) { AfterGrowth = amount =>
+        {
+            if (amount == growth) cancellation.Cancel();
+        } };
+        var options = new LythonRunOptions
+        {
+            MemoryBudget = admission,
+            Globals = new Dictionary<string, object?> { ["payload"] = source },
+            CancellationToken = cancellation.Token
+        };
+        var error = Assert.Throws<LythonRuntimeException>(() => new LythonRuntime.ExecutionContext(new MockLythonHost(), options));
+        Assert.Equal(LythonFailureReason.Cancelled, error.Attribution?.Reason);
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     [Fact]

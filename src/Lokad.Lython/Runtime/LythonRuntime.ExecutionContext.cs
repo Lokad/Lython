@@ -573,13 +573,13 @@ internal sealed partial class LythonRuntime
 
             var valueType = value.GetType();
             return valueType == typeof(PyList)
-                ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizePyList((PyList)value, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
+                ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizeSequence((PyList)value, asTuple: false, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
                 : value is PyTuple tuple
-                    ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizePyTuple(tuple, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
+                    ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizeSequence(tuple, asTuple: true, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
                     : valueType == typeof(List<object?>)
-                        ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizeObjectList((List<object?>)value, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
+                        ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizeSequence((List<object?>)value, asTuple: false, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
                         : valueType == typeof(object?[])
-                            ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizeObjectArray((object?[])value, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
+                            ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizeSequence((object?[])value, asTuple: true, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
                             : valueType == typeof(PySet)
                                 ? NormalizeContainer(value, activeContainers, normalizedContainers, memoScratch, () => NormalizePySet((PySet)value, context, activeContainers, normalizedContainers, memoScratch, depth + 1))
                                 : valueType == typeof(HashSet<object?>)
@@ -617,8 +617,9 @@ internal sealed partial class LythonRuntime
                 }
             }
 
-            static PyList NormalizePyList(
-                PyList list,
+            static object NormalizeSequence(
+                IReadOnlyList<object?> source,
+                bool asTuple,
                 ExecutionContext context,
                 HashSet<object> activeContainers,
                 Dictionary<object, object> normalizedContainers,
@@ -626,76 +627,39 @@ internal sealed partial class LythonRuntime
                 int depth)
             {
                 context.CheckExecution(null);
-                // The items array duplicates the retained copy below while it
-                // is built; hold it transiently (MG22).
-                using var scratch = context.MemoryGovernor.ReserveTemporary(16L * list.Count, null);
-                var items = new object[list.Count];
-                for (var i = 0; i < list.Count; i++)
+                var governor = context.MemoryGovernor;
+                var count = source.Count;
+                var backingBytes = 16L * count;
+                using var storage = governor.ReserveTemporary(backingBytes, null);
+                context.CheckExecution(null);
+                CheckSequenceLength(source, count);
+                object[] items = count == 0 ? [] : new object[count];
+                for (var i = 0; i < count; i++)
                 {
-                    items[i] = NormalizeRuntimeValue(list[i], context, activeContainers, normalizedContainers, memoScratch, depth);
+                    if ((i & 1023) == 0) context.CheckExecution(null);
+                    CheckSequenceLength(source, count);
+                    items[i] = NormalizeRuntimeValue(source[i], context, activeContainers, normalizedContainers, memoScratch, depth);
                 }
 
-                return new PyList(items, context.MemoryGovernor, null);
+                context.CheckExecution(null);
+                // Validate children before admitting retained storage. The
+                // already funded array becomes the final backing in place.
+                var retainedBytes = asTuple ? PyTuple.EstimateStorageBytes(items, context)
+                    : PyList.EstimateCapacityBytes(count);
+                storage.Grow(retainedBytes - backingBytes, null);
+                context.CheckExecution(null);
+                CheckSequenceLength(source, count);
+                object normalized = asTuple
+                    ? PyTuple.FromAdmittedOwnedArray(items, governor, null, retainedBytes)
+                    : PyList.FromTransferredArray(items, governor, null);
+                storage.Commit(retainedBytes);
+                return normalized;
             }
 
-            static PyTuple NormalizePyTuple(
-                PyTuple tuple,
-                ExecutionContext context,
-                HashSet<object> activeContainers,
-                Dictionary<object, object> normalizedContainers,
-                MemoryGovernor.TemporaryMemoryReservation memoScratch,
-                int depth)
+            static void CheckSequenceLength(IReadOnlyList<object?> source, int expected)
             {
-                context.CheckExecution(null);
-                // Same transient items-array peak as NormalizePyList (MG22).
-                using var scratch = context.MemoryGovernor.ReserveTemporary(16L * tuple.Count, null);
-                var items = new object[tuple.Count];
-                for (var i = 0; i < tuple.Count; i++)
-                {
-                    items[i] = NormalizeRuntimeValue(tuple[i], context, activeContainers, normalizedContainers, memoScratch, depth);
-                }
-
-                return new PyTuple(items, context.MemoryGovernor, null);
-            }
-
-            static PyList NormalizeObjectList(
-                List<object?> list,
-                ExecutionContext context,
-                HashSet<object> activeContainers,
-                Dictionary<object, object> normalizedContainers,
-                MemoryGovernor.TemporaryMemoryReservation memoScratch,
-                int depth)
-            {
-                context.CheckExecution(null);
-                // Same transient items-array peak as NormalizePyList (MG22).
-                using var scratch = context.MemoryGovernor.ReserveTemporary(16L * list.Count, null);
-                var items = new object[list.Count];
-                for (var i = 0; i < list.Count; i++)
-                {
-                    items[i] = NormalizeRuntimeValue(list[i], context, activeContainers, normalizedContainers, memoScratch, depth);
-                }
-
-                return new PyList(items, context.MemoryGovernor, null);
-            }
-
-            static PyTuple NormalizeObjectArray(
-                object?[] tuple,
-                ExecutionContext context,
-                HashSet<object> activeContainers,
-                Dictionary<object, object> normalizedContainers,
-                MemoryGovernor.TemporaryMemoryReservation memoScratch,
-                int depth)
-            {
-                context.CheckExecution(null);
-                // Same transient items-array peak as NormalizePyList (MG22).
-                using var scratch = context.MemoryGovernor.ReserveTemporary(16L * tuple.Length, null);
-                var items = new object[tuple.Length];
-                for (var i = 0; i < tuple.Length; i++)
-                {
-                    items[i] = NormalizeRuntimeValue(tuple[i], context, activeContainers, normalizedContainers, memoScratch, depth);
-                }
-
-                return new PyTuple(items, context.MemoryGovernor, null);
+                if (source.Count != expected)
+                    throw RuntimeErrors.Type("initial global sequence changed length during normalization", null);
             }
 
             static PySet NormalizePySet(

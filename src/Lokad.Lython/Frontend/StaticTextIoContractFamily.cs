@@ -70,32 +70,7 @@ internal static class StaticTextIoContractFamily
     private static void AnalyzeOpenCall(LythonSourceSpan callSpan, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
         AnalyzeOpenCallShape(callSpan, arguments, diagnostics);
-
-        if (arguments.TryGetValue(1, "mode", out var modeExpression))
-        {
-            if (modeExpression is NoneLiteralExpressionSyntax)
-            {
-                AddDiagnostic(diagnostics, "LA3000", "open(file/path, mode) expects mode to be a string; omit mode to use read mode.", modeExpression.Span);
-            }
-            else if (!StaticAbstractValueResolver.TryResolveKnownString(modeExpression, bindings, out _))
-            {
-                if (StaticAbstractValueResolver.IsDefinitelyKnownNonStringLiteral(modeExpression, bindings))
-                {
-                    AddDiagnostic(diagnostics, "LA3000", "open(..., mode=...) must be a string literal when it is statically known.", modeExpression.Span);
-                }
-            }
-            else if (StaticAbstractValueResolver.TryResolveKnownString(modeExpression, bindings, out var modeText))
-            {
-                if (modeText.Contains('+', StringComparison.Ordinal))
-                {
-                    AddDiagnostic(diagnostics, "LA3002", "open() does not support updating file modes such as 'r+'.", modeExpression.Span);
-                }
-                else if (!IsSupportedTextMode(modeText) && modeText is not ("rb" or "br" or "wb" or "bw" or "ab" or "ba"))
-                {
-                    AddDiagnostic(diagnostics, "LA3002", "open() only supports modes 'r', 'w', and 'a' with optional text marker 't' or binary marker 'b'.", modeExpression.Span);
-                }
-            }
-        }
+        AnalyzeOpenMode(arguments, pathOpen: false, diagnostics, bindings);
 
         StaticKnownCallArgumentChecks.AnalyzeIntegerOrNoneArgument(arguments, 2, "buffering", "open(..., buffering=...) expects an integer or None.", diagnostics, bindings);
         AnalyzeEncodingArgument(arguments, 3, "encoding", "LA3003", "open(..., encoding=...) must be 'utf-8', 'utf-8-sig', 'latin-1', 'ascii', 'cp1252', 'utf-16', 'utf-16-le', 'utf-16-be', or None when it is statically known.", "open() only supports encoding='utf-8', 'utf-8-sig', 'latin-1', 'ascii', 'cp1252', 'utf-16', 'utf-16-le', or 'utf-16-be'.", diagnostics, bindings);
@@ -104,6 +79,40 @@ internal static class StaticTextIoContractFamily
         StaticKnownCallArgumentChecks.AnalyzeBooleanOrNoneArgument(arguments, 6, "closefd", "open(..., closefd=...) expects a bool or None.", diagnostics, bindings);
         AnalyzeCloseFdArgument(arguments, diagnostics, bindings);
         AnalyzeOpenerArgument(arguments, diagnostics, bindings);
+    }
+
+    private static void AnalyzeOpenMode(ConcreteCallArguments arguments, bool pathOpen,
+        List<LythonDiagnostic> diagnostics, AbstractState bindings)
+    {
+        if (!arguments.TryGetValue(pathOpen ? 0 : 1, "mode", out var expression))
+            return;
+
+        var typeCode = pathOpen ? "LA3060" : "LA3000";
+        if (expression is NoneLiteralExpressionSyntax)
+        {
+            AddDiagnostic(diagnostics, typeCode, pathOpen
+                ? "Path.open(mode) expects mode to be a string; omit mode to use read mode."
+                : "open(file/path, mode) expects mode to be a string; omit mode to use read mode.", expression.Span);
+            return;
+        }
+
+        var mode = StaticAbstractValueResolver.ResolveOrUnknown(expression, bindings);
+        if (mode.Kind != AbstractValueKind.String)
+        {
+            if (mode.IsLiteralLike && (pathOpen || mode.Kind != AbstractValueKind.None))
+                AddDiagnostic(diagnostics, typeCode, pathOpen
+                    ? "Path.open(mode) expects mode to be a string."
+                    : "open(..., mode=...) must be a string literal when it is statically known.", expression.Span);
+            return;
+        }
+
+        var modeText = mode.RequireText();
+        var name = pathOpen ? "Path.open" : "open";
+        var modeCode = pathOpen ? "LA3062" : "LA3002";
+        if (modeText.Contains('+', StringComparison.Ordinal))
+            AddDiagnostic(diagnostics, modeCode, $"{name}() does not support updating file modes such as 'r+'.", expression.Span);
+        else if (!IsSupportedTextMode(modeText) && modeText is not ("rb" or "br" or "wb" or "bw" or "ab" or "ba"))
+            AddDiagnostic(diagnostics, modeCode, $"{name}() only supports modes 'r', 'w', and 'a' with optional text marker 't' or binary marker 'b'.", expression.Span);
     }
 
     private static void AnalyzeOpenCallShape(LythonSourceSpan callSpan, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics)
@@ -226,31 +235,7 @@ internal static class StaticTextIoContractFamily
 
     private static void AnalyzePathOpenCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (arguments.TryGetValue(0, "mode", out var modeExpression))
-        {
-            if (modeExpression is NoneLiteralExpressionSyntax)
-            {
-                AddDiagnostic(diagnostics, "LA3060", "Path.open(mode) expects mode to be a string; omit mode to use read mode.", modeExpression.Span);
-            }
-            else if (!StaticAbstractValueResolver.TryResolveKnownString(modeExpression, bindings, out _))
-            {
-                if (StaticAbstractValueResolver.IsDefinitelyKnownLiteral(modeExpression, bindings))
-                {
-                    AddDiagnostic(diagnostics, "LA3060", "Path.open(mode) expects mode to be a string.", modeExpression.Span);
-                }
-            }
-            else if (StaticAbstractValueResolver.TryResolveKnownString(modeExpression, bindings, out var modeText))
-            {
-                if (modeText.Contains('+', StringComparison.Ordinal))
-                {
-                    AddDiagnostic(diagnostics, "LA3062", "Path.open() does not support updating file modes such as 'r+'.", modeExpression.Span);
-                }
-                else if (!IsSupportedTextMode(modeText) && modeText is not ("rb" or "br" or "wb" or "bw" or "ab" or "ba"))
-                {
-                    AddDiagnostic(diagnostics, "LA3062", "Path.open() only supports modes 'r', 'w', and 'a' with optional text marker 't' or binary marker 'b'.", modeExpression.Span);
-                }
-            }
-        }
+        AnalyzeOpenMode(arguments, pathOpen: true, diagnostics, bindings);
 
         StaticKnownCallArgumentChecks.AnalyzeIntegerOrNoneArgument(arguments, 1, "buffering", "Path.open(..., buffering=...) expects an integer or None.", diagnostics, bindings);
         AnalyzeEncodingArgument(
@@ -404,30 +389,8 @@ internal static class StaticTextIoContractFamily
         string unsupportedEncodingMessage,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
-    {
-        if (!arguments.TryGetValue(position, keyword, out var encodingExpression))
-        {
-            return;
-        }
-
-        if (encodingExpression is not NoneLiteralExpressionSyntax &&
-            !StaticAbstractValueResolver.TryResolveKnownString(encodingExpression, bindings, out _))
-        {
-            if (StaticAbstractValueResolver.IsDefinitelyKnownLiteral(encodingExpression, bindings))
-            {
-                AddDiagnostic(diagnostics, code, knownLiteralMessage, encodingExpression.Span);
-            }
-
-            return;
-        }
-
-        if (encodingExpression is not NoneLiteralExpressionSyntax &&
-            StaticAbstractValueResolver.TryResolveKnownString(encodingExpression, bindings, out var encodingText) &&
-            !StaticTextContractFacts.IsSupportedEncodingName(encodingText))
-        {
-            AddDiagnostic(diagnostics, code, unsupportedEncodingMessage, encodingExpression.Span);
-        }
-    }
+        => AnalyzeTextOption(arguments, position, keyword, code, knownLiteralMessage, unsupportedEncodingMessage,
+            StaticTextContractFacts.IsSupportedEncodingName, diagnostics, bindings);
 
     private static void AnalyzeNewlineArgument(
         ConcreteCallArguments arguments,
@@ -438,27 +401,8 @@ internal static class StaticTextIoContractFamily
         string unsupportedNewlineMessage,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
-    {
-        if (!arguments.TryGetValue(position, keyword, out var newlineExpression))
-        {
-            return;
-        }
-
-        if (newlineExpression is not NoneLiteralExpressionSyntax &&
-            !StaticAbstractValueResolver.TryResolveKnownString(newlineExpression, bindings, out _))
-        {
-            if (StaticAbstractValueResolver.IsDefinitelyKnownLiteral(newlineExpression, bindings))
-            {
-                AddDiagnostic(diagnostics, code, knownLiteralMessage, newlineExpression.Span);
-            }
-        }
-        else if (newlineExpression is not NoneLiteralExpressionSyntax &&
-                 StaticAbstractValueResolver.TryResolveKnownString(newlineExpression, bindings, out var newlineText) &&
-                 !StaticTextContractFacts.IsSupportedNewlineName(newlineText))
-        {
-            AddDiagnostic(diagnostics, code, unsupportedNewlineMessage, newlineExpression.Span);
-        }
-    }
+        => AnalyzeTextOption(arguments, position, keyword, code, knownLiteralMessage, unsupportedNewlineMessage,
+            StaticTextContractFacts.IsSupportedNewlineName, diagnostics, bindings);
 
     private static void AnalyzeErrorsArgument(
         ConcreteCallArguments arguments,
@@ -469,29 +413,24 @@ internal static class StaticTextIoContractFamily
         string unsupportedErrorsMessage,
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
+        => AnalyzeTextOption(arguments, position, keyword, code, knownLiteralMessage, unsupportedErrorsMessage,
+            StaticTextContractFacts.IsSupportedErrorName, diagnostics, bindings);
+
+    private static void AnalyzeTextOption(ConcreteCallArguments arguments, int position, string keyword,
+        LythonDiagnosticCode code, string knownLiteralMessage, string unsupportedMessage, Func<string, bool> isSupported,
+        List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(position, keyword, out var errorsExpression))
-        {
+        if (!arguments.TryGetValue(position, keyword, out var expression) || expression is NoneLiteralExpressionSyntax)
             return;
-        }
 
-        if (errorsExpression is not NoneLiteralExpressionSyntax &&
-            !StaticAbstractValueResolver.TryResolveKnownString(errorsExpression, bindings, out _))
+        var value = StaticAbstractValueResolver.ResolveOrUnknown(expression, bindings);
+        if (value.Kind == AbstractValueKind.String)
         {
-            if (StaticAbstractValueResolver.IsDefinitelyKnownLiteral(errorsExpression, bindings))
-            {
-                AddDiagnostic(diagnostics, code, knownLiteralMessage, errorsExpression.Span);
-            }
-
-            return;
+            if (!isSupported(value.RequireText()))
+                AddDiagnostic(diagnostics, code, unsupportedMessage, expression.Span);
         }
-
-        if (errorsExpression is not NoneLiteralExpressionSyntax &&
-            StaticAbstractValueResolver.TryResolveKnownString(errorsExpression, bindings, out var errorsText) &&
-            !StaticTextContractFacts.IsSupportedErrorName(errorsText))
-        {
-            AddDiagnostic(diagnostics, code, unsupportedErrorsMessage, errorsExpression.Span);
-        }
+        else if (value.IsLiteralLike)
+            AddDiagnostic(diagnostics, code, knownLiteralMessage, expression.Span);
     }
 
     private static bool IsSupportedTextMode(string mode)

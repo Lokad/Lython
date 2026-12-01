@@ -664,6 +664,59 @@ public sealed class OwnedByteFileTests
     }
 
     [Theory]
+    [InlineData(false, false), InlineData(false, true)]
+    [InlineData(true, false), InlineData(true, true)]
+    public async Task CancelledWriterCloseWaitsForDisposalAndPreservesCancellation(bool asynchronous, bool binary)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var host = new FileHost { CompletesSynchronously = !asynchronous };
+        var closing = Signal(); var release = Signal();
+        var closeCalls = 0;
+        host.Flush = (_, token) =>
+        {
+            Assert.Equal(cancellation.Token, token);
+            cancellation.Cancel();
+            return ValueTask.FromCanceled(token);
+        };
+        host.Dispose = async file =>
+        {
+            closeCalls++;
+            closing.TrySetResult();
+            await release.Task;
+            await file.DisposeAsync();
+            throw new LythonHostException(LythonHostFailureKind.PermissionDenied, "secondary disposal failure");
+        };
+        var budget = new LythonMemoryBudget(256 * 1024);
+        using var script = new LythonEngine().Compile(binary
+            ? "f=open('target','wb')\nf.write(b'x')\nf.close()"
+            : "f=open('target','w')\nf.write('x')\nf.close()", budget);
+        var baseline = budget.ReservedBytes;
+        var options = new LythonRunOptions { CancellationToken = cancellation.Token };
+        var run = asynchronous ? script.RunAsync(host, options) : Task.Run(() => script.Run(host, options));
+        try
+        {
+            await closing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(run.IsCompleted);
+            Assert.True(budget.ReservedBytes > baseline);
+            Assert.Equal(0, host.Inner.ClosedFileCount);
+            release.TrySetResult();
+            using (var result = await run.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                Assert.False(result.Success);
+                Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+                Assert.Equal("execution canceled", result.Failure?.Message);
+            }
+            Assert.Equal(1, host.WriteCalls);
+            Assert.Equal(1, host.FlushCalls);
+            Assert.Equal(1, closeCalls);
+            Assert.Equal(1, host.Inner.ClosedFileCount);
+            Assert.Equal("x"u8.ToArray(), host.Inner.ReadBytes("/target"));
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+        finally { release.TrySetResult(); using var drained = await run; }
+    }
+
+    [Theory]
     [InlineData(false, "w"), InlineData(true, "w")]
     [InlineData(false, "a"), InlineData(true, "a")]
     public async Task ZipTargetsBindAtConstructionAndSurvivePathReplacement(bool asynchronous, string mode)

@@ -23,6 +23,21 @@ open("/repo/in.txt", errors="surrogateescape")
         Assert.Contains(compiled.Diagnostics, d => d.Code == "LA3005");
     }
 
+    [Theory]
+    [InlineData("open('file', ", "LA3002", "LA3005", "LA3004")]
+    [InlineData("Path('file').open(", "LA3062", "LA3063", "LA3064")]
+    public void OpenOptionDiagnosticsKeepTheirCodesOrderAndLocations(string call, string modeCode, string errorsCode, string newlineCode)
+    {
+        var source = "from pathlib import Path\n" + call + "mode='r+', encoding=None, errors='bogus', newline=123)";
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        Assert.Equal(
+            new[] { (modeCode, source.IndexOf("'r+'", StringComparison.Ordinal)),
+                (errorsCode, source.IndexOf("'bogus'", StringComparison.Ordinal)),
+                (newlineCode, source.IndexOf("123", StringComparison.Ordinal)) },
+            compiled.Diagnostics.Select(d => (d.Code, d.Span?.Start ?? -1)));
+    }
+
     [Fact]
     public void OsWalkAndSubprocessLiteralContracts_ReportCompileErrors()
     {

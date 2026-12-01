@@ -283,7 +283,7 @@ internal sealed class PyTuple : IPySequenceValue, IPyIndexableValue, IPyTruthyVa
 
     // The caller has admitted backing and any new scalars before allocating
     // the private array. It commits their reservation before publication.
-    internal static PyTuple FromAdmittedOwnedArray(object[] items, MemoryGovernor governor, LythonSourceSpan span, long bytes)
+    internal static PyTuple FromAdmittedOwnedArray(object[] items, MemoryGovernor governor, LythonSourceSpan? span, long bytes)
         => new(items, governor, span, bytes);
 
     internal static long EstimateStorageBytes(ReadOnlySpan<object> items,

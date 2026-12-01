@@ -186,6 +186,11 @@ internal sealed partial class LythonRuntime
                         _services.MemoryGovernor.AdmissionFailure is null && !_services.CancellationRequested)
                         await writer.FlushAsync(null, asynchronous).ConfigureAwait(false);
                 }
+                catch (LythonRuntimeException failure) when (failure.Attribution?.Reason == LythonFailureReason.Cancelled)
+                {
+                    await _file.CloseAfterFailureAsync(null, asynchronous).ConfigureAwait(false);
+                    throw;
+                }
                 finally { await CompleteCloseAsync(asynchronous).ConfigureAwait(false); }
             }
 
