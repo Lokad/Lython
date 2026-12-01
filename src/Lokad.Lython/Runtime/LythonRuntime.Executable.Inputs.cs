@@ -223,7 +223,7 @@ internal sealed partial class LythonRuntime
                     case ExecutableOpCode.Subscript:
                         result = _preparedCallValue is not null
                             ? await InvokePreparedTypeSubscription(second!, instruction.Span, true).ConfigureAwait(false)
-                            : await ReadLoweredSubscriptAsync(first, second!, instruction.Span, this).ConfigureAwait(false);
+                            : await ReadSubscriptValueAsync(first, second!, instruction.Span, this).ConfigureAwait(false);
                         break;
                     default: throw new InvalidOperationException("Unexpected captured value instruction.");
                 }

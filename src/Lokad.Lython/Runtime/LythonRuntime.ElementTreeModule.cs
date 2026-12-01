@@ -384,12 +384,9 @@ internal sealed partial class LythonRuntime
             {
                 context.CheckExecution(span);
                 var governor = context.MemoryGovernor;
-                using var shell = governor.ReserveTemporary(256, span);
-                context.CheckExecution(span);
                 var replacement = new PyDict(governor, span);
                 try { context.CheckExecution(span); }
                 catch { governor.RefundUnpublishedValue(replacement); throw; }
-                shell.Commit(256);
                 // Publish the entire cleared state before Children returns its
                 // private backing. Old attribute/text/child aliases keep owners.
                 Attributes = replacement;

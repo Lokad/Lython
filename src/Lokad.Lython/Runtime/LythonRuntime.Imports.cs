@@ -268,7 +268,7 @@ internal sealed partial class LythonRuntime
             context.CheckExecution(span);
             object item = PyNone.Instance;
             var done = false;
-            try { item = asynchronous ? await ReadLoweredSubscriptAsync(exports, index, span, context).ConfigureAwait(false)
+            try { item = asynchronous ? await ReadSubscriptValueAsync(exports, index, span, context).ConfigureAwait(false)
                     : ReadSubscriptValue(exports, index, span, context); }
             catch (LythonRuntimeException error) when (error.Identity == PythonExceptionIdentity.Builtin("IndexError")) { done = true; }
             if (done) yield break;

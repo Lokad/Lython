@@ -360,7 +360,7 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<object> CreateCounterAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
         ExecutionContext context, bool asynchronous)
     {
-        var source = GetSinglePositionalUpdateSource(arguments, span,
+        var source = GetSinglePositionalSource(arguments, span,
             "collections.Counter([iterable], **kwargs) expects at most one positional argument.");
         var result = new PyCounter(context.MemoryGovernor, span);
         if (source is not null)

@@ -266,7 +266,7 @@ internal sealed partial class LythonRuntime
             try
             {
                 var key = new BigInteger(ordinal);
-                return asynchronous ? await ReadLoweredSubscriptAsync(table, key, span, context).ConfigureAwait(false)
+                return asynchronous ? await ReadSubscriptValueAsync(table, key, span, context).ConfigureAwait(false)
                     : ReadSubscriptValue(table, key, span, context);
             }
             catch (LythonRuntimeException error) when (MatchesExceptionType(BuiltinException("LookupError"), error.Identity))

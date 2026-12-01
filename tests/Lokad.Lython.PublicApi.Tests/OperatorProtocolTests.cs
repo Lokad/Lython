@@ -59,6 +59,29 @@ public sealed class OperatorProtocolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ItemHelpersUseTheSameSubscriptionProtocolsAsExpressions(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import operator
+            class Lookup:
+                def __getitem__(self, key): return key + 2
+            class Index:
+                def __index__(self): return 1
+            item = Lookup()
+            print(item[7], operator.getitem(item, 7), operator.itemgetter(7, 8)(item))
+            values = ['a', 'b']
+            key = Index()
+            print(values[key], operator.getitem(values, key), operator.itemgetter(key)(values))
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("9 9 (9, 10)\nb b b\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task LengthHintValidatesDefaultsAndPreservesLookupAndCallErrors(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""
@@ -99,6 +122,10 @@ public sealed class OperatorProtocolTests
     [InlineData("operator.countOf([Value()],object())")]
     [InlineData("operator.indexOf([Value()],object())")]
     [InlineData("operator.length_hint(Value())")]
+    [InlineData("operator.getitem(Value(),1)")]
+    [InlineData("operator.itemgetter(1,2)(Value())")]
+    [InlineData("operator.getitem([1],Value())")]
+    [InlineData("operator.itemgetter(Value())([1])")]
     public async Task ProtocolsSuspendAndCancellationUnwindsTheirOwners(string expression)
     {
         var source = """
@@ -111,6 +138,8 @@ public sealed class OperatorProtocolTests
                 def __lt__(self,other): self.pause(); return True
                 def __contains__(self,item): self.pause(); return True
                 def __length_hint__(self): self.pause(); return 1
+                def __getitem__(self,key): self.pause(); return key
+                def __index__(self): self.pause(); return 0
             """ + "\nreturn " + expression;
         var budget = new LythonMemoryBudget(1024 * 1024);
         using var script = new LythonEngine().Compile(source, budget);

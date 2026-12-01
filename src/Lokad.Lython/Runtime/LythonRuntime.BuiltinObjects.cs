@@ -416,14 +416,7 @@ internal sealed partial class LythonRuntime
 
     internal static object Dict(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        object? source = null;
-        foreach (var argument in arguments)
-        {
-            if (!argument.IsPositional) continue;
-            if (source is not null)
-                throw new LythonRuntimeException("TypeError", "dict expected at most 1 positional argument", span);
-            source = argument.Value;
-        }
+        var source = GetSinglePositionalSource(arguments, span, "dict expected at most 1 positional argument");
 
         using var ambient = PyStructuralGuard.PushAmbient(context, span);
         var nativeSource = source as PyDict;
@@ -451,14 +444,7 @@ internal sealed partial class LythonRuntime
     {
         // Async twin of the kwargs constructor above: keyword names stay pure
         // while the positional pair stream awaits each pull.
-        object? source = null;
-        foreach (var argument in arguments)
-        {
-            if (!argument.IsPositional) continue;
-            if (source is not null)
-                throw new LythonRuntimeException("TypeError", "dict expected at most 1 positional argument", span);
-            source = argument.Value;
-        }
+        var source = GetSinglePositionalSource(arguments, span, "dict expected at most 1 positional argument");
 
         var nativeSource = source as PyDict;
         PyDict result;
@@ -502,36 +488,13 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    // Pure-memory mapping fast paths shared by the sync drain above and the
-    // async twin below: no pulls, so no suspension is possible here.
+    // Both update modes share native mapping enumeration. General pair
+    // streams fall through to their mode-specific cursor drain.
     private static bool TryUpdateFromKnownMapping(IChainMapSource target, object source, LythonSourceSpan span, ExecutionContext context)
     {
-        if (source is PyMappingProxy proxy) source = proxy.Dictionary;
-        if (source is PyDict mapping)
+        if (source is IChainMapSource mapping)
         {
-            foreach (var pair in mapping)
-            {
-                context.CheckExecution(span);
-                target.SetItem(pair.Key, pair.Value);
-            }
-
-            return true;
-        }
-
-        if (source is PyDefaultDict defaultdict)
-        {
-            foreach (var pair in defaultdict.Items)
-            {
-                context.CheckExecution(span);
-                target.SetItem(pair.Key, pair.Value);
-            }
-
-            return true;
-        }
-
-        if (source is PyCounter counter)
-        {
-            foreach (var pair in counter.Items)
+            foreach (var pair in mapping.Items)
             {
                 context.CheckExecution(span);
                 target.SetItem(pair.Key, pair.Value);
@@ -647,7 +610,7 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span,
         ExecutionContext context)
     {
-        var source = GetSinglePositionalUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
+        var source = GetSinglePositionalSource(arguments, span, "dict.update expected at most 1 positional argument");
         target.AttachMemoryGovernor(context.MemoryGovernor, span);
         if (source is not null)
         {
@@ -665,7 +628,7 @@ internal sealed partial class LythonRuntime
         LythonSourceSpan span,
         ExecutionContext context)
     {
-        var source = GetSinglePositionalUpdateSource(arguments, span, "dict.update expected at most 1 positional argument");
+        var source = GetSinglePositionalSource(arguments, span, "dict.update expected at most 1 positional argument");
         target.AttachMemoryGovernor(context.MemoryGovernor, span);
         if (source is not null)
         {
@@ -677,7 +640,7 @@ internal sealed partial class LythonRuntime
         return PyNone.Instance;
     }
 
-    internal static object? GetSinglePositionalUpdateSource(CallArgumentValue[] arguments, LythonSourceSpan span, string arityError)
+    internal static object? GetSinglePositionalSource(CallArgumentValue[] arguments, LythonSourceSpan span, string arityError)
     {
         object? source = null;
         foreach (var argument in arguments)

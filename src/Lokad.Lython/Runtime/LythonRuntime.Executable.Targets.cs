@@ -35,7 +35,7 @@ internal sealed partial class LythonRuntime
                         try
                         {
                             read = asynchronous
-                                ? ReadLoweredSubscriptAsync(_execution.Stack[first], _execution.Stack[first + 1], span, this)
+                                ? ReadSubscriptValueAsync(_execution.Stack[first], _execution.Stack[first + 1], span, this)
                                 : new(ReadSubscriptValue(_execution.Stack[first], _execution.Stack[first + 1], span, this));
                         }
                         catch { _execution.Stack.RetireTo(first); throw; }

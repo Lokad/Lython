@@ -164,7 +164,7 @@ internal sealed partial class LythonRuntime
             {
                 // Generic subscript protocols and errors can retain the lookup key.
                 var key = PyString.CopyFromUtf8(preparedKey.Utf8Span, context.MemoryGovernor, span, context);
-                return asynchronous ? ReadLoweredSubscriptAsync(target, key, span, context)
+                return asynchronous ? ReadSubscriptValueAsync(target, key, span, context)
                     : new(ReadSubscriptValue(target, key, span, context));
             }
 
@@ -236,7 +236,7 @@ internal sealed partial class LythonRuntime
                                 {
                                     var key = new BigInteger(access.Index);
                                     selected = asynchronous
-                                        ? await ReadLoweredSubscriptAsync(selected, key, span, context).ConfigureAwait(false)
+                                        ? await ReadSubscriptValueAsync(selected, key, span, context).ConfigureAwait(false)
                                         : ReadSubscriptValue(selected, key, span, context);
                                     break;
                                 }

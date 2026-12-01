@@ -1368,7 +1368,7 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
             CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
         {
             context.CheckExecution(span);
-            var source = LythonRuntime.GetSinglePositionalUpdateSource(arguments, span, "ChainMap.update expected at most 1 positional argument.");
+            var source = LythonRuntime.GetSinglePositionalSource(arguments, span, "ChainMap.update expected at most 1 positional argument.");
             var first = _owner.FirstMap;
             if (first is PyDict plain) plain.AttachMemoryGovernor(context.MemoryGovernor, span);
             return (first, source);

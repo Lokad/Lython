@@ -356,35 +356,6 @@ internal sealed partial class LythonRuntime
         return type;
     }
 
-    private static async ValueTask<object> ReadLoweredSubscriptAsync(object target, object index, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (target is PyDict dictionary)
-        {
-            var key = ValidateDictionaryKey(index, span);
-            var found = await dictionary.TryGetKeyAsync(key, context, span).ConfigureAwait(false);
-            return found.Found ? found.Value : throw RuntimeErrors.MissingKey(key, span);
-        }
-        if (target is ElementTreeModule.Element element)
-            return await ElementTreeModule.ReadIndexAsync(element, index, context, span, true).ConfigureAwait(false);
-        if (target is ReMatchObject match)
-        {
-            return await ReMatchMembers.GetSubscriptAsync(match, index, span, context).ConfigureAwait(false);
-        }
-        if (target is PyInstance instance)
-        {
-            return await GetUserItemAsync(instance, index, context, span).ConfigureAwait(false);
-        }
-        if (index is PySlice slice && PyIndexing.IsNativeSliceTarget(target))
-            return await ReadSliceValueAsync(target, slice.StartBound, slice.StopBound, slice.StepBound, span, context).ConfigureAwait(false);
-        if (target is PyType type)
-        {
-            return await ReadTypeSubscriptAsync(type, index, context, span, true).ConfigureAwait(false);
-        }
-        if ((target is IPyIndexableValue or PyRange) && index is PyInstance)
-            index = await CoerceTypeIndexAsync(index, context, span, true).ConfigureAwait(false) ?? PyNone.Instance;
-        return ReadSubscriptValue(target, index, span, context);
-    }
-
     private static object ResolveLoweredMemberValue(
         LoweredMemberExpression member,
         object target,

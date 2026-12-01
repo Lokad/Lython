@@ -1977,7 +1977,7 @@ internal sealed partial class LythonRuntime
             {
                 "__getitem__" => BoundCallable.Create(
                     (arguments, span, context) => ReadSubscriptValue(receiver, arguments[0], span, context), DictGetItemSignature,
-                    (arguments, span, context) => ReadLoweredSubscriptAsync(receiver, arguments[0], span, context)),
+                    (arguments, span, context) => ReadSubscriptValueAsync(receiver, arguments[0], span, context)),
                 "__setitem__" => BoundCallable.Create((arguments, span, context) =>
                 {
                     SetSubscriptValue(receiver, arguments[0], arguments[1], span, context);
@@ -3768,7 +3768,7 @@ internal sealed partial class LythonRuntime
                 var arityError = _subtract
                     ? "Counter.subtract([iterable], **kwargs) expects at most one positional argument."
                     : "Counter.update([iterable], **kwargs) expects at most one positional argument.";
-                var source = GetSinglePositionalUpdateSource(arguments, span, arityError);
+                var source = GetSinglePositionalSource(arguments, span, arityError);
 
                 if (source is not null)
                 {

@@ -283,7 +283,7 @@ internal sealed partial class LythonRuntime
     {
         var target = await EvaluateLoweredExpressionAsync(subscript.Target, context).ConfigureAwait(false);
         var index = await EvaluateLoweredExpressionAsync(subscript.Index, context).ConfigureAwait(false);
-        return await ReadLoweredSubscriptAsync(target, index, subscript.Span, context).ConfigureAwait(false);
+        return await ReadSubscriptValueAsync(target, index, subscript.Span, context).ConfigureAwait(false);
     }
 
     private static async ValueTask<object> EvaluateLoweredSliceAsync(LoweredSliceExpression slice, ExecutionContext context)

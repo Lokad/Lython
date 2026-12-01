@@ -165,16 +165,10 @@ internal sealed partial class LythonRuntime
             var target = arguments[0].Value;
             if (_items.Length == 1)
             {
-                return ReadItem(target, _items[0], span, context);
+                return ReadSubscriptValue(target, _items[0], span, context);
             }
 
-            var values = new object[_items.Length];
-            for (var i = 0; i < _items.Length; i++)
-            {
-                values[i] = ReadItem(target, _items[i], span, context);
-            }
-
-            return new PyTuple(values, context.MemoryGovernor, span);
+            return CreateTuple(_items.Length, i => ReadSubscriptValue(target, _items[i], span, context), context, span);
         }
 
         public async ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -186,14 +180,13 @@ internal sealed partial class LythonRuntime
             var target = arguments[0].Value;
             if (_items.Length == 1)
             {
-                return await ReadItemAsync(target, _items[0], span, context).ConfigureAwait(false);
+                return await ReadSubscriptValueAsync(target, _items[0], span, context).ConfigureAwait(false);
             }
-            var values = new object[_items.Length];
-            for (var i = 0; i < _items.Length; i++)
+            return await CreateTupleAsync(_items.Length, i =>
             {
-                values[i] = await ReadItemAsync(target, _items[i], span, context).ConfigureAwait(false);
-            }
-            return new PyTuple(values, context.MemoryGovernor, span);
+                context.CheckExecution(span);
+                return ReadSubscriptValueAsync(target, _items[i], span, context);
+            }, context, span).ConfigureAwait(false);
         }
 
         public PyString RenderPython(PyRenderingContext context)
@@ -417,28 +410,11 @@ internal sealed partial class LythonRuntime
             throw new LythonRuntimeException("TypeError", "operator.getitem(obj, key) expects two arguments.", span);
         }
 
-        return ReadItem(arguments[0], arguments[1], span, context);
-    }
-
-    private static object ReadItem(object target, object index, LythonSourceSpan span, ExecutionContext context)
-    {
-        if (target is PyDefaultDict defaultDict)
-        {
-            return defaultDict.GetOrCreate(ValidateDictionaryKey(index, span), context, span);
-        }
-
-        return PyIndexing.ReadIndex(target, index, span, context);
+        return ReadSubscriptValue(arguments[0], arguments[1], span, context);
     }
 
     private static ValueTask<object> GetItemAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-        => ReadItemAsync(arguments[0], arguments[1], span, context);
-
-    private static ValueTask<object> ReadItemAsync(object target, object index, LythonSourceSpan span, ExecutionContext context)
-        => target is ElementTreeModule.Element element
-            ? ElementTreeModule.ReadIndexAsync(element, index, context, span, true)
-            : target is ReMatchObject match
-            ? ReMatchMembers.GetSubscriptAsync(match, index, span, context)
-            : new(ReadItem(target, index, span, context));
+        => ReadSubscriptValueAsync(arguments[0], arguments[1], span, context);
 
     private static object DelItem(object[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
