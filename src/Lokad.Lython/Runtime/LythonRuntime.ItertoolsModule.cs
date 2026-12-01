@@ -356,8 +356,10 @@ internal sealed partial class LythonRuntime
             fillValue = argument.Value;
         }
 
-        return await PyZipLongestIterator.CreateAsync(iterableCount == iterables.Length ? iterables : iterables[..iterableCount],
-            fillValue, span, context.MemoryGovernor, context, asynchronous).ConfigureAwait(false);
+        IReadOnlyList<object> sources = iterableCount == iterables.Length ? iterables
+            : new ArraySegment<object>(iterables, 0, iterableCount);
+        return await PyZipLongestIterator.CreateAsync(sources, fillValue, span, context.MemoryGovernor, context, asynchronous)
+            .ConfigureAwait(false);
     }
 
     private static object Combinations(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -595,7 +597,8 @@ internal sealed partial class LythonRuntime
         var count = (int)requested;
         var iteratorBytes = checked(128L * count);
         using var output = context.MemoryGovernor.ReserveTemporary(checked(iteratorBytes + PyTuple.EstimateApproximateBytes(count)), span);
-        var shared = new PyTeeSharedState(arguments[0].Value, count, context.MemoryGovernor, context, span);
+        var shared = await PyTeeSharedState.CreateAsync(arguments[0].Value, count, context.MemoryGovernor, context, span,
+            asynchronous).ConfigureAwait(false);
         var iterators = new object[count];
         for (var i = 0; i < count; i++)
         {

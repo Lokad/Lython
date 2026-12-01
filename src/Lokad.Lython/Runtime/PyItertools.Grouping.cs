@@ -141,25 +141,42 @@ internal sealed class PyTeeSharedState
     private bool _sourceExhausted;
     private bool _reading;
 
-    public PyTeeSharedState(object source, int count, MemoryGovernor memoryGovernor, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    private PyTeeSharedState(PyIteration.Cursor source, Queue<object>[] queues, MemoryGovernor memoryGovernor,
+        LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    {
+        _source = source;
+        _queues = queues;
+        _memoryGovernor = memoryGovernor;
+        _context = context;
+        _span = span;
+    }
+
+    internal static async ValueTask<PyTeeSharedState> CreateAsync(object source, int count, MemoryGovernor memoryGovernor,
+        LythonRuntime.ExecutionContext context, LythonSourceSpan span, bool asynchronous)
     {
         var bytes = checked(64L + 80L * count);
         using var storage = memoryGovernor.ReserveTemporary(bytes, span);
-        _source = PyIteration.Cursor.Create(source, span, context);
+        context.CheckExecution(span);
+        var cursor = asynchronous ? await PyIteration.Cursor.CreateAsync(source, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(source, span, context);
         try
         {
-            _queues = new Queue<object>[count];
+            var queues = new Queue<object>[count];
             for (var i = 0; i < count; i++)
             {
                 context.CheckExecution(span);
-                _queues[i] = new Queue<object>();
+                queues[i] = new Queue<object>();
             }
-            _memoryGovernor = memoryGovernor;
-            _context = context;
-            _span = span;
+            var result = new PyTeeSharedState(cursor, queues, memoryGovernor, context, span);
             storage.Commit(bytes);
+            return result;
         }
-        catch { _source.Dispose(); throw; }
+        catch
+        {
+            if (asynchronous) await cursor.DisposeAsync().ConfigureAwait(false);
+            else cursor.Dispose();
+            throw;
+        }
     }
 
     private bool TakeBuffered(int index, [MaybeNullWhen(false)] out object value)

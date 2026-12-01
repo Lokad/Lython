@@ -4,6 +4,60 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class FunctoolsModuleFunctionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FunctoolsChecksUseTheResolvedCallableAndExpandedArguments(bool asynchronous)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+import functools
+from functools import partial as imported_partial
+
+def increment(value):
+    return value + 1
+
+def original(value):
+    return value
+
+callbacks = [increment]
+print(functools.partial(*callbacks)(4))
+wrappers = [increment, original]
+print(functools.update_wrapper(*wrappers)(4))
+try:
+    imported_partial(1)
+except TypeError:
+    print('runtime')
+
+class Custom:
+    def partial(self, item):
+        return item + 2
+    def update_wrapper(self, wrapper, wrapped):
+        return wrapper + wrapped
+
+functools = Custom()
+print(functools.partial(4), functools.update_wrapper(3, 5))
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("5\n5\nruntime\n6 8\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData("partial()", "LA3151")]
+    [InlineData("partial(*[1])", "LA3085")]
+    [InlineData("update_wrapper(*[1, 2])", "LA3106")]
+    public void DirectFunctoolsChecksKeepShapeAndArgumentDiagnostics(string call, string code)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile($"import functools\nfunctools.{call}\n");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(code, Assert.Single(compiled.Diagnostics).Code);
+    }
+
     [Fact]
     public void FunctoolsModule_Functions_HaveDirectCoverage()
     {

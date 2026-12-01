@@ -80,16 +80,6 @@ internal static partial class StaticDataModuleContractFamily
 
         if (call.Target is MemberExpressionSyntax
             {
-                Target: IdentifierExpressionSyntax { Name: "functools" },
-                MemberName: "update_wrapper"
-            })
-        {
-            AnalyzeFunctoolsUpdateWrapperCall(arguments, diagnostics, bindings);
-            return true;
-        }
-
-        if (call.Target is MemberExpressionSyntax
-            {
                 Target: IdentifierExpressionSyntax { Name: "random" },
                 MemberName: "SystemRandom"
             })

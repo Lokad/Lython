@@ -18,7 +18,7 @@ public sealed class TeeAdmissionTests
             var context = Context(owner);
             var before = GC.GetAllocatedBytesForCurrentThread();
             var error = Assert.Throws<LythonRuntimeException>(() =>
-                new PyTeeSharedState(PyTuple.Empty, 5000, context.MemoryGovernor, context, Span));
+                CreateState(PyTuple.Empty, 5000, context));
 #if !DEBUG
             Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 32768);
 #endif
@@ -39,7 +39,7 @@ public sealed class TeeAdmissionTests
         {
             var context = Context(owner);
             var source = new CountingSource();
-            var state = new PyTeeSharedState(source, 2, context.MemoryGovernor, context, Span);
+            var state = CreateState(source, 2, context);
             Assert.True(owner.TryReserve(limit - budget.ReservedBytes - 64, out var pin));
             using (pin)
             {
@@ -70,7 +70,7 @@ public sealed class TeeAdmissionTests
         using (var owner = budget.CreateScope())
         {
             var context = Context(owner);
-            var state = new PyTeeSharedState(new CountingSource(), 2, context.MemoryGovernor, context, Span);
+            var state = CreateState(new CountingSource(), 2, context);
             Assert.True(state.TryGetNext(0, out _));
             Assert.True(state.TryGetNext(1, out _));
             var baseline = budget.ReservedBytes;
@@ -97,7 +97,7 @@ public sealed class TeeAdmissionTests
             using var cancellation = new CancellationTokenSource();
             var context = Context(owner, cancellation.Token);
             var source = new SuspendedSource(cancellation.Token);
-            var state = new PyTeeSharedState(source, 2, context.MemoryGovernor, context, Span);
+            var state = await PyTeeSharedState.CreateAsync(source, 2, context.MemoryGovernor, context, Span, asynchronous: true);
             var pending = state.TryGetNextAsync(0).AsTask();
             try
             {
@@ -130,6 +130,9 @@ public sealed class TeeAdmissionTests
 
     private static LythonRuntime.ExecutionContext Context(ILythonMemoryBudget owner, CancellationToken token = default)
         => new(new MockLythonHost(), new LythonRunOptions { MemoryBudget = owner, CancellationToken = token });
+
+    private static PyTeeSharedState CreateState(object source, int count, LythonRuntime.ExecutionContext context)
+        => PyTeeSharedState.CreateAsync(source, count, context.MemoryGovernor, context, Span, asynchronous: false).GetAwaiter().GetResult();
 
     private sealed class CountingSource : IPyIterableValue
     {

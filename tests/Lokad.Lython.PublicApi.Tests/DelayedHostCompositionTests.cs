@@ -381,6 +381,26 @@ public sealed class DelayedHostCompositionTests
             """, expected);
     }
 
+    [Fact]
+    public async Task TeeAcquiresItsIteratorOnceBeforeReturningAndSkipsZeroForks()
+    {
+        await AssertAsyncMatchesSync("""
+            from itertools import tee
+            entered = []
+            class Source:
+                def __iter__(self):
+                    entered.append(True)
+                    with open('/r.txt') as stream:
+                        line = stream.readline()
+                    return iter([line])
+            assert tee(Source(), 0) == ()
+            assert entered == []
+            left, right = tee(Source())
+            assert entered == [True]
+            return [next(left), next(right), len(entered)]
+            """, new List<object?> { "3\n", "3\n", BigInteger.One });
+    }
+
     [Theory]
     [InlineData("with open(\"/r.txt\") as f:\n    return sorted(f)\n")]
     [InlineData("with open(\"/r.txt\") as f:\n    return dict(enumerate(f))\n")]

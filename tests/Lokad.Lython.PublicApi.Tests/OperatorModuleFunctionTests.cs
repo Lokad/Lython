@@ -463,4 +463,45 @@ operator.iconcat('d', 1)
         Assert.True(result.Success, result.Failure?.Message);
         Assert.Equal("[5, 5]\n", result.StandardOutput);
     }
+
+    [Fact]
+    public async Task MethodcallerAwaitsDescriptorAndTargetWithoutChangingStoredArguments()
+    {
+        using var script = new LythonEngine().Compile("""
+            import operator
+            class Target:
+                @property
+                def render(self):
+                    with open('prefix') as source:
+                        prefix = source.read()
+                    def combine(word, *, ending):
+                        with open('suffix') as source:
+                            suffix = source.read()
+                        return prefix + word + suffix + ending
+                    return combine
+            render = operator.methodcaller('render', 'body', ending='!')
+            return render(Target())
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+
+        var synchronous = new MockLythonHost();
+        synchronous.SeedFile("/prefix", "[");
+        synchronous.SeedFile("/suffix", "]");
+        using (var result = script.Run(synchronous))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("[body]!", result.ReturnValue);
+        }
+
+        var asynchronous = new DelayedLythonHost();
+        asynchronous.SeedFile("/prefix", "[");
+        asynchronous.SeedFile("/suffix", "]");
+        using (var result = await script.RunAsync(asynchronous))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("[body]!", result.ReturnValue);
+        }
+        Assert.Equal(2, asynchronous.ClosedFileCount);
+        Assert.True(asynchronous.CompletedAsynchronously > 0);
+    }
 }

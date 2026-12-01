@@ -265,17 +265,4 @@ internal static partial class StaticDataModuleContractFamily
             _ => "b"
         };
 
-    private static void AnalyzeFunctoolsUpdateWrapperCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-    {
-        if (!arguments.TryGetValue(0, "wrapper", out var wrapperExpression))
-        {
-            return;
-        }
-
-        if (StaticAbstractFacts.IsDefinitelyKnownLiteral(wrapperExpression, bindings))
-        {
-            AddDiagnostic(diagnostics, "LA3106", "functools.update_wrapper(wrapper, wrapped) expects a mutable callable wrapper and a wrapped object.", wrapperExpression.Span);
-        }
-    }
-
 }

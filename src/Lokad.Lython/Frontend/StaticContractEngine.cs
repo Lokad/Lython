@@ -19,7 +19,6 @@ internal static class StaticContractEngine
     [
         new(IsDefaultDictCall, AnalyzeDefaultDictCall),
         new(IsArgumentParserConstructorCall, AnalyzeArgumentParserConstructorCall),
-        new(IsFunctoolsPartialCall, AnalyzeFunctoolsPartialCall),
         new(IsSysStreamWriteCall, AnalyzeSysStreamWriteCall),
     ];
 
@@ -261,6 +260,8 @@ internal static class StaticContractEngine
             "json" => StaticDataModuleContractFamily.AnalyzeJsonKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "csv" => StaticDataModuleContractFamily.AnalyzeCsvKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "copy" => StaticDataModuleContractFamily.AnalyzeCopyKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
+            "functools" when call.Target is MemberExpressionSyntax { Target: IdentifierExpressionSyntax { Name: "functools" } }
+                => AnalyzeFunctoolsArgumentTypes(targetName, arguments, diagnostics, bindings),
             "random" => StaticDataModuleContractFamily.AnalyzeRandomKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "difflib" => StaticDataModuleContractFamily.AnalyzeDifflibKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
             "pkgutil" => StaticDataModuleContractFamily.AnalyzePkgutilKnownCallArgumentTypes(targetName, arguments, diagnostics, bindings),
@@ -369,22 +370,6 @@ internal static class StaticContractEngine
             MemberName: "ArgumentParser"
         };
 
-    private static bool IsFunctoolsPartialCall(CallExpressionSyntax call)
-        => call.Target is MemberExpressionSyntax
-        {
-            Target: IdentifierExpressionSyntax { Name: "functools" },
-            MemberName: "partial" or
-                "partialmethod" or
-                "cmp_to_key" or
-                "cache" or
-                "cached_property" or
-                "singledispatch" or
-                "singledispatchmethod" or
-                "lru_cache" or
-                "recursive_repr"
-        };
-
-
     private static bool IsSysStreamWriteCall(CallExpressionSyntax call)
         => call.Target is MemberExpressionSyntax
         {
@@ -409,44 +394,59 @@ internal static class StaticContractEngine
         StaticContractChecks.AnalyzeKnownStringOrNoneArgument(arguments, 3, "epilog", "LA3088", "argparse.ArgumentParser(..., epilog=...) expects epilog to be a string or None when it is statically known.", diagnostics, bindings);
     }
 
-    private static void AnalyzeFunctoolsPartialCall(CallExpressionSyntax call, ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
+    private static bool AnalyzeFunctoolsArgumentTypes(string targetName, ConcreteCallArguments arguments,
+        List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        var name = ((MemberExpressionSyntax)call.Target).MemberName;
-        switch (name)
+        var startingCount = diagnostics.Count;
+        switch (targetName)
         {
-            case "partial":
-                StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "func", "LA3085", "functools.partial(func, ...) expects the first argument to be callable.", diagnostics, bindings);
+            case "functools.partial":
+                AnalyzeCallable("func", "functools.partial(func, ...) expects the first argument to be callable.");
                 break;
-            case "partialmethod":
-                StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "func", "LA3085", "functools.partialmethod(func, ...) expects the first argument to be callable.", diagnostics, bindings);
+            case "functools.partialmethod":
+                AnalyzeCallable("func", "functools.partialmethod(func, ...) expects the first argument to be callable.");
                 break;
-            case "cmp_to_key":
-                StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "mycmp", "LA3085", "functools.cmp_to_key(mycmp) expects one callable argument.", diagnostics, bindings);
+            case "functools.cmp_to_key":
+                AnalyzeCallable("mycmp", "functools.cmp_to_key(mycmp) expects one callable argument.");
                 break;
-            case "cache":
-                StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "user_function", "LA3085", "functools.cache(user_function) expects one callable argument.", diagnostics, bindings);
+            case "functools.cache":
+                AnalyzeCallable("user_function", "functools.cache(user_function) expects one callable argument.");
                 break;
-            case "cached_property":
-                StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "func", "LA3085", "functools.cached_property(func) expects one callable argument.", diagnostics, bindings);
+            case "functools.cached_property":
+                AnalyzeCallable("func", "functools.cached_property(func) expects one callable argument.");
                 break;
-            case "singledispatch":
-                StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "func", "LA3085", "functools.singledispatch(func) expects one callable argument.", diagnostics, bindings);
+            case "functools.singledispatch":
+                AnalyzeCallable("func", "functools.singledispatch(func) expects one callable argument.");
                 break;
-            case "singledispatchmethod":
-                StaticContractChecks.AnalyzeCallableOrNoneArgument(arguments, 0, "func", "LA3085", "functools.singledispatchmethod(func) expects one callable argument.", diagnostics, bindings);
+            case "functools.singledispatchmethod":
+                AnalyzeCallable("func", "functools.singledispatchmethod(func) expects one callable argument.");
                 break;
-            case "lru_cache":
-                if (!TryGetArgument(arguments, 0, "maxsize", bindings, out _, out var maxSizeValue) ||
+            case "functools.lru_cache":
+                if (TryGetArgument(arguments, 0, "maxsize", bindings, out var expression, out var maxSizeValue) &&
                     StaticAbstractFacts.IsDefinitelyNonCallable(maxSizeValue))
                 {
-                    AnalyzeIntegerOrNoneArgument(arguments, 0, "maxsize", "functools.lru_cache(maxsize=...) expects an integer or None.", diagnostics, bindings);
+                    AnalyzeKnownArgumentValue(expression, maxSizeValue, "functools.lru_cache(maxsize=...) expects an integer or None.", diagnostics,
+                        static value => value.Kind == AbstractValueKind.None || StaticAbstractFacts.IsIntegerLike(value));
                 }
 
                 AnalyzeBooleanArgument(arguments, 1, "typed", "functools.lru_cache(..., typed=...) expects a bool.", diagnostics, bindings);
                 break;
-            case "recursive_repr":
+            case "functools.recursive_repr":
                 StaticContractChecks.AnalyzeKnownStringArgument(arguments, 0, "fillvalue", "LA3085", "functools.recursive_repr(fillvalue=...) expects a string fill value.", diagnostics, bindings);
                 break;
+            case "functools.update_wrapper":
+                if (arguments.TryResolveValue(0, "wrapper", bindings, out var wrapperExpression, out var wrapper) && wrapper.IsLiteralLike)
+                    AddDiagnostic(diagnostics, "LA3106", "functools.update_wrapper(wrapper, wrapped) expects a mutable callable wrapper and a wrapped object.", wrapperExpression.Span);
+                break;
+        }
+
+        return diagnostics.Count != startingCount;
+
+        void AnalyzeCallable(string keyword, string message)
+        {
+            if (arguments.TryResolveValue(0, keyword, bindings, out var expression, out var value) &&
+                expression is not NoneLiteralExpressionSyntax && value.IsLiteralLike)
+                AddDiagnostic(diagnostics, "LA3085", message, expression.Span);
         }
     }
 

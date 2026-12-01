@@ -267,18 +267,29 @@ internal sealed partial class LythonRuntime
         }
 
         public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => InvokeCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+        public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => InvokeCoreAsync(arguments, span, context, true);
+
+        private async ValueTask<object> InvokeCoreAsync(CallArgumentValue[] arguments, LythonSourceSpan span,
+            ExecutionContext context, bool asynchronous)
         {
             if (arguments.Length != 1 || arguments[0].IsKeyword)
             {
                 throw new LythonRuntimeException("TypeError", "operator.methodcaller(...)(obj) expects one positional argument.", span);
             }
 
-            if (!PyMemberAccess.TryResolve(arguments[0].Value, _name, context, span, out var member))
+            var target = arguments[0].Value;
+            var (found, member) = asynchronous ? await TryResolveRuntimeMemberAsync(target, _name, context, span).ConfigureAwait(false)
+                : PyMemberAccess.TryResolve(target, _name, context, span, out var value) ? (true, value) : (false, PyNone.Instance);
+            if (!found)
             {
-                throw PyMemberAccess.CreateMissingMemberError(arguments[0].Value, _name, span, context);
+                throw PyMemberAccess.CreateMissingMemberError(target, _name, span, context);
             }
 
-            return InvokeCallableTarget(member, span, span, context, () => _arguments);
+            return asynchronous ? await InvokeCallableTargetAsync(member, span, span, context, _arguments).ConfigureAwait(false)
+                : InvokeCallableTarget(member, span, span, context, () => _arguments);
         }
 
         public PyString RenderPython(PyRenderingContext context)
