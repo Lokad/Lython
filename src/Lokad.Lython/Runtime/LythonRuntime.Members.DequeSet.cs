@@ -94,8 +94,8 @@ internal sealed partial class LythonRuntime
                     : cursor.TryMoveNext()) is { HasValue: true } item)
                 {
                     context.CheckExecution(span);
-                    if (left) deque.AppendLeft(item.Value);
-                    else deque.Append(item.Value);
+                    if (left) deque.AppendLeft(item.Value, context, span);
+                    else deque.Append(item.Value, context, span);
                 }
             }
 
@@ -117,7 +117,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     deque.AttachMemoryGovernor(context.MemoryGovernor, span);
-                    deque.Append(arguments[0]);
+                    deque.Append(arguments[0], context, span);
                     context.CheckExecution(span);
                     return PyNone.Instance;
                 }),
@@ -129,7 +129,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     deque.AttachMemoryGovernor(context.MemoryGovernor, span);
-                    deque.AppendLeft(arguments[0]);
+                    deque.AppendLeft(arguments[0], context, span);
                     context.CheckExecution(span);
                     return PyNone.Instance;
                 }),
@@ -340,7 +340,7 @@ internal sealed partial class LythonRuntime
             try
             {
                 deque.AttachMemoryGovernor(context.MemoryGovernor, span);
-                deque.Insert(index, arguments[1]);
+                deque.Insert(index, arguments[1], context, span);
             }
             catch (PyDequeFullException error) { throw new LythonRuntimeException("IndexError", error.Message, span); }
             context.CheckExecution(span);

@@ -86,6 +86,45 @@ __lython_file.close()
         Assert.Equal("Inventory|3|5|A001|Widget|5|True|=C2*2|10|extra", host.ReadText("/out.txt"));
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task WorkbookReadsAndWritesLeavePathResolutionToTheHost(bool asynchronous)
+    {
+        var files = new MockLythonHost("/repo");
+        var original = FixtureBytes("excel-basic.xlsx");
+        files.SeedWorkbook("/repo/book.xlsx", original);
+        files.SeedFile("/repo/blocked", "regular file");
+        files.MkDir("/repo/folder");
+        var host = new TracingLythonHost(files);
+        using var script = new LythonEngine().Compile("""
+            from openpyxl import Workbook,load_workbook
+            from pathlib import Path
+            writer=Workbook()
+            writer.active['A1']='replacement'
+            for path in ('missing/../book.xlsx',Path('blocked/../book.xlsx'),'book.xlsx/'):
+                try: load_workbook(path)
+                except Exception as error: print(type(error).__name__)
+                try: writer.save(path)
+                except Exception as error: print(type(error).__name__)
+            print(load_workbook(Path('folder/../book.xlsx'))['Inventory']['A2'].value)
+            """);
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("FileNotFoundError\nFileNotFoundError\nNotADirectoryError\nNotADirectoryError\n" +
+            "NotADirectoryError\nNotADirectoryError\nA001\n", result.StandardOutput);
+        Assert.Equal(
+            [
+                "open:missing/../book.xlsx", "open:missing/../book.xlsx",
+                "open:blocked/../book.xlsx", "open:blocked/../book.xlsx",
+                "open:book.xlsx/", "open:book.xlsx/",
+                "open:folder/../book.xlsx",
+            ],
+            host.Trace.Where(action => action.StartsWith("open:", StringComparison.Ordinal)));
+        Assert.Equal(1, files.OpenFileCount);
+        Assert.Equal(1, files.ClosedFileCount);
+        Assert.Equal(original, files.ReadBytes("/repo/book.xlsx"));
+    }
+
     [Fact]
     public void OpenPyxlCell_ExposesCommonCoordinateHelpers()
     {

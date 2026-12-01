@@ -222,17 +222,13 @@ internal sealed partial class LythonRuntime
         return format == ExcelNumberFormatKind.Numeric && hasMonth ? ExcelNumberFormatKind.Date : format;
     }
 
-    private static string NormalizeWorkbookPath(object value, ExecutionContext context, LythonSourceSpan span)
-    {
-        var rawPath = value switch
+    private static string GetWorkbookPath(object value, LythonSourceSpan span)
+        => value switch
         {
             PyPath path => path.Value.AsString(),
             _ when PyStringOps.TryAsString(value, out var text) => text.AsString(),
             _ => throw new LythonRuntimeException("TypeError", "openpyxl workbook filename must be a string or pathlib.Path.", span)
         };
-
-        return PathOps.Normalize(rawPath, context.Host.Cwd);
-    }
 
     private static bool OptionalBool(object[] arguments, int index, bool defaultValue, string owner, string parameterName, LythonSourceSpan? span)
     {

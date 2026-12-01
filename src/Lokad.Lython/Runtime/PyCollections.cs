@@ -425,60 +425,46 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
 
     public object this[int index] => GetItem(index);
 
-    public void Append(object value)
-    {
-        if (MaxLength == 0)
-        {
-            return;
-        }
+    public void Append(object value, LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
+        => AppendAtEnd(value, left: false, context, span);
 
-        if (MaxLength is int maxLength && _items.Count == maxLength)
-        {
-            var evicted = _items.First.RequireNotNull();
-            _items.Remove(evicted);
-            evicted.Value = value;
-            _items.AddLast(evicted);
-            return;
-        }
+    public void AppendLeft(object value, LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
+        => AppendAtEnd(value, left: true, context, span);
+
+    private void AppendAtEnd(object value, bool left, LythonRuntime.ExecutionContext? context, LythonSourceSpan? span)
+    {
+        if (MaxLength == 0 || TryReplaceFullEnd(value, left)) return;
 
         ReserveNode();
         try
         {
-            _items.AddLast(value);
+            context?.CheckExecution(span ?? _allocationSpan);
+            // Admission may reenter and fill a bounded deque. Keep the
+            // original node budget flat by returning the unused reservation.
+            if (!TryReplaceFullEnd(value, left))
+            {
+                if (left) _items.AddFirst(value);
+                else _items.AddLast(value);
+                return;
+            }
         }
-        catch (Exception)
+        catch
         {
             ReleaseNode();
             throw;
         }
+        ReleaseNode();
     }
 
-    public void AppendLeft(object value)
+    private bool TryReplaceFullEnd(object value, bool left)
     {
-        if (MaxLength == 0)
-        {
-            return;
-        }
-
-        if (MaxLength is int maxLength && _items.Count == maxLength)
-        {
-            var evicted = _items.Last.RequireNotNull();
-            _items.Remove(evicted);
-            evicted.Value = value;
-            _items.AddFirst(evicted);
-            return;
-        }
-
-        ReserveNode();
-        try
-        {
-            _items.AddFirst(value);
-        }
-        catch (Exception)
-        {
-            ReleaseNode();
-            throw;
-        }
+        if (MaxLength != _items.Count) return false;
+        var evicted = (left ? _items.Last : _items.First).RequireNotNull();
+        _items.Remove(evicted);
+        evicted.Value = value;
+        if (left) _items.AddFirst(evicted);
+        else _items.AddLast(evicted);
+        return true;
     }
 
     public object Pop()
@@ -531,8 +517,7 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         foreach (var value in source)
         {
             context.CheckExecution(span);
-            if (left) AppendLeft(value);
-            else Append(value);
+            AppendAtEnd(value, left, context, span);
         }
     }
 
@@ -701,9 +686,9 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
     public ValueTask<bool> RemoveValueAsync(object candidate, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
         => RemoveValueCoreAsync(candidate, context, span, true);
 
-    public void Insert(int index, object value)
+    public void Insert(int index, object value, LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
     {
-        if (MaxLength is int maxLength && _items.Count == maxLength)
+        if (MaxLength == _items.Count)
         {
             throw new PyDequeFullException("deque already at its maximum size");
         }
@@ -711,6 +696,10 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
         ReserveNode();
         try
         {
+            context?.CheckExecution(span ?? _allocationSpan);
+            if (MaxLength == _items.Count)
+                throw new PyDequeFullException("deque already at its maximum size");
+            if (index < 0) index += _items.Count;
             if (index <= 0)
             {
                 _items.AddFirst(value);
@@ -817,13 +806,10 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
 
     public void Clear()
     {
-        if (_memoryGovernor is not null && _committedNodeBytes > 0)
-        {
-            _memoryGovernor.Release(_committedNodeBytes);
-            _committedNodeBytes = 0;
-        }
-
         _items.Clear();
+        var bytes = _committedNodeBytes;
+        _committedNodeBytes = 0;
+        if (bytes > 0) _memoryGovernor!.Release(bytes);
     }
 
     public object GetItem(int index) => GetNodeAt(index).Value;
@@ -897,8 +883,8 @@ internal sealed class PyDeque : IMutablePySequenceValue, IMutablePyIndexableValu
             return;
         }
 
-        _memoryGovernor.Release(DequeNodeBytes);
         _committedNodeBytes -= DequeNodeBytes;
+        _memoryGovernor.Release(DequeNodeBytes);
     }
 
     // Releases every shell and node charge when construction

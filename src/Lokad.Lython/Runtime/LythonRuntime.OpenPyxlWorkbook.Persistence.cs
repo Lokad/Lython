@@ -12,7 +12,7 @@ internal sealed partial class LythonRuntime
             }
 
             EnsureCanSave(span);
-            var path = NormalizeWorkbookPath(arguments[0], context, span);
+            var path = GetWorkbookPath(arguments[0], span);
             var payload = OpenPyxlPackage.Save(this, context, span);
             try
             {
@@ -36,7 +36,7 @@ internal sealed partial class LythonRuntime
             }
 
             EnsureCanSave(span);
-            var path = NormalizeWorkbookPath(arguments[0], context, span);
+            var path = GetWorkbookPath(arguments[0], span);
             var payload = OpenPyxlPackage.Save(this, context, span);
             try
             {
