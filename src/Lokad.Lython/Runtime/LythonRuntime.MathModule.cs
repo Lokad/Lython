@@ -363,7 +363,7 @@ internal sealed partial class LythonRuntime
                 return Math.CopySign(0.0, value);
             }
 
-            return CheckedMathResult(Math.ScaleB(value, (int)exponent), "math.ldexp", span, value);
+            return CheckedMathResult(Math.ScaleB(value, (int)exponent), finiteInputs: true, span);
         }
 
         private static object Modf(BorrowedBuiltinArguments arguments, LythonSourceSpan span, ExecutionContext context)
@@ -516,7 +516,7 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("ValueError", "math domain error", span);
             }
 
-            return CheckedMathResult(GammaLanczos(value), "math.gamma", span, value);
+            return CheckedMathResult(GammaLanczos(value), finiteInputs: true, span);
         }
 
         private static object LGamma(BorrowedBuiltinArguments arguments, LythonSourceSpan span, ExecutionContext context)

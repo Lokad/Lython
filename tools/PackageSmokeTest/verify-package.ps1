@@ -54,10 +54,25 @@ try {
     }
     if (@($entryNames | Where-Object { $_ -like 'lib/*/*.dll' }).Count -ne $frameworks.Count) { throw 'Unexpected package assemblies.' }
 } finally { $archive.Dispose() }
+Add-Type -AssemblyName System.Reflection.Metadata
 $symbolArchive = [IO.Compression.ZipFile]::OpenRead($symbols)
 try {
     foreach ($framework in $frameworks) {
-        if ("lib/$framework/Lokad.Lython.pdb" -notin @($symbolArchive.Entries.FullName)) { throw "Symbol package is missing the $framework portable PDB." }
+        $symbol = $symbolArchive.GetEntry("lib/$framework/Lokad.Lython.pdb")
+        if ($null -eq $symbol) { throw "Symbol package is missing the $framework portable PDB." }
+        $metadata = [IO.MemoryStream]::new()
+        try {
+            $compressed = $symbol.Open()
+            try { $compressed.CopyTo($metadata) } finally { $compressed.Dispose() }
+            $metadata.Position = 0
+            $provider = [System.Reflection.Metadata.MetadataReaderProvider]::FromPortablePdbStream(
+                $metadata, [System.Reflection.Metadata.MetadataStreamOptions]::LeaveOpen)
+            try {
+                if ($null -eq $provider.GetMetadataReader().DebugMetadataHeader) { throw 'Debug metadata header is missing.' }
+            } finally { $provider.Dispose() }
+        } catch {
+            throw "Symbol package contains an invalid $framework portable PDB. $($_.Exception.Message)"
+        } finally { $metadata.Dispose() }
     }
 } finally { $symbolArchive.Dispose() }
 

@@ -10,6 +10,8 @@ internal sealed partial class LythonRuntime
     // attributes, matching CPython when those attributes are later replaced.
     internal sealed class JsonDecoderObject : IPyTruthyValue, IPyRenderableValue, IPyMutableDynamicAttributes
     {
+        private static readonly LythonCallableSignature ParseConstantSignature = LythonCallableSignature.Create("json.parse_constant", ["s"]);
+
         internal JsonDecoderObject(JsonLoadOptions options, JsonLoadOptions scannerOptions, ExecutionContext context)
         {
             Options = scannerOptions;
@@ -22,15 +24,19 @@ internal sealed partial class LythonRuntime
                 ["object_pairs_hook"] = (object?)options.ObjectPairsHook ?? PyNone.Instance,
                 ["parse_int"] = scannerOptions.ParseInt ?? integer!,
                 ["parse_float"] = scannerOptions.ParseFloat ?? floating!,
-                ["parse_constant"] = scannerOptions.ParseConstant ?? BoundCallable.Create((args, span, ctx) =>
-                    (args[0] is PyString text ? text.ToString() : throw new LythonRuntimeException("TypeError", "JSON constant must be a string", span)) switch
-                    {
-                        "NaN" => (object)PythonNaN,
-                        "Infinity" => double.PositiveInfinity,
-                        "-Infinity" => double.NegativeInfinity,
-                        _ => throw new LythonRuntimeException("KeyError", "Unknown JSON constant", span)
-                    }, LythonCallableSignature.Create("json.parse_constant", ["s"]))
+                ["parse_constant"] = scannerOptions.ParseConstant ?? BoundCallable.Create(ParseDefaultConstant, ParseConstantSignature)
             };
+        }
+
+        private static object ParseDefaultConstant(object[] arguments, LythonSourceSpan span, ExecutionContext _)
+        {
+            if (arguments[0] is not PyString text)
+                throw new LythonRuntimeException("TypeError", "JSON constant must be a string", span);
+            var token = text.Utf8Span;
+            if (token.SequenceEqual("NaN"u8)) return PythonNaN;
+            if (token.SequenceEqual("Infinity"u8)) return double.PositiveInfinity;
+            if (token.SequenceEqual("-Infinity"u8)) return double.NegativeInfinity;
+            throw new LythonRuntimeException("KeyError", "Unknown JSON constant", span);
         }
 
         internal JsonLoadOptions Options { get; }

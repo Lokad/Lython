@@ -36,6 +36,22 @@ public sealed class JsonDecoderScenarioTests
     }
 
     [Fact]
+    public async Task ExposedDefaultConstantCallableMatchesExactTokens()
+    {
+        var results = await RunBothModes("""
+            import json
+            constant = json.JSONDecoder().parse_constant
+            nan = constant('NaN')
+            outcomes = [str(nan != nan), str(constant('Infinity')), str(constant('-Infinity'))]
+            for value in ['é' * 1024, []]:
+                try: constant(value)
+                except Exception as error: outcomes.append(type(error).__name__)
+            return '|'.join(outcomes)
+            """);
+        foreach (var result in results) Assert.Equal("True|inf|-inf|KeyError|TypeError", result);
+    }
+
+    [Fact]
     public async Task RawDecodeEndsMatchCpythonPrefixes()
     {
         var results = await RunBothModes(

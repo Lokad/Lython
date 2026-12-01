@@ -7,6 +7,7 @@ internal sealed partial class LythonRuntime
 {
     internal static class CsvDictWriterMembers
     {
+        private static readonly PyString RaiseAction = PyString.FromString("raise");
         private static readonly LythonCallableSignature HeaderSignature = LythonCallableSignature.Create("csv.DictWriter.writeheader", []);
         private static readonly LythonCallableSignature RowSignature = LythonCallableSignature.Create("csv.DictWriter.writerow", ["rowdict"]);
         private static readonly LythonCallableSignature RowsSignature = LythonCallableSignature.Create("csv.DictWriter.writerows", ["rowdicts"]);
@@ -50,10 +51,19 @@ internal sealed partial class LythonRuntime
         internal static async ValueTask ValidateRowAsync(CsvDictWriterObject writer, object row,
             LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
-            var action = asynchronous
-                ? await EvaluateBinaryOperatorAsync(BinaryOperatorSyntax.Equal, writer.ExtrasAction, PyString.FromString("raise"), context, span).ConfigureAwait(false)
-                : EvaluateBinaryOperator(BinaryOperatorSyntax.Equal, writer.ExtrasAction, PyString.FromString("raise"), context, span);
-            if (asynchronous ? await IsTruthyAsync(action, context, span).ConfigureAwait(false) : IsTruthy(action, context, span))
+            context.CheckExecution(span);
+            var extrasAction = writer.ExtrasAction;
+            bool raises;
+            if (extrasAction is PyString text)
+                raises = text.Utf8Span.SequenceEqual(RaiseAction.Utf8Span);
+            else
+            {
+                var equal = asynchronous
+                    ? await EvaluateBinaryOperatorAsync(BinaryOperatorSyntax.Equal, extrasAction, RaiseAction, context, span).ConfigureAwait(false)
+                    : EvaluateBinaryOperator(BinaryOperatorSyntax.Equal, extrasAction, RaiseAction, context, span);
+                raises = asynchronous ? await IsTruthyAsync(equal, context, span).ConfigureAwait(false) : IsTruthy(equal, context, span);
+            }
+            if (raises)
             {
                 if (row is not PyDict dictionary || writer.FieldNames is not IPySequenceValue fields ||
                     fields is not (PyList or PyTuple) || !dictionary.TryHasExtraStringKeys(fields, context, span, out var hasExtra))

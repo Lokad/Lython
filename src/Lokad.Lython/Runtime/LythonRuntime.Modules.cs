@@ -261,7 +261,7 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("ValueError", "math domain error", span);
             }
 
-            return CheckedMathResult(result, "math.pow", span, x, y);
+            return CheckedMathResult(result, double.IsFinite(x) && double.IsFinite(y), span);
         }
 
         private static object Hypot(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -326,7 +326,7 @@ internal sealed partial class LythonRuntime
         }
 
         private static object CopySign(BorrowedBuiltinArguments arguments, LythonSourceSpan span, ExecutionContext context)
-            => BinaryFloat(arguments, "math.copysign", span, context, static (x, y) => Math.Abs(x) * (Math.CopySign(1.0, y)));
+            => BinaryFloat(arguments, "math.copysign", span, context, Math.CopySign);
 
         private static object IsClose(BorrowedBuiltinArguments arguments, LythonSourceSpan span, ExecutionContext context)
         {
@@ -644,12 +644,12 @@ internal sealed partial class LythonRuntime
         private static object UnaryCheckedFloat(BorrowedBuiltinArguments arguments, string owner, LythonSourceSpan span, ExecutionContext context, Func<double, double> func)
         {
             var value = ExpectUnaryReal(arguments, owner, span, context);
-            return CheckedMathResult(func(value), owner, span, value);
+            return CheckedMathResult(func(value), double.IsFinite(value), span);
         }
 
-        private static double CheckedMathResult(double result, string owner, LythonSourceSpan span, params double[] inputs)
+        private static double CheckedMathResult(double result, bool finiteInputs, LythonSourceSpan span)
         {
-            if (double.IsInfinity(result) && inputs.All(double.IsFinite))
+            if (finiteInputs && double.IsInfinity(result))
             {
                 throw new LythonRuntimeException("OverflowError", "math range error", span);
             }

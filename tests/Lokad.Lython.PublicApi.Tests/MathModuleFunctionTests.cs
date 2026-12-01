@@ -47,8 +47,39 @@ return str(math.expm1(1e-16) != 0.0) + "|" + str(math.log1p(1e-16) != 0.0) + "|"
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CopySignPreservesPayloadAndCopiesTheExactSignBit(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("import math\nreturn math.copysign(x, y)");
+        (ulong X, ulong Y, ulong Expected)[] cases =
+        [
+            (0x7ff8000000000042, 0x8000000000000000, 0xfff8000000000042),
+            (0xfff8000000000043, 0x3ff0000000000000, 0x7ff8000000000043),
+            (0x4008000000000000, 0xfff8000000000043, 0xc008000000000000),
+            (0x0000000000000000, 0x8000000000000000, 0x8000000000000000),
+        ];
+        foreach (var (x, y, expected) in cases)
+        {
+            var options = new LythonRunOptions
+            {
+                Globals = new Dictionary<string, object?>
+                {
+                    ["x"] = BitConverter.UInt64BitsToDouble(x),
+                    ["y"] = BitConverter.UInt64BitsToDouble(y),
+                },
+            };
+            using var result = asynchronous ? await script.RunAsync(new MockLythonHost(), options)
+                : script.Run(new MockLythonHost(), options);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(expected, BitConverter.DoubleToUInt64Bits(Assert.IsType<double>(result.ReturnValue)));
+        }
+    }
+
+    [Theory]
     [InlineData("math.sqrt(9)", "3.0")]
     [InlineData("math.exp(1)", "2.718281828459045")]
+    [InlineData("math.exp(math.inf)", "inf")]
     [InlineData("math.log(8, 2)", "3.0")]
     [InlineData("math.log10(1000)", "3.0")]
     [InlineData("math.log2(8)", "3.0")]
@@ -72,6 +103,7 @@ return str(math.expm1(1e-16) != 0.0) + "|" + str(math.log1p(1e-16) != 0.0) + "|"
     [InlineData("math.isinf(math.inf)", "True")]
     [InlineData("math.isnan(math.nan)", "True")]
     [InlineData("math.pow(2, 3)", "8.0")]
+    [InlineData("math.pow(math.inf, 2)", "inf")]
     [InlineData("math.hypot(3, 4)", "5.0")]
     [InlineData("math.hypot(2, 3, 6)", "7.0")]
     [InlineData("math.hypot()", "0.0")]
@@ -170,6 +202,7 @@ return str(math.expm1(1e-16) != 0.0) + "|" + str(math.log1p(1e-16) != 0.0) + "|"
     [InlineData("math.hypot(math.inf, 10 ** 400)", "OverflowError", "int too large to convert to float")]
     [InlineData("math.fmod(math.inf, 1)", "ValueError", "math domain error")]
     [InlineData("math.exp(1000)", "OverflowError", "math range error")]
+    [InlineData("math.pow(1e308, 2)", "OverflowError", "math range error")]
     [InlineData("math.fma(math.inf, 0, 1)", "ValueError", "invalid operation in fma")]
     [InlineData("math.sumprod([1, 2], [3])", "ValueError", "same length")]
     [InlineData("math.prod([1], 2)", "compile", "start=1")]

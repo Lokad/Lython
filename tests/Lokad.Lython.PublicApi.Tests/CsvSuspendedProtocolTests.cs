@@ -37,6 +37,20 @@ public sealed class CsvSuspendedProtocolTests
         yield return new object[] { "cell-str", "class Cell:\n def __str__(self):return read()\ns=io.StringIO()\ncsv.writer(s,lineterminator=';').writerow([Cell()])\nprint(s.getvalue())", "read\na;\n" };
         yield return new object[] { "mapping-keys", "class Row:\n def keys(self):\n  read()\n  return {'a':0}.keys()\n def get(self,key,default):return 'value'\ns=io.StringIO()\ncsv.DictWriter(s,['a'],lineterminator=';').writerow(Row())\nprint(s.getvalue())", "read\nvalue;\n" };
         yield return new object[] { "mapping-get", "class Row:\n def keys(self):return {'a':0}.keys()\n def get(self,key,default):return read()\ns=io.StringIO()\ncsv.DictWriter(s,['a'],lineterminator=';').writerow(Row())\nprint(s.getvalue())", "read\na;\n" };
+        yield return ["dict-writer-dynamic-extrasaction", """
+            class Action:
+                def __eq__(self, value):
+                    read()
+                    print(value)
+                    return True
+            output = io.StringIO()
+            writer = csv.DictWriter(output, ['a'], lineterminator=';')
+            writer.extrasaction = Action()
+            try: writer.writerow({'a': 1, 'extra': 2})
+            except ValueError: print('extra')
+            writer.writerow({'a': 3})
+            print(output.getvalue())
+            """, "read\nraise\nextra\nread\nraise\n3;\n"];
     }
 
     private const string Prefix = "import csv,io\ndef read():\n with open('/value') as f:value=f.read()\n print('read')\n return value\n";
