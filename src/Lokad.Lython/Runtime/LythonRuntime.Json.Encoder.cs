@@ -523,8 +523,6 @@ internal sealed partial class LythonRuntime
                                     GetTraversal(iterator, ref eager).PendingValue = value;
                                     break;
                                 }
-                                if (options.DefaultCallable is null)
-                                    throw new InvalidOperationException($"Unsupported json.dumps value type: {JsonModule.JsonValueTypeName(value)}");
                                 if (options.CheckCircular)
                                 {
                                     ref var current = ref GetTraversal(iterator, ref eager);

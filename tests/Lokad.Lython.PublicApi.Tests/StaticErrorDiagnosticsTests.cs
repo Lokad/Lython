@@ -2390,6 +2390,50 @@ bad()
     }
 
     [Fact]
+    public async Task AssignmentBindingDiagnosticsFollowStoreAndDeleteOrder()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+class Box:
+    pass
+
+def exercise():
+    items = [None]
+    items[index] = (index := 0)
+    box.value = (box := Box())
+    parts[:] = (parts := ['ok'])
+    removed = 1
+    leftovers = [7]
+    del removed, leftovers[(removed := 0)]
+    print(items, box.value is box, parts, removed, leftovers)
+
+exercise()
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("[0] True ['ok'] 0 []\n", result.StandardOutput);
+        }
+    }
+
+    [Theory]
+    [InlineData("items[index] = 0\n    index = 0")]
+    [InlineData("items[index] += (index := 0)")]
+    [InlineData("index = 0\n    del index, items[index]")]
+    public void AssignmentBindingDiagnosticsRetainGenuineEarlyReads(string statements)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            $"def f():\n    items = [1]\n    {statements}\n");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal("LA3146", Assert.Single(compiled.Diagnostics).Code);
+    }
+
+    [Fact]
     public void PatternAndExceptionBindings_AreFunctionLocalsBeforeTheirStatementsRun()
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(

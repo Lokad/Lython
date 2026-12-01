@@ -147,6 +147,20 @@ public sealed class MutationAsyncCompositionTests
     }
 
     [Fact]
+    public async Task ListPopAwaitsIndexAndUsesLengthAfterCallback()
+    {
+        await AssertAsyncMatchesSync("""
+            items = []
+            class Index:
+                def __index__(self):
+                    with open('/r.txt') as source:
+                        items.append(int(source.readline()))
+                    return 0
+            return [items.pop(Index()), len(items)]
+            """, new List<object?> { new BigInteger(3), BigInteger.Zero });
+    }
+
+    [Fact]
     public async Task ChainMapUpdateAwaitsBothInnerIteratorCreationAndPulls()
     {
         await AssertAsyncMatchesSync("""

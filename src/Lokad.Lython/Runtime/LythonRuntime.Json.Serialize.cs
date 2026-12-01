@@ -39,25 +39,6 @@ internal sealed partial class LythonRuntime
             return entries;
         }
 
-        internal static string JsonValueTypeName(object value)
-            => value switch
-            {
-                PyString => "str",
-                PyBytes => "bytes",
-                PyList => "list",
-                PyDict => "dict",
-                PyTuple => "tuple",
-                PySet => "set",
-                bool => "bool",
-                _ when PyNumberOps.IsInteger(value) => "int",
-                double => "float",
-                PyNone => "NoneType",
-                null => "NoneType",
-                PyInstance instance => instance.Type.Name,
-                PyEnumerableIterator => nameof(PyEnumerableIterator),
-                _ => value.GetType().Name,
-            };
-
         internal static ValueTask AppendJsonObjectKeyAsync(GovernedByteBuilder builder, object keyValue, JsonDumpOptions options,
             ExecutionContext context, LythonSourceSpan span, bool asynchronous)
         {

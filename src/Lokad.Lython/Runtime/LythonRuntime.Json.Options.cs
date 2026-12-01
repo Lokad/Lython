@@ -42,7 +42,7 @@ internal sealed partial class LythonRuntime
         PyString? IndentUnit,
         PyString ItemSeparator,
         PyString KeySeparator,
-        object? DefaultCallable,
+        object DefaultCallable,
         object SortKeys)
     {
         // Immutable builtin metadata; no guest values, receiver or execution owner.

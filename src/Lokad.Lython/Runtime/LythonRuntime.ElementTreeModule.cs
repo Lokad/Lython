@@ -556,6 +556,12 @@ internal sealed partial class LythonRuntime
                         step = ExpandSelectorNamespace(defaultUri, step, context, span, scratch);
                     }
                 }
+                else if (step.StartsWith("{}", StringComparison.Ordinal))
+                {
+                    // Explicit no namespace selects bare tags even when a
+                    // default namespace mapping was provided.
+                    step = local;
+                }
                 steps.Add(new(step == "*" ? null : PyString.FromString(step), descendants));
                 descendants = false;
                 start = index + 1;

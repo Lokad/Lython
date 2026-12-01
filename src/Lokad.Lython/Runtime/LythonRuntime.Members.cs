@@ -211,25 +211,9 @@ internal sealed partial class LythonRuntime
 
                     throw new LythonRuntimeException("ValueError", "list.remove(x): x not in list", span);
                 }, ListRemoveSignature, (arguments, span, context) => RemoveAsync(list, arguments, span, context)),
-                "pop" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    if (arguments.Length > 1)
-                    {
-                        throw new LythonRuntimeException("TypeError", "list.pop([index]) expects zero or one argument.", span);
-                    }
-
-                    if (list.Count == 0)
-                    {
-                        throw new LythonRuntimeException("IndexError", "pop from empty list", span);
-                    }
-
-                    var index = arguments.Length == 0
-                        ? list.Count - 1
-                        : PyIndexing.NormalizePopIndex(CoerceIndexProtocol(arguments[0], context, span), list.Count, span);
-                    var item = list[index];
-                    list.RemoveAt(index);
-                    return item;
-                }, ListPopSignature),
+                "pop" => BoundCallable.Create(
+                    (a, s, c) => PopAsync(list, a, s, c, false).GetAwaiter().GetResult(), ListPopSignature,
+                    (a, s, c) => PopAsync(list, a, s, c, true)),
                 "reverse" => BoundCallable.CreateNoArguments(list, "list.reverse", static (receiver, _, _) =>
                 {
                     receiver.Reverse();
@@ -504,6 +488,22 @@ internal sealed partial class LythonRuntime
             list.Insert(index, arguments[1]);
             context.CheckExecution(span);
             return PyNone.Instance;
+        }
+
+        private static async ValueTask<object> PopAsync(PyList list, object[] arguments,
+            LythonSourceSpan span, ExecutionContext context, bool asynchronous)
+        {
+            if (arguments.Length > 1)
+                throw RuntimeErrors.Type("list.pop([index]) expects zero or one argument.", span);
+
+            // Index hooks can mutate the list, so read its length after conversion.
+            var requested = arguments.Length == 0 ? null
+                : await CoerceTypeIndexAsync(arguments[0], context, span, asynchronous).ConfigureAwait(false);
+            context.CheckExecution(span);
+            var index = PyIndexing.NormalizePopIndex(requested, list.Count, span);
+            var item = list[index];
+            list.RemoveAt(index);
+            return item;
         }
 
     }

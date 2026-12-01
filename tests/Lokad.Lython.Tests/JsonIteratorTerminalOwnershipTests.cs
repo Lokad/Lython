@@ -72,8 +72,7 @@ public sealed class JsonIteratorTerminalOwnershipTests
         var input = new PyDict(context.MemoryGovernor, span);
         for (var i = 0; i < 32; i++) input.SetItem(PyString.FromString(i.ToString("D2")), new object());
         var inputCharge = budget.ReservedBytes;
-        var options = new LythonRuntime.JsonDumpOptions(false, true, true, true, null,
-            PyString.FromString(", "), PyString.FromString(": "), null, true);
+        var options = LythonRuntime.JsonDumpOptions.Default with { SortKeys = true };
         var iterator = LythonRuntime.JsonEncodeIterator.Create(input, options, context, span);
         if (asynchronous) Assert.True((await iterator.TryMoveNextAsync()).HasValue);
         else Assert.True(iterator.TryMoveNext().HasValue);

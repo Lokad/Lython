@@ -123,6 +123,32 @@ __lython_file.close()
         Assert.Equal("2 is not in list|list.remove(x): x not in list|pop from empty list|pop index out of range", host.ReadText("/out.txt"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PopConvertsBeforeCheckingLengthAndDistinguishesOversizedIndices(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            class Index:
+                def __index__(self):
+                    print('index')
+                    return 0
+            for value in (Index(), (), 2**40, 2**100):
+                try: [].pop(value)
+                except Exception as error: print(type(error).__name__, str(error))
+            for value in (2**40, -2**40, 2**100):
+                try: [1].pop(value)
+                except Exception as error: print(type(error).__name__, str(error))
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("index\nIndexError pop from empty list\nTypeError 'tuple' object cannot be interpreted as an integer\n" +
+            "IndexError pop from empty list\nOverflowError Python int too large to convert to C ssize_t\n" +
+            "IndexError pop index out of range\nIndexError pop index out of range\nOverflowError Python int too large to convert to C ssize_t\n",
+            result.StandardOutput);
+    }
+
     [Fact]
     public void SequenceIndexTypes_ReportPythonShapedTexts()
     {

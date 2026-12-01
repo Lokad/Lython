@@ -255,28 +255,26 @@ internal static class PyIndexing
 
     public static int NormalizePopIndex(object? index, int length, LythonSourceSpan span)
     {
-        if (index is null || !PyNumberOps.TryAsInteger(index, out var integer))
+        // A missing index defaults to the last item. Explicit None is a value.
+        long position = -1;
+        if (index is not null)
         {
-            throw new LythonRuntimeException("TypeError", $"'{IndexTypeName(index)}' object cannot be interpreted as an integer", span);
+            if (!PyNumberOps.TryAsInteger(index, out var integer))
+                throw RuntimeErrors.Type($"'{IndexTypeName(index)}' object cannot be interpreted as an integer", span);
+            if (integer < long.MinValue || integer > long.MaxValue)
+                throw new LythonRuntimeException("OverflowError", "Python int too large to convert to C ssize_t", span);
+            position = (long)integer;
         }
 
-        if (integer < int.MinValue || integer > int.MaxValue)
-        {
-            throw new LythonRuntimeException("OverflowError", "Python int too large to convert to C ssize_t", span);
-        }
-
-        var position = (int)integer;
-        if (position < 0)
-        {
-            position += length;
-        }
+        if (length == 0) throw new LythonRuntimeException("IndexError", "pop from empty list", span);
+        if (position < 0) position += length;
 
         if (position < 0 || position >= length)
         {
             throw new LythonRuntimeException("IndexError", "pop index out of range", span);
         }
 
-        return position;
+        return (int)position;
     }
 
     internal static IndexTargetName TargetKind(object target) => target switch

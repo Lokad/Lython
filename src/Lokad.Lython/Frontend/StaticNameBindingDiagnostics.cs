@@ -70,8 +70,19 @@ internal static class StaticNameBindingDiagnostics
         StaticAnalysisContext context,
         AssignmentFacts maybeAssigned)
     {
+        // Plain stores evaluate the value before reading the destination.
+        var storeValue = statement switch
+        {
+            MemberAssignmentStatementSyntax member => member.Expression,
+            SubscriptAssignmentStatementSyntax subscript => subscript.Expression,
+            SliceAssignmentStatementSyntax slice => slice.Expression,
+            _ => null
+        };
+        if (storeValue is not null) AnalyzeExpression(storeValue, context, maybeAssigned);
+
         foreach (var expression in StatementSyntaxTraversal.EnumerateDirectExpressions(statement))
         {
+            if (ReferenceEquals(expression, storeValue)) continue;
             if (statement is TryStatementSyntax or DeleteStatementSyntax) continue;
             // Alias values and type-parameter bounds/defaults run lazily in
             // their annotation scope, after the declaration has bound its name.
@@ -199,13 +210,11 @@ internal static class StaticNameBindingDiagnostics
                 StatementSyntaxTraversal.VisitDeletionTargets(deleteStatement.Target, (context, maybeAssigned),
                     static (state, target) =>
                     {
-                        if (target is not IdentifierExpressionSyntax)
+                        if (target is IdentifierExpressionSyntax name)
+                            state.maybeAssigned.Remove(name.Name);
+                        else
                             AnalyzeExpression(target, state.context, state.maybeAssigned);
                     });
-                StatementSyntaxTraversal.VisitDeletionTargets(deleteStatement.Target, maybeAssigned, static (assigned, target) =>
-                {
-                    if (target is IdentifierExpressionSyntax name) assigned.Remove(name.Name);
-                });
                 break;
 
             case FunctionDefinitionStatementSyntax functionDefinition:

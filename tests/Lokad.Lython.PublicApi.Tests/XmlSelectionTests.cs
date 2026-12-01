@@ -26,6 +26,15 @@ public sealed class XmlSelectionTests
             print(root.find('.//{urn:x}group/.') is root[0])
             print(root.find('.//missing') is None,root.findall('.//missing/x'))
             """, "['{urn:x}group', '{urn:x}x', '{https://example.test/a[b]@c}x', '{urn:x}x']\n['é😀', 'last']\nother\nTrue\nTrue []\n"];
+        yield return ["explicit-empty-namespace", """
+            import xml.etree.ElementTree as ET
+            root=ET.fromstring('<r xmlns:p="urn:x"><item n="bare"/><p:item n="named"/><group><item n="nested"/></group></r>')
+            for path in ['{}item','./{}item','.//{}item']:
+                for namespaces in [None, {'':'urn:x'}]:
+                    print([node.get('n') for node in root.findall(path,namespaces)])
+                    assert root.find(path,namespaces) is root[0]
+            print(root.find('item',{'':'urn:x'}).get('n'))
+            """, "['bare']\n['bare']\n['bare']\n['bare']\n['bare', 'nested']\n['bare', 'nested']\nnamed\n"];
         yield return ["invalid-descendants-are-validated-before-selection", """
             import xml.etree.ElementTree as ET
             root=ET.fromstring('<r/>')
