@@ -146,8 +146,6 @@ internal sealed partial class LythonRuntime
                 context.CheckExecution(span);
                 var boundArguments = BoundOpenArguments.From(
                     CallBinder.BindNamedArgumentsWithPresence(arguments, span, CallSignature, PythonCallableKind.Method));
-                if (boundArguments.Count > 5)
-                    throw new LythonRuntimeException("TypeError", "Path.open([mode][, buffering][, encoding][, errors][, newline]) expects supported file-mode options.", span);
                 var options = await ParseFileOpenOptionsAsync(boundArguments, 0, "Path.open()", "Path.open(mode)",
                     span, context, asynchronous).ConfigureAwait(false);
                 return await OpenBoundFileAsync(path, options, span, context, asynchronous).ConfigureAwait(false);
@@ -194,13 +192,14 @@ internal sealed partial class LythonRuntime
             return new PathWriteTextOptions(text, encodingMode, errors, newline);
         }
 
-        private static PyString ReadPathText(string path,TextEncodingMode encodingMode,TextErrorMode errors,
-            TextNewlineMode newline,ExecutionContext context,LythonSourceSpan span)
-            => ReadGovernedHostTextCoreAsync(path,context,span,errors,newline,encodingMode,false).GetAwaiter().GetResult();
-
-        private static ValueTask<PyString> ReadPathTextAsync(string path,TextEncodingMode encodingMode,TextErrorMode errors,
-            TextNewlineMode newline,ExecutionContext context,LythonSourceSpan span)
-            => ReadGovernedHostTextCoreAsync(path,context,span,errors,newline,encodingMode,true);
+        private static async ValueTask<object> ReadPathTextAsync(PyString path, object[] arguments,
+            LythonSourceSpan span, ExecutionContext context, bool asynchronous)
+        {
+            using var scratch = PathOps.ReserveWorking(path, context, span);
+            var (encoding, errors, newline) = ParsePathReadTextArguments(arguments, span);
+            return await ReadGovernedHostTextCoreAsync(path.AsString(), context, span, errors, newline, encoding, asynchronous)
+                .ConfigureAwait(false);
+        }
 
         private static async ValueTask<object> WritePathTextAsync(PyString path,object[] arguments,
             LythonSourceSpan span,ExecutionContext context,bool asynchronous)

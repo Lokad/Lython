@@ -83,12 +83,18 @@ $feed = [Security.SecurityElement]::Escape($packageDirectory)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Program.cs') -Destination (Join-Path $consumer 'Program.cs')
 $consumerProject = Join-Path $consumer 'Consumer.csproj'
 $cache = Join-Path $consumer 'packages'
-dotnet restore $consumerProject --configfile (Join-Path $consumer 'NuGet.Config') --packages $cache --nologo
-if ($LASTEXITCODE -ne 0) { throw 'Isolated package restore failed.' }
-$restoredPackage = Join-Path $cache "lokad.lython/$version/lokad.lython.$version.nupkg"
-if ($packageDigest -ne (Get-FileHash -LiteralPath $restoredPackage -Algorithm SHA512).Hash) { throw 'Restored package hash mismatch.' }
-dotnet run --project $consumerProject -c Release --no-restore -- $version $framework
-if ($LASTEXITCODE -ne 0) { throw 'Isolated package consumer failed.' }
+Push-Location -LiteralPath $repoRoot
+try {
+    dotnet restore $consumerProject --configfile (Join-Path $consumer 'NuGet.Config') --packages $cache --nologo
+    if ($LASTEXITCODE -ne 0) { throw 'Isolated package restore failed.' }
+    $restoredPackage = Join-Path $cache "lokad.lython/$version/lokad.lython.$version.nupkg"
+    if ($packageDigest -ne (Get-FileHash -LiteralPath $restoredPackage -Algorithm SHA512).Hash) { throw 'Restored package hash mismatch.' }
+    dotnet run --project $consumerProject -c Release --no-restore -- $version $framework
+    if ($LASTEXITCODE -ne 0) { throw 'Isolated package consumer failed.' }
+}
+finally {
+    Pop-Location
+}
 $deps = Get-Content -Raw -LiteralPath (Join-Path $consumer "bin/Release/$framework/Consumer.deps.json")
 if ($deps.Contains('Utf8Regex') -or $deps.Contains('Lokad.Parsing') -or $deps.Contains('JetBrains.Annotations')) { throw 'Core consumer still has a removed runtime dependency edge.' }
 if (@(Get-ChildItem -LiteralPath (Join-Path $consumer "bin/Release/$framework") -Filter '*Utf8Regex*').Count -ne 0) { throw 'Core consumer contains a regex assembly.' }

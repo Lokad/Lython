@@ -36,9 +36,14 @@ internal static partial class PyDataclass
                     {
                         var raw = asynchronous ? await ReadFieldAsync(instance, field.Name.RequireNotNull(), context, span).ConfigureAwait(false) : ReadField(instance, field.Name.RequireNotNull(), context, span);
                         var item = await ConvertValue(raw, factory, tuple, asynchronous, context, span).ConfigureAwait(false);
+                        if (tuple)
+                        {
+                            arguments!.Add(item);
+                            continue;
+                        }
                         var name = PyString.FromString(field.Name.RequireNotNull(), context.MemoryGovernor, span);
                         if (result is not null) result.SetItem(name, item);
-                        else arguments!.Add(tuple ? item : new PyTuple([name, item], context.MemoryGovernor, span));
+                        else arguments!.Add(new PyTuple([name, item], context.MemoryGovernor, span));
                     }
                     if (result is not null) return result;
                     if (factory is not LythonRuntime.ICallable callable) throw RuntimeErrors.Type("dataclass result factory must be callable", span);

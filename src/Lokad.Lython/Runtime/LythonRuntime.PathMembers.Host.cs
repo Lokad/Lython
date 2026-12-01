@@ -327,18 +327,10 @@ internal sealed partial class LythonRuntime
                     "iterdir" => BoundCallable.CreateNoArguments(path, "Path.iterdir",
                         (receiver, span, context) => PathGlob(receiver, [], span, context, false, false, true).GetAwaiter().GetResult(),
                         (receiver, span, context) => PathGlob(receiver, [], span, context, true, false, true)),
-                    "read_text" => BoundCallable.Create((arguments, span, context) =>
-                    {
-                        using var pathScratch = PathOps.ReserveWorking(path.Value, context, span);
-                        var (encodingMode, errors, newline) = ParsePathReadTextArguments(arguments, span);
-                        return ReadPathText(path.Value.AsString(), encodingMode, errors, newline, context, span);
-                    },
-                    PathReadTextSignature, async (arguments, span, context) =>
-                    {
-                        using var pathScratch = PathOps.ReserveWorking(path.Value, context, span);
-                        var (encodingMode, errors, newline) = ParsePathReadTextArguments(arguments, span);
-                        return await ReadPathTextAsync(path.Value.AsString(), encodingMode, errors, newline, context, span).ConfigureAwait(false);
-                    }),
+                    "read_text" => BoundCallable.Create(
+                        (arguments, span, context) => ReadPathTextAsync(path.Value, arguments, span, context, false).GetAwaiter().GetResult(),
+                        PathReadTextSignature,
+                        (arguments, span, context) => ReadPathTextAsync(path.Value, arguments, span, context, true)),
                     "write_text" => BoundCallable.Create(
                         (arguments,span,context)=>WritePathTextAsync(path.Value,arguments,span,context,false).GetAwaiter().GetResult(),
                         PathWriteTextSignature,

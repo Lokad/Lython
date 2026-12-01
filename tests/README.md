@@ -17,7 +17,9 @@ for an isolated build and reuse that path for `--no-build` runs.
 The public suite builds its framework-matched worker fixture. The solution
 build includes the [probe](../tools/LythonProbe/README.md), which a test-project
 build leaves out. Build it explicitly in the matching configuration before
-probe-dependent checks.
+probe-dependent checks. Use an isolated checkout's standard build layout for
+these checks. The probe locator searches for `tools/LythonProbe/bin/` from
+the test assembly's ancestor directories.
 
 ```powershell
 dotnet build tools/LythonProbe/LythonProbe.csproj -c Release
