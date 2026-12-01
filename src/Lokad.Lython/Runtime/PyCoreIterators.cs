@@ -179,29 +179,25 @@ internal sealed class PyRange : IPyIterableValue, IPySliceableValue, IPySubscrip
             throw new LythonRuntimeException("ValueError", "slice step cannot be zero", span);
         }
 
+        var length = Length;
+        BigInteger from;
+        BigInteger to;
         if (sliceStep < 0)
         {
-            var sliceFrom = AdjustNegativeStart(start, span);
-            var sliceTo = AdjustNegativeStop(end, span);
-            var sliceLength = sliceFrom > sliceTo ? (sliceFrom - sliceTo - 1) / (-sliceStep) + 1 : BigInteger.Zero;
-            var sliceNewStart = Start + sliceFrom * Step;
-            return SliceRange(sliceNewStart, sliceNewStart + sliceLength * Step * sliceStep, Step * sliceStep);
+            from = AdjustNegativeBound(start, length, length - 1, span);
+            to = AdjustNegativeBound(end, length, BigInteger.MinusOne, span);
         }
-
-        if (sliceStep < 0)
+        else
         {
-            throw new LythonRuntimeException("NotImplementedError", "negative range slice steps are not supported", span);
+            from = Bound(start, BigInteger.Zero, span);
+            to = Bound(end, length, span);
+            if (from < 0) from += length;
+            if (to < 0) to += length;
+            from = BigInteger.Clamp(from, BigInteger.Zero, length);
+            to = BigInteger.Clamp(to, BigInteger.Zero, length);
         }
 
-        var from = Bound(start, BigInteger.Zero, span);
-        var to = Bound(end, Length, span);
-        if (from < 0) from = BigInteger.Max(BigInteger.Zero, from + Length);
-        if (to < 0) to = BigInteger.Max(BigInteger.Zero, to + Length);
-        from = BigInteger.Min(from, Length);
-        to = BigInteger.Min(to, Length);
-        var newStart = Start + from * Step;
-        var newStop = Start + BigInteger.Max(from, to) * Step;
-        return SliceRange(newStart, newStop, Step * sliceStep);
+        return SliceRange(Start + from * Step, Start + to * Step, Step * sliceStep);
     }
 
     private PyRange SliceRange(BigInteger newStart, BigInteger newStop, BigInteger newStep)
@@ -218,54 +214,12 @@ internal sealed class PyRange : IPyIterableValue, IPySliceableValue, IPySubscrip
         return child;
     }
 
-    private BigInteger AdjustNegativeStart(object? value, LythonSourceSpan span)
+    private static BigInteger AdjustNegativeBound(object? value, BigInteger length, BigInteger fallback, LythonSourceSpan span)
     {
-        // Mirror CPython slice.indices for negative steps: omitted starts
-        // begin past the end, out-of-range values clamp inside.
-        var bound = value is null || value is PyNone ? Length - 1 : Bound(value, BigInteger.Zero, span);
-        if (bound < 0)
-        {
-            bound += Length;
-        }
-
-        if (bound < 0)
-        {
-            return BigInteger.MinusOne;
-        }
-
-        if (bound >= Length)
-        {
-            return Length - 1;
-        }
-
-        return bound;
-    }
-
-    private BigInteger AdjustNegativeStop(object? value, LythonSourceSpan span)
-    {
-        // Omitted stops end before the beginning for negative steps.
-        if (value is null || value is PyNone)
-        {
-            return BigInteger.MinusOne;
-        }
-
+        if (value is null or PyNone) return fallback;
         var bound = Bound(value, BigInteger.Zero, span);
-        if (bound < 0)
-        {
-            bound += Length;
-        }
-
-        if (bound < 0)
-        {
-            return BigInteger.MinusOne;
-        }
-
-        if (bound >= Length)
-        {
-            return Length - 1;
-        }
-
-        return bound;
+        if (bound < 0) bound += length;
+        return BigInteger.Clamp(bound, BigInteger.MinusOne, length - 1);
     }
 
     public PyString RenderPython(PyRenderingContext context)

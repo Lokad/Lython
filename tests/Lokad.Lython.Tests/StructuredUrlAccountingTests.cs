@@ -11,6 +11,34 @@ public sealed class StructuredUrlAccountingTests
 {
     private static readonly LythonSourceSpan Span = new(0, 0, 0, 0);
 
+    [Fact]
+    public void BinaryHostnameAllocatesOnlyItsResultAndPreservesZoneAndNetloc()
+    {
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions { MemoryBudget = owner });
+        byte[] raw = [.. "u:p@UPPER"u8, 0xff, .. "%Zone:81"u8];
+        var netloc = new PyBytes(raw.ToArray(), context.MemoryGovernor, Span);
+        var empty = CallArgumentValue.Positional(new PyBytes([]));
+        Assert.True(LythonRuntime.UrllibParseModule.Instance.TryGetMember("SplitResultBytes", out var constructor));
+        var result = Assert.IsType<LythonRuntime.UrllibParseModule.UrlResult>(
+            Assert.IsAssignableFrom<LythonRuntime.ICallable>(constructor).Invoke(
+                [empty, CallArgumentValue.Positional(netloc), empty, empty, empty], Span, context));
+        var before = budget.ReservedBytes;
+
+        Assert.True(result.TryGetMember("hostname", context, Span, out var value));
+        var hostname = Assert.IsType<PyBytes>(value);
+        byte[] expected = [.. "upper"u8, 0xff, .. "%Zone"u8];
+        Assert.Equal(expected, hostname.Bytes.ToArray());
+        Assert.Equal(before + hostname.CommittedStorageBytes, budget.ReservedBytes);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        Assert.True(result.TryGetMember("netloc", context, Span, out var stored));
+        Assert.Same(netloc, stored);
+        Assert.Equal(raw, netloc.Bytes.ToArray());
+        Assert.True(result.TryGetMember("port", context, Span, out var port));
+        Assert.Equal(new BigInteger(81), port);
+    }
+
     [Theory]
     [InlineData(380)]
     public void SplitResultBorrowsExistingFieldsAndKeepsItsOwnStorageCharged(long cap)

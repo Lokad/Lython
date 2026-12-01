@@ -167,17 +167,22 @@ internal sealed partial class LythonRuntime
                     return new BigInteger(number);
                 }
                 if (hostStart == hostEnd) return PyNone.Instance;
-                var host = Slice(hostStart, hostEnd - hostStart);
-                if (host is PyString hostname) return LowerHost(hostname, context, span, true);
-                var raw = ((PyBytes)host).Bytes;
-                var zone = FindByte(raw, (byte)'%', 0, raw.Length, context, span);
+                if (!Type.Binary) return LowerHost(OwnedText(memory[hostStart..hostEnd], context, span), context, span, true);
+
+                var raw = source[hostStart..hostEnd];
                 using var storage = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(raw.Length), span);
-                var lowered = raw.ToArray();
-                for (var i = 0; i < (zone < 0 ? raw.Length : zone); i++)
-                { if ((i & 1023) == 0) context.CheckExecution(span); if (lowered[i] is >= (byte)'A' and <= (byte)'Z') lowered[i] += 32; }
-                var lowerBytes = new PyBytes(lowered, context.MemoryGovernor, span, storage);
-                GC.KeepAlive(host);
-                return lowerBytes;
+                context.CheckExecution(span);
+                var lowered = new byte[raw.Length];
+                var lowercase = true;
+                for (var i = 0; i < raw.Length; i++)
+                {
+                    if ((i & 1023) == 0) context.CheckExecution(span);
+                    var value = raw[i];
+                    if (value == (byte)'%') lowercase = false;
+                    lowered[i] = lowercase && value is >= (byte)'A' and <= (byte)'Z' ? (byte)(value + 32) : value;
+                }
+                context.CheckExecution(span);
+                return new PyBytes(lowered, context.MemoryGovernor, span, storage);
 
                 object Slice(int start, int length)
                 {

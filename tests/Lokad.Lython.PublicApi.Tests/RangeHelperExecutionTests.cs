@@ -46,6 +46,17 @@ public sealed class RangeHelperExecutionTests
     public Task ErrorsDoNotPublishARange(string arguments, string error)
         => ResultsAndOwnershipMatchBothApis($"def make():return range({arguments})\ntry:\n make()\nexcept {error}:print('caught')", "caught\n");
 
+    [Fact]
+    public Task SlicesExposeNormalizedEndpointsWithoutRounding()
+        => ResultsAndOwnershipMatchBothApis("""
+            values = range(10)
+            for part in [values[7:3], values[::-3], values[3:7:-2]]:
+                print(repr(part), list(part))
+            large = 1 << 100
+            part = range(large, large + 10)[8:1:-2]
+            print(part.start - large, part.stop - large, part.step, [x - large for x in part])
+            """, "range(7, 3) []\nrange(9, -1, -3) [9, 6, 3, 0]\nrange(3, 7, -2) []\n8 1 -2 [8, 6, 4, 2]\n");
+
     private const string ReadingLoop = """
         def read_value():
             with open('input.txt') as source:return int(source.read())

@@ -53,6 +53,29 @@ public sealed class MutationAsyncCompositionTests
     }
 
     [Fact]
+    public async Task SplitMethodsCoerceMaxSplitBeforeRejectingSeparator()
+    {
+        await AssertAsyncMatchesSync("""
+            events = []
+            class Count:
+                def __index__(self):
+                    with open('/r.txt') as stream:
+                        events.append(stream.readline().strip())
+                    return 1
+            for subject, name in [('a', 'rsplit'), (b'a', 'split'), (b'a', 'rsplit')]:
+                method = getattr(subject, name)
+                for count in [Count(), 'invalid']:
+                    try:
+                        method(1, count)
+                    except TypeError as error:
+                        events.append(str(error))
+            return '|'.join(events)
+            """, "3|must be str or None, not int|'str' object cannot be interpreted as an integer"
+            + "|3|a bytes-like object is required, not 'int'|'str' object cannot be interpreted as an integer"
+            + "|3|a bytes-like object is required, not 'int'|'str' object cannot be interpreted as an integer");
+    }
+
+    [Fact]
     public async Task ListConstructorOverSuspendingSourceComposes()
     {
         await AssertAsyncMatchesSync(

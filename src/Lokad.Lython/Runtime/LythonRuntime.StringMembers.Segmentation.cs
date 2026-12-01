@@ -107,27 +107,27 @@ internal sealed partial class LythonRuntime
         private static ValueTask<object> RSplit(PyString text, ReceiverArguments arguments,
             LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
-            PyString? separator = null;
-            var suppliedSeparator = arguments.Optional(0);
-            if (suppliedSeparator is not (null or PyNone) && !PyStringOps.TryAsString(suppliedSeparator, out separator))
-                throw RuntimeErrors.Type("must be str or None, not " + RuntimeErrors.OperandTypeName(suppliedSeparator), span);
+            var separator = arguments.Optional(0);
             if (arguments.Length == 2 && arguments[1] is PyInstance)
                 return RSplitWithGuestCountAsync(text, separator, arguments[1]!, span, context, asynchronous);
             var count = arguments.Length == 2 ? NormalizeSplitCount(arguments[1]!, context, span) : -1;
             return new(RSplitWithCount(text, separator, count, span, context));
         }
 
-        private static async ValueTask<object> RSplitWithGuestCountAsync(PyString text, PyString? separator,
+        private static async ValueTask<object> RSplitWithGuestCountAsync(PyString text, object? separator,
             object count, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
             var indexed = await CoerceTypeIndexAsync(count, context, span, asynchronous).ConfigureAwait(false);
             return RSplitWithCount(text, separator, NormalizeSplitCount(indexed ?? PyNone.Instance, context, span), span, context);
         }
 
-        private static PyList RSplitWithCount(PyString text, PyString? separator, int count,
+        private static PyList RSplitWithCount(PyString text, object? separatorArgument, int count,
             LythonSourceSpan span, ExecutionContext context)
         {
-            if (separator is null) return PyStringOps.RSplitWhitespace(text, count, context.MemoryGovernor, span, context);
+            if (separatorArgument is null or PyNone)
+                return PyStringOps.RSplitWhitespace(text, count, context.MemoryGovernor, span, context);
+            if (!PyStringOps.TryAsString(separatorArgument, out var separator))
+                throw RuntimeErrors.Type("must be str or None, not " + RuntimeErrors.OperandTypeName(separatorArgument), span);
             try { return PyStringOps.RSplit(text, separator, count, context.MemoryGovernor, span, context); }
             catch (InvalidOperationException error) { throw new LythonRuntimeException("ValueError", error.Message, span); }
         }

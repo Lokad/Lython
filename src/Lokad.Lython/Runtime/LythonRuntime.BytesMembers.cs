@@ -294,9 +294,9 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<object> SplitBytesAsync(PyBytes value, object[] args, LythonSourceSpan span,
         ExecutionContext context, bool reverse, bool asynchronous)
     {
+        var count = args.Length < 2 ? -1 : NormalizeSequenceCount(await CoerceIoIntegerAsync(args[1], span, context, asynchronous).ConfigureAwait(false));
         if (args.Length > 0 && args[0] is not (PyNone or PyBytes))
             throw RuntimeErrors.Type("a bytes-like object is required, not '" + UnboundTypeMethod.PythonTypeName(args[0], context) + "'", span);
-        var count = args.Length < 2 ? -1 : NormalizeSequenceCount(await CoerceIoIntegerAsync(args[1], span, context, asynchronous).ConfigureAwait(false));
         if (args.Length == 0 || args[0] is PyNone)
             return reverse ? RSplitBytesWhitespace(value, count, context, span) : SplitBytesWhitespace(value, count, context, span);
         var separator = (PyBytes)args[0];
