@@ -702,7 +702,7 @@ internal sealed partial class LythonRuntime
             using var modeLease = GetModeValues(arguments, "statistics.mode", allowEmpty: false, span, context);
             var values = modeLease.Items;
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            return GetModeCounts(values, scratch, span, context)[0].Key;
+            return FindFirstMode(GetModeCounts(values, scratch, span, context), span, context).Key;
         }
 
         private static async ValueTask<object> ModeAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -710,7 +710,7 @@ internal sealed partial class LythonRuntime
             using var modeLease = await GetModeValuesAsync(arguments, "statistics.mode", allowEmpty: false, span, context).ConfigureAwait(false);
             var values = modeLease.Items;
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            return GetModeCounts(values, scratch, span, context)[0].Key;
+            return FindFirstMode(GetModeCounts(values, scratch, span, context), span, context).Key;
         }
 
         private static object MultiMode(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -718,7 +718,7 @@ internal sealed partial class LythonRuntime
             using var modeLease = GetModeValues(arguments, "statistics.multimode", allowEmpty: true, span, context);
             var values = modeLease.Items;
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var counts = GetModeCounts(values, scratch, span, context);
+            var counts = GetModeTies(values, scratch, span, context);
             var modes = new PyList(counts.Count, context.MemoryGovernor, span);
             for (var i = 0; i < counts.Count; i++)
             {
@@ -734,7 +734,7 @@ internal sealed partial class LythonRuntime
             using var modeLease = await GetModeValuesAsync(arguments, "statistics.multimode", allowEmpty: true, span, context).ConfigureAwait(false);
             var values = modeLease.Items;
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var counts = GetModeCounts(values, scratch, span, context);
+            var counts = GetModeTies(values, scratch, span, context);
             var modes = new PyList(counts.Count, context.MemoryGovernor, span);
             for (var i = 0; i < counts.Count; i++)
             {
@@ -1142,13 +1142,9 @@ internal sealed partial class LythonRuntime
         private static PyNamedTupleObject OwnRegressionResult(object slope, object intercept, ExecutionContext context, LythonSourceSpan span)
             => context.State.StatisticsRegressionType.RequireNotNull().CreateFromValues([slope, intercept], context.MemoryGovernor, span);
 
-        private static List<KeyValuePair<object, int>> GetModeCounts(IReadOnlyList<object> values, MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span, ExecutionContext context)
+        private static ContextualKeyTable<int> GetModeCounts(IReadOnlyList<object> values,
+            MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span, ExecutionContext context)
         {
-            if (values.Count == 0)
-            {
-                return [];
-            }
-
             // N12: contextual frequency table (guest __hash__/__eq__, first-seen order
             // decides ties). Same caller-lifetime scratch bound as before, plus work checks.
             // Includes the table, buckets, order/result lists and replacement headroom.
@@ -1172,13 +1168,29 @@ internal sealed partial class LythonRuntime
                 }
             }
 
-            var maxCount = 0;
-            foreach (var entry in counts.EntriesInOrder)
+            return counts;
+        }
+
+        private static ContextualKeyTable<int>.Entry FindFirstMode(ContextualKeyTable<int> counts, LythonSourceSpan span, ExecutionContext context)
+        {
+            context.CheckExecution(span);
+            var entries = counts.EntriesInOrder;
+            var winner = entries[0];
+            for (var i = 1; i < entries.Count; i++)
             {
                 context.CheckExecution(span);
-                maxCount = Math.Max(maxCount, entry.Value);
+                var entry = entries[i];
+                if (entry.Value > winner.Value) winner = entry;
             }
+            return winner;
+        }
 
+        private static List<KeyValuePair<object, int>> GetModeTies(IReadOnlyList<object> values,
+            MemoryGovernor.TemporaryMemoryReservation scratch, LythonSourceSpan span, ExecutionContext context)
+        {
+            if (values.Count == 0) return [];
+            var counts = GetModeCounts(values, scratch, span, context);
+            var maxCount = FindFirstMode(counts, span, context).Value;
             var result = new List<KeyValuePair<object, int>>(counts.Count);
             foreach (var entry in counts.EntriesInOrder)
             {

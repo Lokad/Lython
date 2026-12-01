@@ -36,15 +36,18 @@ internal sealed partial class LythonRuntime
         {
             var bound = CallBinder.BindNamedArgumentsWithPresence(arguments, span, LythonKnownCallableSignatures.Io.StringIO, PythonCallableKind.Builtin);
             var initial = bound.Values[0];
-            var newline = bound.Assigned[1] ? bound.Values[1] : PyString.FromString("\n");
             if (initial is not PyNone and not PyString)
                 throw new LythonRuntimeException("TypeError", "initial_value must be str or None", span);
-            string? policy;
-            if (newline is PyNone) policy = null;
-            else if (newline is PyString text) policy = text.ToString();
-            else throw new LythonRuntimeException("TypeError", "newline must be str or None", span);
-            if (policy is not (null or "" or "\n" or "\r" or "\r\n"))
-                throw new LythonRuntimeException("ValueError", "illegal newline value", span);
+            string? policy = !bound.Assigned[1] ? "\n" : bound.Values[1] switch
+            {
+                PyNone => null,
+                PyString { ByteLength: 0 } => "",
+                PyString text when text.Utf8Span.SequenceEqual("\n"u8) => "\n",
+                PyString text when text.Utf8Span.SequenceEqual("\r"u8) => "\r",
+                PyString text when text.Utf8Span.SequenceEqual("\r\n"u8) => "\r\n",
+                PyString => throw new LythonRuntimeException("ValueError", "illegal newline value", span),
+                _ => throw new LythonRuntimeException("TypeError", "newline must be str or None", span),
+            };
             var result = new StringIOObject(context.State, span, policy);
             try
             {

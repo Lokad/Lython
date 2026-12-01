@@ -64,6 +64,24 @@ __lython_file.close()
     }
 
     [Fact]
+    public async Task ModeKeepsFirstObservedKeyWhenAnotherKeyReachesFinalCountEarlier()
+    {
+        using var script = new LythonEngine().Compile("""
+            from statistics import mode, multimode
+            data = [True, 2, 2, 1]
+            print(mode(data) is True, multimode(data))
+            print(mode([2, 1, 1, 2]))
+            """);
+        Assert.True(script.IsValid);
+        foreach (var asynchronous in new[] { false, true })
+        {
+            using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("True [True, 2]\n2\n", result.StandardOutput);
+        }
+    }
+
+    [Fact]
     public void StatisticsModeHelpers_AcceptGenericHashableObservations()
     {
         var host = new MockLythonHost();

@@ -65,6 +65,9 @@ internal sealed partial class LythonRuntime
             if (value is not PyString text)
                 throw new LythonRuntimeException("TypeError", "string argument expected, got '" + RuntimeErrors.OperandTypeName(value) + "'", span);
             EnsureOpen(span);
+            var translateUniversal = _newline is null;
+            var trackNewlines = _newline is null or "";
+            var expandLineFeed = _newline == "\r\n";
             long count = 0, translated = 0;
             var seen = 0;
             var previousCr = false;
@@ -75,12 +78,17 @@ internal sealed partial class LythonRuntime
                 if ((count & 1023) == 0) _services.CheckExecution(span);
                 count++;
                 var scalar = rune.Value;
-                if (_newline is null && previousCr && scalar == '\n') { previousCr = false; continue; }
-                translated += _newline == "\r\n" && scalar == '\n' ? 2 : 1;
+                // History describes the input, even when storage translates it.
+                if (trackNewlines)
+                {
+                    if (previousCr) seen |= scalar == '\n' ? 4 : 1;
+                    else if (scalar == '\n') seen |= 2;
+                }
+                if (translateUniversal && previousCr && scalar == '\n') { previousCr = false; continue; }
+                translated += expandLineFeed && scalar == '\n' ? 2 : 1;
                 previousCr = scalar == '\r';
             }
-            // Newline history covers the input rather than translated storage.
-            if (_newline is null or "") seen = ScanNewlines(text, span);
+            if (trackNewlines && previousCr) seen |= 1;
             if (translated == 0) return BigInteger.Zero;
             if (_position > int.MaxValue - translated)
                 throw RuntimeErrors.Memory("StringIO buffer exceeds supported storage size", span);
@@ -90,40 +98,25 @@ internal sealed partial class LythonRuntime
             if (_position > _length) Array.Clear(_buffer, _length, (int)_position - _length);
             var cursor = (int)_position;
             previousCr = false;
+            var inputProgress = 0;
             for (var bytes = text.Utf8Span; !bytes.IsEmpty;)
             {
+                if ((inputProgress++ & 1023) == 0) _services.CheckExecution(span);
                 Rune.DecodeFromUtf8(bytes, out var rune, out var consumed);
                 bytes = bytes[consumed..];
-                if ((cursor & 1023) == 0) _services.CheckExecution(span);
                 var scalar = rune.Value;
-                if (_newline is null && previousCr && scalar == '\n') { previousCr = false; continue; }
+                if (translateUniversal && previousCr && scalar == '\n') { previousCr = false; continue; }
                 previousCr = scalar == '\r';
-                if (_newline is null && scalar == '\r') scalar = '\n';
-                if (_newline == "\r\n" && scalar == '\n') _buffer[cursor++] = '\r';
+                if (translateUniversal && scalar == '\r') scalar = '\n';
+                if (expandLineFeed && scalar == '\n') _buffer[cursor++] = '\r';
                 if (_newline == "\r" && scalar == '\n') scalar = '\r';
                 _buffer[cursor++] = scalar;
             }
+            _services.CheckExecution(span);
             _position = end;
             _length = Math.Max(_length, end);
             _newlines |= seen;
             return new BigInteger(count);
-        }
-
-        private int ScanNewlines(PyString text, LythonSourceSpan span)
-        {
-            var seen = 0;
-            var cr = false;
-            var index = 0;
-            for (var bytes = text.Utf8Span; !bytes.IsEmpty;)
-            {
-                Rune.DecodeFromUtf8(bytes, out var rune, out var consumed);
-                bytes = bytes[consumed..];
-                if ((index++ & 1023) == 0) _services.CheckExecution(span);
-                if (cr) { seen |= rune.Value == '\n' ? 4 : 1; cr = false; if (rune.Value == '\n') continue; }
-                if (rune.Value == '\r') cr = true;
-                else if (rune.Value == '\n') seen |= 2;
-            }
-            return cr ? seen | 1 : seen;
         }
 
         private void EnsureCapacity(int required, LythonSourceSpan span)

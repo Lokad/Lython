@@ -32,6 +32,7 @@ if ($buildExitCode -ne 0) {
 }
 
 if ($MyInvocation.ExpectingInput) {
+    $local:OutputEncoding = [Text.UTF8Encoding]::new($false)
     @($input) -join [Environment]::NewLine | & dotnet $dll @ProbeArguments
 }
 else {

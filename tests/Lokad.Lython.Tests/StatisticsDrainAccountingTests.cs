@@ -153,11 +153,11 @@ public sealed class StatisticsDrainAccountingTests
         var committedBefore = context.MemoryGovernor.CurrentCommittedBytes;
         using (var scratch = context.MemoryGovernor.ReserveTemporary(0, span))
         {
-            var counts = Assert.IsType<List<KeyValuePair<object, int>>>(
+            var counts = Assert.IsType<ContextualKeyTable<int>>(
                 frequency.Invoke(null, [data, scratch, span, context]));
             Assert.Equal(1000, counts.Count);
             Assert.True(context.MemoryGovernor.CurrentReservedBytes >= 16L * counts.Count);
-            Assert.Equal(data[0], counts[0].Key);
+            Assert.Same(data[0], counts.EntriesInOrder[0].Key);
         }
         Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
         Assert.Equal(0, context.MemoryGovernor.CurrentCommittedBytes - committedBefore);
@@ -184,7 +184,7 @@ public sealed class StatisticsDrainAccountingTests
         Assert.Equal("MemoryError", denial.ExceptionType);
     }
     [Fact]
-    public void EmptyFrequencyMapChargesNothing()
+    public void EmptyMultimodeSelectionChargesNothing()
     {
         // Multimode over empty input allocates nothing, so it stays free even
         // under a zero budget.
@@ -193,8 +193,8 @@ public sealed class StatisticsDrainAccountingTests
         var span = new LythonSourceSpan(0, 0, 0, 0);
         var moduleType = typeof(LythonRuntime).GetNestedType("StatisticsModule", BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("StatisticsModule not found.");
-        var frequency = moduleType.GetMethod("GetModeCounts", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new InvalidOperationException("GetModeCounts not found.");
+        var frequency = moduleType.GetMethod("GetModeTies", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new InvalidOperationException("GetModeTies not found.");
 
         using var scratch = governor.ReserveTemporary(0, span);
         var counts = Assert.IsType<List<KeyValuePair<object, int>>>(

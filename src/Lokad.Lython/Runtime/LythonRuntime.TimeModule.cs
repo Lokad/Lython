@@ -508,25 +508,6 @@ internal sealed partial class LythonRuntime
             return (int)integer;
         }
 
-        private static DateTime CreateDateTime(TimeFields fields, string owner, LythonSourceSpan span)
-        {
-            try
-            {
-                return new DateTime(
-                    fields.Year,
-                    fields.Month,
-                    fields.MonthDay,
-                    fields.Hour,
-                    fields.Minute,
-                    fields.Second,
-                    DateTimeKind.Unspecified);
-            }
-            catch (ArgumentOutOfRangeException ex)
-            {
-                throw new LythonRuntimeException("ValueError", $"{owner}(): {ex.Message}", span);
-            }
-        }
-
         private static string FormatAsctime(TimeFields fields, LythonSourceSpan span)
         {
             string[] weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
