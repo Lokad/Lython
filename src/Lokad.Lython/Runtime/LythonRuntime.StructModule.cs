@@ -71,7 +71,7 @@ internal sealed partial class LythonRuntime
             if (prefix == (byte)'@') throw NativeLayout(span);
             long size = 0, items = 0;
             var fields = new FieldCursor(bytes, start);
-            while (fields.Next(out var code, out var count, span))
+            while (fields.Next(out var code, out var count, context, span))
             {
                 context.CheckExecution(span);
                 if (start == 0 && code is (byte)'n' or (byte)'N' or (byte)'P') throw NativeLayout(span);
@@ -116,10 +116,14 @@ internal sealed partial class LythonRuntime
         private struct FieldCursor(ReadOnlyMemory<byte> format, int position)
         {
             private int _position = position;
-            public bool Next(out byte code, out long count, LythonSourceSpan span)
+            public bool Next(out byte code, out long count, ExecutionContext context, LythonSourceSpan span)
             {
                 var bytes = format.Span;
-                while (_position < bytes.Length && bytes[_position] is 9 or 10 or 11 or 12 or 13 or 32) _position++;
+                while (_position < bytes.Length && bytes[_position] is 9 or 10 or 11 or 12 or 13 or 32)
+                {
+                    if ((_position & 255) == 0) context.CheckExecution(span);
+                    _position++;
+                }
                 code = 0; count = 1;
                 if (_position == bytes.Length) return false;
                 if (bytes[_position] is >= (byte)'0' and <= (byte)'9')
@@ -127,6 +131,7 @@ internal sealed partial class LythonRuntime
                     count = 0;
                     while (_position < bytes.Length && bytes[_position] is >= (byte)'0' and <= (byte)'9')
                     {
+                        if ((_position & 255) == 0) context.CheckExecution(span);
                         var digit = bytes[_position++] - '0';
                         if (count > (long.MaxValue - digit) / 10) throw Error("total struct size too long", span);
                         count = count * 10 + digit;
@@ -149,7 +154,7 @@ internal sealed partial class LythonRuntime
             var output = new byte[(int)layout.Size];
             var fields = new FieldCursor(layout.Format, layout.Start);
             var offset = 0; var argument = 1;
-            while (fields.Next(out var code, out var count, span))
+            while (fields.Next(out var code, out var count, context, span))
             {
                 context.CheckExecution(span);
                 if (code == (byte)'x') { offset += (int)count; continue; }
@@ -300,12 +305,12 @@ internal sealed partial class LythonRuntime
         {
             if (layout.Items == 0) return PyTuple.Empty;
             if (layout.Items > int.MaxValue) throw RuntimeErrors.Memory("struct unpacked tuple is too large", span);
-            { _ = (int)layout.Items; context.CheckExecution(span); }
+            context.CheckExecution(span);
             using var funding = context.MemoryGovernor.ReserveTemporary(PyTuple.EstimateApproximateBytes((int)layout.Items), span);
             var items = new object[(int)layout.Items];
             var fields = new FieldCursor(layout.Format, layout.Start);
             var offset = 0; var index = 0;
-            while (fields.Next(out var code, out var count, span))
+            while (fields.Next(out var code, out var count, context, span))
             {
                 context.CheckExecution(span);
                 if (code == (byte)'x') { offset += (int)count; continue; }

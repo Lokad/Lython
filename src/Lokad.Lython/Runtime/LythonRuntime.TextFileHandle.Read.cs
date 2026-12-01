@@ -278,8 +278,8 @@ internal sealed partial class LythonRuntime
                 var start = _windowConsumed;
                 var bytes = _window.Span;
                 if (start == bytes.Length) return false;
-                var end = TextLineScanning.FindLineEndByte(bytes, start, _newline);
-                if (end == bytes.Length && !EndsWithTerminator()) return false;
+                var end = TextLineScanning.FindLineEndByte(bytes, start, _newline, out var terminated);
+                if (!terminated) return false;
 
                 // The active read defers window cleanup through parsing and
                 // admission. Retained fields still receive independent payload.
@@ -364,7 +364,7 @@ internal sealed partial class LythonRuntime
                 }
 
                 var bytes = _window.Span;
-                var end = TextLineScanning.FindLineEndByte(bytes, _windowConsumed, _newline);
+                var end = TextLineScanning.FindLineEndByte(bytes, _windowConsumed, _newline, out var terminated);
                 if (remaining >= 0)
                 {
                     end = WindowEndAfterRunes(end, remaining, out var taken);
@@ -373,7 +373,7 @@ internal sealed partial class LythonRuntime
 
                 // The decoder's CR holdback makes a terminator at the window
                 // edge complete. An unterminated edge needs another refill.
-                if (end < bytes.Length || EndsWithTerminator() || remaining == 0)
+                if (terminated || remaining == 0)
                 {
                     if (builder is null)
                     {
@@ -409,8 +409,8 @@ internal sealed partial class LythonRuntime
                 while (end < bytes.Length)
                 {
                     _services.CheckExecution(null);
-                    var next = TextLineScanning.FindLineEndByte(bytes, end, _newline);
-                    if (next == bytes.Length && !EndsWithTerminator() || bytes[end..next].StartsWith(prefix)) break;
+                    var next = TextLineScanning.FindLineEndByte(bytes, end, _newline, out var terminated);
+                    if (!terminated || bytes[end..next].StartsWith(prefix)) break;
                     lastStart = end;
                     end = next;
                     count++;
@@ -586,28 +586,6 @@ internal sealed partial class LythonRuntime
 
             private bool Drained()
                 => _eof && _rawLength == 0 && _windowConsumed >= _window.Length;
-
-            // A terminator ending exactly at the window edge is complete: the
-            // carriage-return holdback reunites split CRLF pairs, so a trailing
-            // newline can never await bytes from the next window. Without this,
-            // boundary-aligned lines would swallow their terminator as content
-            // and merge with the following line.
-            private bool EndsWithTerminator()
-            {
-                var bytes = _window.Span;
-                var length = bytes.Length;
-                if (length == _windowConsumed || bytes[length - 1] != (byte)'\n')
-                {
-                    return false;
-                }
-
-                return _newline switch
-                {
-                    TextNewlineMode.TranslateUniversal or TextNewlineMode.PreserveUniversal or TextNewlineMode.PreserveLineFeed => true,
-                    TextNewlineMode.PreserveCarriageReturnLineFeed => length - _windowConsumed >= 2 && bytes[length - 2] == (byte)'\r',
-                    _ => false,
-                };
-            }
 
             // Line scanning and rune indexing supply boundaries in the translated
             // UTF-8 window; no second UTF-16 cursor or decoding pass is needed.

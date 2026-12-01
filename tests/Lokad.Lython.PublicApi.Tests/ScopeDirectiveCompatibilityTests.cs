@@ -291,6 +291,7 @@ __lython_file.close()
     [InlineData("value = 1\ndef f():\n    nonlocal value\n", "LA3205")]
     [InlineData("def f():\n    value = 1\n    global value\n", "LA3206")]
     [InlineData("def f():\n    import pathlib as value\n    global value\n", "LA3206")]
+    [InlineData("def f():\n    from decimal import Decimal as decimal\n    global decimal\n", "LA3206")]
     [InlineData("def f():\n    def value():\n        pass\n    global value\n", "LA3206")]
     [InlineData("def f():\n    class value:\n        pass\n    global value\n", "LA3206")]
     [InlineData("def f():\n    for value in [1]:\n        pass\n    global value\n", "LA3206")]
@@ -318,6 +319,39 @@ __lython_file.close()
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
 
         Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+    }
+
+    [Fact]
+    public async Task FromImportDoesNotBindTheSourceModuleName()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+decimal = 9
+
+def read_global():
+    from decimal import Decimal
+    global decimal
+    return decimal, str(Decimal('2'))
+
+def outer():
+    decimal = 8
+    def read_nonlocal():
+        from decimal import Decimal
+        nonlocal decimal
+        return decimal, str(Decimal('3'))
+    return read_nonlocal()
+
+print(read_global(), outer())
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, DescribeFailure(result));
+            Assert.Equal("(9, '2') (8, '3')\n", result.StandardOutput);
+        }
     }
 
     [Theory]

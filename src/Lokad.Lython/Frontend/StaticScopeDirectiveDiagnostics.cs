@@ -206,11 +206,7 @@ internal static class StaticScopeDirectiveDiagnostics
                 validateDirective?.Invoke(directive);
                 break;
             case ImportStatementSyntax importStatement:
-                names.Add(importStatement.BindingName);
-                if (importStatement.ImportedMembers is not null)
-                {
-                    foreach (var memberName in ImportSyntaxFacts.EnumerateBindingNames(importStatement)) names.Add(memberName);
-                }
+                names.UnionWith(ImportSyntaxFacts.EnumerateBindingNames(importStatement));
                 break;
             case TypeAliasStatementSyntax alias:
                 names.Add(alias.Name);

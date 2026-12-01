@@ -185,7 +185,7 @@ internal sealed partial class LythonRuntime
             }
 
             var source = _content.Bytes;
-            var end = TextLineScanning.FindLineEndByte(source, _cursor, TextNewlineMode.PreserveLineFeed);
+            var end = TextLineScanning.FindLineEndByte(source, _cursor, TextNewlineMode.PreserveLineFeed, out _);
             if (size >= 0)
             {
                 // Clamp the requested size against the remaining bytes before addition,

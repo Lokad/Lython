@@ -70,6 +70,14 @@ internal static class StaticNameBindingDiagnostics
         StaticAnalysisContext context,
         AssignmentFacts maybeAssigned)
     {
+        if (statement is AugmentedAssignmentStatementSyntax { Target: NameAssignmentTargetSyntax augmentedName } augmented)
+        {
+            AnalyzeLocalRead(augmentedName.Name, augmentedName.Span, context, maybeAssigned);
+            AnalyzeExpression(augmented.Expression, context, maybeAssigned);
+            maybeAssigned.Add(augmentedName.Name);
+            return;
+        }
+
         // Plain stores evaluate the value before reading the destination.
         var storeValue = statement switch
         {
@@ -125,14 +133,6 @@ internal static class StaticNameBindingDiagnostics
                 if (annotated.Expression is not null && annotated.Target is NameAssignmentTargetSyntax name)
                 {
                     maybeAssigned.Add(name.Name);
-                }
-                break;
-
-            case AugmentedAssignmentStatementSyntax augmented:
-                if (augmented.Target is NameAssignmentTargetSyntax augmentedName)
-                {
-                    AnalyzeLocalRead(augmentedName.Name, augmentedName.Span, context, maybeAssigned);
-                    maybeAssigned.Add(augmentedName.Name);
                 }
                 break;
 

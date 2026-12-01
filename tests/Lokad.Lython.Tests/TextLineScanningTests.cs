@@ -40,7 +40,34 @@ public sealed class TextLineScanningTests
     {
         var mode = Enum.Parse<LythonRuntime.TextNewlineMode>(modeName);
         var bytes = Encoding.UTF8.GetBytes(text);
-        Assert.Equal(expected, TextLineScanning.FindLineEndByte(bytes, start, mode));
+        Assert.Equal(expected, TextLineScanning.FindLineEndByte(bytes, start, mode, out _));
+    }
+
+    [Theory]
+    [InlineData("PreserveCarriageReturn", false)]
+    [InlineData("PreserveCarriageReturn", true)]
+    [InlineData("PreserveUniversal", false)]
+    [InlineData("PreserveUniversal", true)]
+    public async Task CarriageReturnAtWindowEndCompletesLine(string modeName, bool asynchronous)
+    {
+        var mode = Enum.Parse<LythonRuntime.TextNewlineMode>(modeName);
+        const string input = "xy\r\rtail\r";
+        var immediate = new MockLythonHost();
+        var delayed = new DelayedLythonHost();
+        if (asynchronous) delayed.SeedFile("/file", input);
+        else immediate.SeedFile("/file", input);
+        var context = new LythonRuntime.ExecutionContext(asynchronous ? delayed : immediate, new());
+        var file = new OpenedByteFile(context.State);
+        await file.OpenAsync("/file", new(LythonFileAccess.Read), null, asynchronous);
+        using var reader = new LythonRuntime.ExecutionContext.ChunkedTextFileReadState(file, context,
+            LythonRuntime.TextEncodingMode.Utf8, LythonRuntime.TextErrorMode.Strict, mode, windowBytes: 4);
+        async ValueTask<string> ReadLine() => (asynchronous ? await reader.ReadLineAsync(-1) : reader.ReadLine(-1)).AsString();
+
+        Assert.Equal("xy\r", await ReadLine());
+        Assert.Equal(1, asynchronous ? delayed.RangedReadCount : immediate.RangedReadCount);
+        Assert.Equal("\r", await ReadLine());
+        Assert.Equal("tail\r", await ReadLine());
+        Assert.Equal("", await ReadLine());
     }
 
     [Fact]

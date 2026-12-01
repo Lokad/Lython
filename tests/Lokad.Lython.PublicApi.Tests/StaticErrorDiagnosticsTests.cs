@@ -2405,7 +2405,9 @@ def exercise():
     removed = 1
     leftovers = [7]
     del removed, leftovers[(removed := 0)]
-    print(items, box.value is box, parts, removed, leftovers)
+    total = 4
+    total += (total := 6)
+    print(items, box.value is box, parts, removed, leftovers, total)
 
 exercise()
 """);
@@ -2416,13 +2418,14 @@ exercise()
             var host = new MockLythonHost();
             using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
             Assert.True(result.Success, result.Failure?.Message);
-            Assert.Equal("[0] True ['ok'] 0 []\n", result.StandardOutput);
+            Assert.Equal("[0] True ['ok'] 0 [] 10\n", result.StandardOutput);
         }
     }
 
     [Theory]
     [InlineData("items[index] = 0\n    index = 0")]
     [InlineData("items[index] += (index := 0)")]
+    [InlineData("total += (total := 1)")]
     [InlineData("index = 0\n    del index, items[index]")]
     public void AssignmentBindingDiagnosticsRetainGenuineEarlyReads(string statements)
     {
