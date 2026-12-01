@@ -10,6 +10,30 @@ public sealed class StringIOAccountingTests
 {
     private static readonly LythonSourceSpan Span = new(0, 0, 0, 0);
 
+    [Fact]
+    public void CancellationDuringBorrowedStreamAdmissionRefundsOnlyItsShell()
+    {
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        using var cancellation = new CancellationTokenSource();
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
+            new LythonRunOptions { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        const string input = "é😀\r\n";
+        var source = PyString.FromString(input, context.MemoryGovernor, Span);
+        var before = budget.ReservedBytes;
+        hook.AfterGrowth = _ => cancellation.Cancel();
+
+        var failure = Assert.Throws<LythonRuntimeException>(() =>
+            LythonRuntime.StringIOObject.FromBorrowedText(source, context.State, Span));
+
+        Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+        Assert.True(before > 0);
+        Assert.Equal(before, budget.ReservedBytes);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        Assert.Equal(input, source.AsString());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

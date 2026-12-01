@@ -16,6 +16,30 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class DelayedHostCompositionTests
 {
     [Fact]
+    public async Task OperatorCallForwardsKeywordsThroughSuspendingTarget()
+    {
+        using var script = new LythonEngine().Compile("""
+            import operator
+            def read_value(base, *, multiplier):
+                with open('/value') as source:
+                    return base + int(source.read()) * multiplier
+            return operator.call(read_value, 2, multiplier=4)
+            """);
+        Assert.True(script.IsValid);
+        var host = new DelayedLythonHost();
+        host.SeedFile("/value", "3");
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using (var result = await script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget }))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(new BigInteger(14), result.ReturnValue);
+        }
+        Assert.True(host.CompletedAsynchronously > 0);
+        Assert.Equal(1, host.ClosedFileCount);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Fact]
     public async Task DelayedAsyncEnumerateOverOpenFile()
     {
         var script = new LythonEngine(Utf8RegexProvider.Instance).Compile(

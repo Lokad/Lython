@@ -39,15 +39,21 @@ internal sealed partial class LythonRuntime
 
         internal static StringIOObject FromBorrowedText(PyString text, ExecutionState services, LythonSourceSpan span)
         {
-            var result = new StringIOObject(services, span, "\n") { _borrowedText = text, _borrowedByteEnd = text.ByteLength };
-            for (var bytes = text.Utf8Span; !bytes.IsEmpty;)
+            services.CheckExecution(span);
+            var length = text.GetCharacterCount(services.CancellationToken, span);
+            services.CheckExecution(span);
+            var result = new StringIOObject(services, span, "\n")
             {
-                if ((result._length & 1023) == 0) services.CheckExecution(span);
-                Rune.DecodeFromUtf8(bytes, out _, out var consumed);
-                bytes = bytes[consumed..];
-                result._length++;
+                _borrowedText = text,
+                _borrowedByteEnd = text.ByteLength,
+                _length = length,
+            };
+            try
+            {
+                services.CheckExecution(span);
+                return result;
             }
-            return result;
+            catch { result.ReleaseFailedConstruction(); throw; }
         }
 
         internal long OwnedBytes => ShellBytes + (long)_buffer.Length * sizeof(int);
@@ -222,16 +228,16 @@ internal sealed partial class LythonRuntime
         internal PyString GetValue(LythonSourceSpan span)
         {
             EnsureOpen(span);
+            if (_borrowedText is not null)
+            {
+                _services.CheckExecution(span);
+                return CopyBorrowedRange(0, _borrowedByteEnd, span);
+            }
             return RenderRange(0, _length, span);
         }
 
         private PyString RenderRange(int start, int end, LythonSourceSpan span)
         {
-            if (_borrowedText is { } text)
-            {
-                var first = BorrowedByteAfter(0, start, span);
-                return CopyBorrowedRange(first, BorrowedByteAfter(first, end - start, span), span);
-            }
             var builder = new GovernedByteBuilder(_services.MemoryGovernor, span);
             try
             {

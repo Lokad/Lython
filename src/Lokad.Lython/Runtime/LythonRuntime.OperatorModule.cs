@@ -99,7 +99,9 @@ internal sealed partial class LythonRuntime
                 "ior" => BuiltinCallable.Create(LythonKnownCallableSignatures.Operator.IOr, (arguments, span, context) => InPlaceBinary(arguments, span, context, AugmentedAssignmentOperatorSyntax.BitwiseOr)),
                 "ixor" => BuiltinCallable.Create(LythonKnownCallableSignatures.Operator.IXor, (arguments, span, context) => InPlaceBinary(arguments, span, context, AugmentedAssignmentOperatorSyntax.BitwiseXor)),
                 "iconcat" => BuiltinCallable.Create(LythonKnownCallableSignatures.Operator.IConcat, InPlaceConcat),
-                "call" => new OperatorFactoryCallable("operator.call", CallTarget),
+                "call" => new OperatorFactoryCallable("operator.call",
+                    static (arguments, span, context) => CallTarget(arguments, span, context, false).GetAwaiter().GetResult(),
+                    static (arguments, span, context) => CallTarget(arguments, span, context, true)),
                 "itemgetter" => new OperatorFactoryCallable("operator.itemgetter", CreateItemGetter),
                 "attrgetter" => new OperatorFactoryCallable("operator.attrgetter", CreateAttrGetter),
                 "methodcaller" => new OperatorFactoryCallable("operator.methodcaller", CreateMethodCaller),
@@ -110,40 +112,42 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    private sealed class OperatorFactoryCallable : ICallable, INamedRuntimeCallable, IPyRenderableValue
+    private sealed class OperatorFactoryCallable(
+        string name,
+        Func<CallArgumentValue[], LythonSourceSpan, ExecutionContext, object> implementation,
+        Func<CallArgumentValue[], LythonSourceSpan, ExecutionContext, ValueTask<object>>? asyncImplementation = null)
+        : ICallable, INamedRuntimeCallable, IPyRenderableValue
     {
-        private readonly string _name;
-        private readonly Func<CallArgumentValue[], LythonSourceSpan, ExecutionContext, object> _implementation;
-
-        public OperatorFactoryCallable(string name, Func<CallArgumentValue[], LythonSourceSpan, ExecutionContext, object> implementation)
-        {
-            _name = name;
-            _implementation = implementation;
-        }
-
         public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
             context.CheckExecution(span);
-            return _implementation(arguments, span, context);
+            return implementation(arguments, span, context);
         }
 
-        public string Name => _name;
+        public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+        {
+            context.CheckExecution(span);
+            return asyncImplementation is null ? new(implementation(arguments, span, context))
+                : asyncImplementation(arguments, span, context);
+        }
+
+        public string Name => name;
 
         public PyString RenderPython(PyRenderingContext context)
         {
             _ = context;
             // operator factories denote types like CPython, except call (a
             // plain builtin function).
-            return PyString.FromString(BuiltinCallable.ShortCallableName(_name) switch
+            return PyString.FromString(BuiltinCallable.ShortCallableName(name) switch
             {
                 "call" => "<built-in function call>",
-                _ => $"<class '{_name}'>",
+                _ => $"<class '{name}'>",
             });
         }
 
         public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
 
-        public override string ToString() => _name;
+        public override string ToString() => name;
     }
 
     private sealed class PyItemGetter : ICallable, IPyRenderableValue
@@ -625,14 +629,17 @@ internal sealed partial class LythonRuntime
             throw ConcatMismatch(left, right, innerSpan);
         });
 
-    private static object CallTarget(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    private static ValueTask<object> CallTarget(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
         if (arguments.Length == 0 || arguments[0].IsKeyword)
         {
             throw new LythonRuntimeException("TypeError", "operator.call(obj, /, *args, **kwargs) expects a callable first positional argument.", span);
         }
 
-        return InvokeCallableTarget(arguments[0].Value, span, span, context, () => arguments[1..]);
+        var target = arguments[0].Value;
+        var forwarded = arguments.AsSpan(1);
+        return asynchronous ? InvokeBorrowedCallableTargetAsync(target, span, span, forwarded, context)
+            : new(InvokeBorrowedCallableTarget(target, span, span, forwarded, context));
     }
 
     private static object CreateItemGetter(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)

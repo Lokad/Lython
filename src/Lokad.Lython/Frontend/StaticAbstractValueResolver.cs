@@ -73,9 +73,6 @@ internal static partial class StaticAbstractValueResolver
         return false;
     }
 
-    public static bool TryResolveKnownSequenceItems(ExpressionSyntax expression, AbstractState bindings, out IReadOnlyList<AbstractValue> items)
-        => TryGetKnownSequenceItems(ResolveOrUnknown(expression, bindings), out items);
-
     public static bool TryGetKnownSequenceItems(AbstractValue value, out IReadOnlyList<AbstractValue> items)
     {
         if (value.Kind is AbstractValueKind.List or AbstractValueKind.Tuple or AbstractValueKind.Set)
@@ -103,10 +100,6 @@ internal static partial class StaticAbstractValueResolver
 
     public static bool IsDefinitelyKnownNonStringLike(ExpressionSyntax expression, AbstractState bindings)
         => TryResolve(expression, bindings, out var value) && value.IsDefinitelyNonStringLike;
-
-    public static bool IsDefinitelyKnownNonCallableLiteral(ExpressionSyntax expression, AbstractState bindings)
-        => TryResolveKnownValue(expression, bindings, out var value) &&
-           value.Kind is not AbstractValueKind.Unknown and not AbstractValueKind.Never;
 
     public static bool IsDefinitelyKnownNonIterableLiteral(ExpressionSyntax expression, AbstractState bindings)
         => IsDefinitelyKnownNonIterableLiteral(ResolveOrUnknown(expression, bindings));

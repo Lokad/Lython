@@ -330,22 +330,6 @@ internal static class StaticAbstractFacts
         return false;
     }
 
-    public static bool TryFindNonStringItem(IReadOnlyList<ExpressionSyntax> items, AbstractState bindings, out LythonSourceSpan span)
-    {
-        foreach (var item in items)
-        {
-            if (!StaticAbstractValueResolver.TryResolveKnownString(item, bindings, out _) &&
-                IsDefinitelyKnownLiteral(item, bindings))
-            {
-                span = item.Span;
-                return true;
-            }
-        }
-
-        span = new LythonSourceSpan(0, 0, 0, 0);
-        return false;
-    }
-
     public static string DescribeValue(AbstractValue value)
     {
         return value.Kind switch
