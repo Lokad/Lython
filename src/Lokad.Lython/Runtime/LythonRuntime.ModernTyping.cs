@@ -245,8 +245,9 @@ internal sealed partial class LythonRuntime
         if (!IsTypeLike(left) || !IsTypeLike(right)) return false;
         var legacy = left is PyGenericAlias { IsUnion: true, Definition: not null } || right is PyGenericAlias { IsUnion: true, Definition: not null };
         var arguments = new PyTuple([left, right], context.MemoryGovernor, span);
-        value = PyGenericAlias.Create(legacy ? PyTyping.Definition("Union") : PyGenericAlias.UnionType, arguments,
-            context.MemoryGovernor, span, legacy ? PyTyping.Definition("Union") : null);
+        var definition = legacy ? PyTyping.Definition("Union") : null;
+        value = PyGenericAlias.Create(definition is null ? PyGenericAlias.UnionType : definition, arguments,
+            context.MemoryGovernor, span, definition);
         return true;
     }
 

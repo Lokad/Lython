@@ -58,7 +58,10 @@ assert importlib.util.find_spec('json') is None
 assert importlib.util.find_spec('json.child') is None
 assert pkgutil.find_loader('json') is None
 assert pkgutil.get_loader('json') is None
-assert 'json' not in [m.name for m in pkgutil.iter_modules()]
+discovered = {m.name: m.ispkg for m in pkgutil.iter_modules()}
+assert 'json' not in discovered
+assert discovered['os'] is False
+assert importlib.util.find_spec('os').submodule_search_locations is None
 assert 'os.path' not in [m.name for m in pkgutil.walk_packages()]
 sys.modules['json'] = os
 try:

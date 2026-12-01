@@ -230,8 +230,7 @@ internal sealed partial class LythonRuntime
         ExecutionContext context,
         LythonSourceSpan span)
     {
-        var isPackage = EnumerateDiscoverableBuiltinModuleNames(context)
-            .Any(candidate => candidate.StartsWith(moduleName + ".", StringComparison.Ordinal));
+        var isPackage = BuiltinModuleCatalog.IsPackage(moduleName, EnumerateDiscoverableBuiltinModuleNames(context));
         PkgutilModule.ChargePkgutilValue(context.MemoryGovernor, span);
         var loader = new PkgutilLoaderObject(PyString.FromString(moduleName, context.MemoryGovernor, span), isPackage, sourcePath: null);
         object locations = isPackage

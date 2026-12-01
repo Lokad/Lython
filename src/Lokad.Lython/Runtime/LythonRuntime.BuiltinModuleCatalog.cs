@@ -99,6 +99,17 @@ internal sealed partial class LythonRuntime
                 ? context.Host.SubprocessRunner is null ? CapabilityFreeNames : KnownNames
                 : KnownNames.Where(name => IsDiscoverable(name, context)).ToArray();
 
+        public static bool IsPackage(string moduleName, IReadOnlyList<string> discoverableNames)
+        {
+            foreach (var candidate in discoverableNames)
+            {
+                if (candidate.Length > moduleName.Length && candidate[moduleName.Length] == '.' &&
+                    candidate.AsSpan(0, moduleName.Length).SequenceEqual(moduleName))
+                    return true;
+            }
+            return false;
+        }
+
         public static bool IsKnown(string moduleName) => Registrations.ContainsKey(moduleName);
 
         public static bool HasUnavailableCapability(string moduleName, ExecutionContext context)

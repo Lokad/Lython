@@ -129,13 +129,14 @@ internal sealed partial class LythonRuntime
             {
                 if (paths is PyNone || builtinParent is not null)
                 {
-                    foreach (var name in EnumerateDiscoverableBuiltinModuleNames(context))
+                    var names = EnumerateDiscoverableBuiltinModuleNames(context);
+                    foreach (var name in names)
                     {
                         context.CheckExecution(_span);
                         var dot = name.LastIndexOf('.');
                         if (builtinParent is null ? dot >= 0 : dot < 0 || !name.AsSpan(0, dot).SequenceEqual(builtinParent)) continue;
                         var leaf = name[(dot + 1)..];
-                        var isPackage = EnumerateDiscoverableBuiltinModuleNames(context).Any(candidate => candidate.StartsWith(name + ".", StringComparison.Ordinal));
+                        var isPackage = BuiltinModuleCatalog.IsPackage(name, names);
                         yield return PkgutilModule.MakeModuleInfo(AppendName(prefix, leaf, context, _span), isPackage, context, _span);
                     }
                 }

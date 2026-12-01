@@ -44,7 +44,7 @@ internal static class LythonFrontend
         PythonTokenization.CheckCancellation(cancellationToken, 0);
         if (syntaxDiagnostics.Count > 0)
         {
-            return new FrontendResult(null, parsed.Diagnostics.Concat(syntaxDiagnostics).ToArray());
+            return new FrontendResult(null, syntaxDiagnostics);
         }
 
         // Parsing/name rewriting is finished. Prepare the immutable lexical facts
@@ -55,8 +55,7 @@ internal static class LythonFrontend
         using var analysis = new StaticAnalysisContext(parsed.Script, regexProvider, governor, cancellationToken, regexPrograms, statementFacts);
         try
         {
-            var diagnostics = parsed.Diagnostics
-                .Concat(AnnotationDiagnostics.Analyze(parsed.Script, annotationChecks, importsRegex, analysis))
+            var diagnostics = AnnotationDiagnostics.Analyze(parsed.Script, annotationChecks, importsRegex, analysis)
                 .Concat(StaticAnalyzer.Analyze(analysis, hasScopeDirectives))
                 .ToArray();
             governor?.ThrowIfAdmissionFailed();

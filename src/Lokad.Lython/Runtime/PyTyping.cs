@@ -68,7 +68,7 @@ internal sealed class PyTypingAlias : IPySubscriptableValue, IPyRenderableValue,
 internal static class PyTyping
 {
     internal static readonly PyTypingAlias Unpack = new("Unpack");
-    private static readonly HashSet<string> AliasNames = new(StringComparer.Ordinal)
+    private static readonly IReadOnlyDictionary<string, PyTypingAlias> Aliases = new[]
     {
         "Any",
         "Optional",
@@ -93,10 +93,7 @@ internal static class PyTyping
         "Protocol",
         "NamedTuple",
         "TypedDict"
-    };
-
-    private static readonly IReadOnlyDictionary<string, PyTypingAlias> Aliases = AliasNames
-        .ToDictionary(static name => name, static name => new PyTypingAlias(name), StringComparer.Ordinal);
+    }.ToDictionary(static name => name, static name => new PyTypingAlias(name), StringComparer.Ordinal);
 
     private static readonly IReadOnlyDictionary<string, string> BuiltinOrigins = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -136,9 +133,9 @@ internal static class PyTyping
 
     public static bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)
     {
-        if (AliasNames.Contains(name))
+        if (Aliases.TryGetValue(name, out var alias))
         {
-            value = Aliases[name];
+            value = alias;
             return true;
         }
 
