@@ -178,7 +178,7 @@ internal sealed partial class LythonRuntime
         {
             if (arguments.Length is < 1 or > 4 || !PyStringOps.TryAsString(arguments[0], out var text))
             {
-                throw new LythonRuntimeException("TypeError", "Path.write_text(text[, encoding][, errors][, newline]) expects a string plus optional keyword-compatible arguments.", span);
+                throw new LythonRuntimeException("TypeError", "Path.write_text(data[, encoding][, errors][, newline]) expects a string plus optional keyword-compatible arguments.", span);
             }
 
             var encodingMode = arguments.Length >= 2

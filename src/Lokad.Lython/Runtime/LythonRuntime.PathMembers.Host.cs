@@ -301,7 +301,7 @@ internal sealed partial class LythonRuntime
             // N17: hot fixed signatures hoisted per family.
             private static readonly LythonCallableSignature PathGlobSignature = LythonCallableSignature.Create("Path.glob", ["pattern", "case_sensitive", "recurse_symlinks"], 1);
             private static readonly LythonCallableSignature PathReadTextSignature = LythonCallableSignature.Create("Path.read_text", ["encoding", "errors", "newline"], 0);
-            private static readonly LythonCallableSignature PathWriteTextSignature = LythonCallableSignature.Create("Path.write_text", ["text", "encoding", "errors", "newline"], 1);
+            private static readonly LythonCallableSignature PathWriteTextSignature = LythonCallableSignature.Create("Path.write_text", ["data", "encoding", "errors", "newline"], 1);
             private static readonly LythonCallableSignature PathReadBytesSignature = LythonCallableSignature.Create("Path.read_bytes", []);
             private static readonly LythonCallableSignature PathWriteBytesSignature = LythonCallableSignature.Create("Path.write_bytes", ["data"], 1);
             private static readonly LythonCallableSignature PathRglobSignature = LythonCallableSignature.Create("Path.rglob", ["pattern", "case_sensitive", "recurse_symlinks"], 1);

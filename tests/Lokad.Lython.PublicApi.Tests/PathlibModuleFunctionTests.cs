@@ -4,6 +4,54 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class PathlibModuleFunctionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WriteTextBindsDataAndRejectsBadKeywordsBeforeWriting(bool asynchronous)
+    {
+        var host = new MockLythonHost("/repo");
+        host.SeedFile("/repo/kept.txt", "original");
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+from pathlib import Path
+
+print(Path('keyword.txt').write_text(data='é\n', encoding='utf-8'))
+parts = ['expanded']
+print(Path('expanded.txt').write_text(*parts))
+
+def reject_bad_keywords(write):
+    for args, kwargs in [((), {'text': 'legacy'}), (('first',), {'data': 'duplicate'})]:
+        try:
+            write(*args, **kwargs)
+        except TypeError:
+            print('type')
+
+reject_bad_keywords(Path('kept.txt').write_text)
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("2\n8\ntype\ntype\n", result.StandardOutput);
+        Assert.Equal("é\n", host.ReadText("/repo/keyword.txt"));
+        Assert.Equal("expanded", host.ReadText("/repo/expanded.txt"));
+        Assert.Equal("original", host.ReadText("/repo/kept.txt"));
+    }
+
+    [Theory]
+    [InlineData("data=b'bytes'", "LA3046")]
+    [InlineData("*[b'bytes']", "LA3046")]
+    [InlineData("data=3", "LA3072")]
+    [InlineData("text='legacy'", "LA3114")]
+    public void WriteTextDiagnosticsUseTheBoundDataArgument(string arguments, string code)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            $"from pathlib import Path\nPath('out.txt').write_text({arguments})\n");
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(code, Assert.Single(compiled.Diagnostics).Code);
+    }
+
     [Fact]
     public void PathlibModule_PreservesLexicalParentSegmentsUntilResolution()
     {

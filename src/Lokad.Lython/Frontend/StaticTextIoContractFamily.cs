@@ -31,7 +31,6 @@ internal static class StaticTextIoContractFamily
                 return false;
             }
 
-            StaticContractChecks.AnalyzeTextBoundaryStringArgument(arguments, 0, "text", TextBoundaryCode, TextBoundaryMessage, diagnostics, bindings);
             AnalyzePathWriteTextCall(arguments, diagnostics, bindings);
             return true;
         }
@@ -196,13 +195,12 @@ internal static class StaticTextIoContractFamily
 
     private static void AnalyzePathWriteTextCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (arguments.TryGetValue(0, "text", out var textExpression) &&
-            !StaticAbstractValueResolver.TryResolveKnownString(textExpression, bindings, out _) &&
-            !StaticAbstractValueResolver.IsDefinitelyKnownBytesLiteral(textExpression, bindings) &&
-            (StaticAbstractValueResolver.IsDefinitelyKnownLiteral(textExpression, bindings) ||
-             StaticAbstractValueResolver.IsDefinitelyKnownNonStringLike(textExpression, bindings)))
+        if (arguments.TryResolveValue(0, "data", bindings, out var expression, out var data))
         {
-            AddDiagnostic(diagnostics, "LA3072", "Path.write_text(text[, encoding][, errors][, newline]) expects a string plus optional keyword-compatible arguments.", textExpression.Span);
+            if (data.Kind == AbstractValueKind.Bytes)
+                AddDiagnostic(diagnostics, TextBoundaryCode, TextBoundaryMessage, expression.Span);
+            else if (data.IsDefinitelyNonStringLike)
+                AddDiagnostic(diagnostics, "LA3072", "Path.write_text(data[, encoding][, errors][, newline]) expects a string plus optional keyword-compatible arguments.", expression.Span);
         }
 
         AnalyzeEncodingArgument(

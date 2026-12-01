@@ -182,7 +182,7 @@ internal sealed partial class LythonRuntime
             var mode = requestedMode.AsString();
             if (mode.Contains('t') && mode.Contains('b')) throw RuntimeErrors.Value("Invalid mode: " + mode, span);
             var binaryMode = mode.Replace("t", "", StringComparison.Ordinal);
-            _ = GzipFileOperation(binaryMode, span, ownsStream: true);
+            var operation = GzipFileOperation(binaryMode, span, ownsStream: true);
             var isText = mode.Contains('t');
             if (!isText && (args[3] is not PyNone || args[4] is not PyNone || args[5] is not PyNone))
                 throw RuntimeErrors.Value("Argument 'encoding', 'errors', or 'newline' not supported in binary mode", span);
@@ -198,7 +198,7 @@ internal sealed partial class LythonRuntime
             using var facade = context.MemoryGovernor.ReserveTemporary(isText ? GzipTextFile.ShellBytes + ExecutionContext.ChunkedTextFileReadState.ShellBytes : 0, span);
             var binary = (GzipFileObject)await GzipFileClass.CreateAsync(new(nativeArguments, assigned), span, context, asynchronous).ConfigureAwait(false);
             if (!isText) return binary;
-            try { return new GzipTextFile(binary, encoding, errors, newline, requestedMode, context, span); }
+            try { return new GzipTextFile(binary, operation, encoding, errors, newline, requestedMode, context, span); }
             catch { await binary.CloseFromRuntimeAsync(context, span, asynchronous).ConfigureAwait(false); throw; }
         }
         public PyString RenderPython(PyRenderingContext context) => PyString.FromString(Name);

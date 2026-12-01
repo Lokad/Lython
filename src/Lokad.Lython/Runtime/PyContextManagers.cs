@@ -18,24 +18,27 @@ internal static class PyContextManagers
         {
             // Native providers publish fixed runtime methods, with no guest
             // instance lookup or descriptor hooks (for example gzip wrappers).
-            if (target is IPyDynamicAttributes native && native.TryGetMember("__enter__", out var nativeEnter) &&
-                native.TryGetMember("__exit__", out var nativeExit))
-                return new CallableContextManager(nativeEnter, nativeExit, span, context);
-            throw MissingProtocol(target, span);
+            if (target is not IPyDynamicAttributes native || !native.TryGetMember("__enter__", out var nativeEnter))
+                throw MissingProtocol(target, span);
+            if (!native.TryGetMember("__exit__", out var nativeExit))
+                throw MissingProtocol(target, span, missingExit: true);
+            return new CallableContextManager(nativeEnter, nativeExit, span, context);
         }
         if (!instance.Type.TryLookupInMro("__enter__", 0, out var enterSlot, out _)) throw MissingProtocol(target, span);
         // Special methods resolve on the type, bypassing instance attributes and
         // __getattribute__. Descriptor effects keep Python's enter/exit order.
         var enter = asynchronous ? await PyAttributeLookup.BindForInstanceAsync(instance, enterSlot, context, span).ConfigureAwait(false)
             : PyAttributeLookup.BindForInstance(instance, enterSlot, context, span);
-        if (!instance.Type.TryLookupInMro("__exit__", 0, out var exitSlot, out _)) throw MissingProtocol(target, span);
+        if (!instance.Type.TryLookupInMro("__exit__", 0, out var exitSlot, out _))
+            throw MissingProtocol(target, span, missingExit: true);
         var exit = asynchronous ? await PyAttributeLookup.BindForInstanceAsync(instance, exitSlot, context, span).ConfigureAwait(false)
             : PyAttributeLookup.BindForInstance(instance, exitSlot, context, span);
         return new CallableContextManager(enter, exit, span, context);
     }
 
-    private static LythonRuntimeException MissingProtocol(object target, LythonSourceSpan span)
-        => RuntimeErrors.Type("'" + RuntimeErrors.OperandTypeName(target) + "' object does not support the context manager protocol", span);
+    private static LythonRuntimeException MissingProtocol(object target, LythonSourceSpan span, bool missingExit = false)
+        => RuntimeErrors.Type("'" + RuntimeErrors.OperandTypeName(target) + "' object does not support the context manager protocol" +
+            (missingExit ? " (missed __exit__ method)" : ""), span);
 
     private sealed class CallableContextManager(object enter, object exit, LythonSourceSpan span,
         LythonRuntime.ExecutionContext context) : IPyAsyncContextManager
@@ -61,11 +64,11 @@ internal static class PyContextManagers
         }
     }
 
-    internal static ValueTask<object> EnterAsync(IPyContextManager manager, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+    internal static ValueTask<object> EnterAsync(IPyContextManager manager)
         => manager is IPyAsyncContextManager asyncManager ? asyncManager.EnterAsync() : ValueTask.FromResult(manager.Enter());
 
     internal static ValueTask<bool> ExitAsync(IPyContextManager manager, object exceptionType, object exceptionValue,
-        object traceback, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
+        object traceback)
         => manager is IPyAsyncContextManager asyncManager ? asyncManager.ExitAsync(exceptionType, exceptionValue, traceback)
             : ValueTask.FromResult(manager.Exit(exceptionType, exceptionValue, traceback));
 }

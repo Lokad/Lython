@@ -32,7 +32,7 @@ internal static partial class StaticContracts
         new(AbstractValueKind.Path, "mkdir", 0, 3, "LA3114", "Path.mkdir([mode][, parents][, exist_ok]) expects zero to three arguments.", parameterNames: ["mode", "parents", "exist_ok"]),
         new(AbstractValueKind.Path, "read_text", 0, 3, "LA3114", "Path.read_text([encoding][, errors][, newline]) expects zero to three arguments.", parameterNames: ["encoding", "errors", "newline"]),
         new(AbstractValueKind.Path, "open", 0, 5, "LA3114", "Path.open([mode][, buffering][, encoding][, errors][, newline]) expects zero to five arguments.", parameterNames: ["mode", "buffering", "encoding", "errors", "newline"]),
-        new(AbstractValueKind.Path, "write_text", 1, 4, "LA3114", "Path.write_text(text[, encoding][, errors][, newline]) expects one to four arguments.", parameterNames: ["text", "encoding", "errors", "newline"]),
+        new(AbstractValueKind.Path, "write_text", 1, 4, "LA3114", "Path.write_text(data[, encoding][, errors][, newline]) expects one to four arguments.", parameterNames: ["data", "encoding", "errors", "newline"]),
         new(AbstractValueKind.Path, "match", 1, 1, "LA3114", "Path.match(pattern) expects one argument.", parameterNames: ["pattern"]),
         new(AbstractValueKind.Path, "relative_to", 1, 1, "LA3114", "Path.relative_to(other) expects one argument.", parameterNames: ["other"]),
         new(AbstractValueKind.Path, "with_suffix", 1, 1, "LA3114", "Path.with_suffix(suffix) expects one argument.", parameterNames: ["suffix"]),

@@ -161,7 +161,8 @@ internal sealed partial class LythonRuntime
             }
             if (instruction.OpCode == ExecutableOpCode.EnterContextManager)
             {
-                var enteredContext = await PyContextManagers.EnterAsync(RequireContextManager(_execution.Stack.TakeValue(instruction.InputStart, instruction.ResultSlot), instruction.Span), instruction.Span, this).ConfigureAwait(false);
+                var manager = RequireContextManager(_execution.Stack.TakeValue(instruction.InputStart, instruction.ResultSlot), instruction.Span);
+                var enteredContext = await PyContextManagers.EnterAsync(manager).ConfigureAwait(false);
                 PublishInstructionResult(instruction, enteredContext);
                 return false;
             }
@@ -172,13 +173,13 @@ internal sealed partial class LythonRuntime
                     (pendingException.CleanupId ?? -1) == instruction.CleanupId)
                 {
                     if (await PyContextManagers.ExitAsync(manager, ResolvePythonExceptionType(exception, this),
-                        CreatePythonExceptionInstance(exception), PyNone.Instance, instruction.Span, this).ConfigureAwait(false))
+                        CreatePythonExceptionInstance(exception), PyNone.Instance).ConfigureAwait(false))
                     {
                         RestoreSuppressedCompletion();
                     }
                 }
-                else _ = await PyContextManagers.ExitAsync(manager, PyNone.Instance, PyNone.Instance, PyNone.Instance,
-                    instruction.Span, this).ConfigureAwait(false);
+                else _ = await PyContextManagers.ExitAsync(manager, PyNone.Instance, PyNone.Instance, PyNone.Instance)
+                    .ConfigureAwait(false);
                 return false;
             }
             throw new InvalidOperationException("Unexpected asynchronous context-manager instruction.");

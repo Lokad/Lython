@@ -20,14 +20,13 @@ internal sealed partial class LythonRuntime
         private readonly PyString _mode;
         private bool _closed, _bomWritten;
 
-        internal GzipTextFile(GzipFileObject binary, TextEncodingMode encoding, TextErrorMode errors,
+        internal GzipTextFile(GzipFileObject binary, FileOpenMode operation, TextEncodingMode encoding, TextErrorMode errors,
             TextNewlineMode newline, PyString mode, ExecutionContext context, LythonSourceSpan span)
         {
             using var shell = context.MemoryGovernor.ReserveTemporary(ShellBytes, span);
             _binary = binary; _services = context.State; _creationSpan = span;
             _encoding = encoding; _errors = errors; _newline = newline; _mode = mode;
-            binary.TryGetMember("mode", out var binaryMode);
-            if (((PyString)binaryMode!).AsString() == "rb")
+            if (operation == FileOpenMode.Read)
                 _reader = new(binary, context, encoding, errors, newline);
             context.State.UntrackOpenResource(binary);
             context.State.TrackOpenResource(this);
@@ -65,9 +64,11 @@ internal sealed partial class LythonRuntime
             };
             if (parameters is null) return false;
             var required = name is "write" or "writelines" or "seek" ? 1 : name == "__exit__" ? 3 : 0;
+            var positionalOnly = name is "read" or "readline" or "readlines" ? 1 : 0;
             value = BoundCallable.Create(
                 (args, span, context) => InvokeAsync(name, args, span, context, false).GetAwaiter().GetResult(),
-                LythonCallableSignature.Create("gzip text file." + name, parameters, required),
+                LythonCallableSignature.Create("gzip text file." + name, parameters, required, parameters.Length,
+                    LythonVariadicParameters.None, positionalOnly),
                 (args, span, context) => InvokeAsync(name, args, span, context, true));
             return true;
         }
@@ -81,6 +82,10 @@ internal sealed partial class LythonRuntime
                 return name == "close" ? PyNone.Instance : false;
             }
             context.CheckExecution(span);
+            // TextIOWrapper parses read arguments before checking its state.
+            var size = name is ("read" or "readline" or "readlines") && args.Length != 0 &&
+                (args[0] is not PyNone || name == "readline")
+                ? await CoerceIoIntegerAsync(args[0], span, context, asynchronous).ConfigureAwait(false) : -1;
             EnsureOpen(span);
             switch (name)
             {
@@ -104,13 +109,7 @@ internal sealed partial class LythonRuntime
                              await WriteAsync(item, context, span, false).ConfigureAwait(false);
                     return PyNone.Instance;
                 case "read": case "readline":
-                {
-                    if (name == "readline" && args.Length != 0 && args[0] is PyNone)
-                        throw RuntimeErrors.Type("None cannot be interpreted as an integer", span);
-                    var size = args.Length == 0 || args[0] is PyNone ? -1
-                        : await CoerceIoIntegerAsync(args[0], span, context, asynchronous).ConfigureAwait(false);
                     return await ReadAsync(size, name == "readline", context, span, asynchronous).ConfigureAwait(false);
-                }
                 case "__next__":
                 {
                     var line = await ReadAsync(-1, true, context, span, asynchronous).ConfigureAwait(false);
@@ -119,8 +118,6 @@ internal sealed partial class LythonRuntime
                 }
                 case "readlines":
                 {
-                    var hint = args.Length == 0 || args[0] is PyNone ? -1
-                        : await CoerceIoIntegerAsync(args[0], span, context, asynchronous).ConfigureAwait(false);
                     var lines = new PyList([], context.MemoryGovernor, span);
                     long consumed = 0;
                     while (true)
@@ -128,7 +125,7 @@ internal sealed partial class LythonRuntime
                         var line = await ReadAsync(-1, true, context, span, asynchronous).ConfigureAwait(false);
                         if (line.ByteLength == 0) break;
                         lines.Add(line); consumed += line.Length;
-                        if (hint > 0 && consumed > hint) break;
+                        if (size > 0 && consumed > size) break;
                     }
                     return lines;
                 }

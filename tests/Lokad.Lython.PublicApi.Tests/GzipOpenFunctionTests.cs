@@ -122,6 +122,64 @@ with gzip.open("/repo/data.gz", "rt") as reader:
     }
 
     [Fact]
+    public async Task TextReadArgumentsArePositionalAndValidatedBeforeClosedState()
+    {
+        using var script = new LythonEngine().Compile("""
+            import gzip
+            events = []
+            class Index:
+                def __index__(self):
+                    events.append('index')
+                    return 1
+            def reject(method, **kwargs):
+                try:
+                    method(**kwargs)
+                except TypeError:
+                    return
+                raise AssertionError('keyword accepted')
+
+            with gzip.open('data.gz', 'rt') as source:
+                reject(source.read, size=1)
+                reject(source.readline, size=1)
+                reject(source.readlines, hint=1)
+                assert source.tell() == 0
+                assert source.read(None) == 'hello'
+            with gzip.open('data.gz', 'rt') as source:
+                assert source.readlines(None) == ['hello']
+            for method in [source.read, source.readline, source.readlines]:
+                try:
+                    method(Index())
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('read after close accepted')
+            assert events == ['index', 'index', 'index']
+            try:
+                source.readline(None)
+            except TypeError:
+                pass
+            else:
+                raise AssertionError('readline accepted None')
+            with gzip.open('data.gz', 'rb') as binary:
+                assert binary.read(size=1) == b'h'
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+
+        var synchronous = new MockLythonHost("/repo");
+        synchronous.SeedBytes("/repo/data.gz", PythonHelloGzip);
+        using (var result = script.Run(synchronous))
+            Assert.True(result.Success, Describe(result));
+        Assert.Equal(3, synchronous.ClosedFileCount);
+
+        var asynchronous = new DelayedLythonHost("/repo");
+        asynchronous.SeedBytes("/repo/data.gz", PythonHelloGzip);
+        using (var result = await script.RunAsync(asynchronous))
+            Assert.True(result.Success, Describe(result));
+        Assert.Equal(3, asynchronous.ClosedFileCount);
+        Assert.True(asynchronous.CompletedAsynchronously > 0);
+    }
+
+    [Fact]
     public async Task AsyncOpenHonorsRunCancellation()
     {
         var host = new DelayedLythonHost("/repo");
