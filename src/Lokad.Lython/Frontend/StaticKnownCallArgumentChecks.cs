@@ -338,6 +338,12 @@ internal static class StaticKnownCallArgumentChecks
             return false;
         }
 
+        if (value.Kind == AbstractValueKind.MaybeNone)
+        {
+            var nonNone = value.RequireNestedValue();
+            if (IsUnknown(nonNone) || accepts(nonNone) || accepts(AbstractValue.None(value.Span))) return false;
+        }
+
         AddDiagnostic(diagnostics, "LA3158", message, DiagnosticSpan(expression, value));
         return true;
     }

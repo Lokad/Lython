@@ -121,6 +121,29 @@ public sealed class ItertoolsArgumentProtocolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ProductRejectsUnknownKeywordsBeforeCoercingRepeat(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from itertools import product
+            class Repeat:
+                def __index__(self):
+                    print('index')
+                    return 2
+            def attempt(options):
+                try: product([1], **options)
+                except TypeError: print('type')
+            attempt({'repeat': Repeat(), 'unexpected': 1})
+            attempt({'unexpected': 1, 'repeat': Repeat()})
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("type\ntype\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RefusedIndexHookCannotResumeGuestWork(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

@@ -49,6 +49,29 @@ public sealed class BinaryFileCompatibilityTests
         Assert.Equal(write ? [] : new byte[] { 1, 2, 3 }, host.ReadBytes("/blob"));
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task ReadlinesCoercesHintBeforeCheckingStreamState(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            class Hint:
+                def __index__(self):
+                    print('index')
+                    return 1
+            def attempt(file):
+                for hint in ('bad', Hint()):
+                    try: file.readlines(hint)
+                    except Exception as error: print(type(error).__name__)
+            with open('output.bin', 'wb') as file:
+                attempt(file)
+            attempt(file)
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("TypeError\nindex\nUnsupportedOperation\nTypeError\nindex\nValueError\n", result.StandardOutput);
+    }
+
     [Fact]
     public async Task HostWriteFailurePreservesExistingBytes()
     {

@@ -60,9 +60,9 @@ internal sealed partial class LythonRuntime
                     }
                     case "readlines":
                     {
-                        EnsureReadable(span);
                         var hint = args.Length == 0 || args[0] is PyNone ? -1
                             : await CoerceIoIntegerAsync(args[0], span, context, asynchronous).ConfigureAwait(false);
+                        EnsureReadable(span);
                         var result = new PyList([], context.MemoryGovernor, span);
                         long consumed = 0;
                         while (true)

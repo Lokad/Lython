@@ -4,6 +4,30 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class GzipFileProtocolCompatibilityTests
 {
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task ReadlinesCoercesHintBeforeCheckingStreamState(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import gzip, io
+            class Hint:
+                def __index__(self):
+                    print('index')
+                    return 1
+            def attempt(file):
+                for hint in ('bad', Hint()):
+                    try: file.readlines(hint)
+                    except Exception as error: print(type(error).__name__)
+            with gzip.GzipFile(fileobj=io.BytesIO(), mode='wb', mtime=0) as file:
+                attempt(file)
+            attempt(file)
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("TypeError\nindex\nUnsupportedOperation\nTypeError\nindex\nValueError\n", result.StandardOutput);
+    }
+
     public static IEnumerable<object[]> PythonControls()
     {
         yield return new object[] { "gzipfile-optional-header-fields", "import gzip,io\nmember=bytes.fromhex('1f8b08007b00000002ff4bcc29c848e44a4a2d49e402006e50306e0b000000')\nheader=member[:3]+bytes([30])+member[4:10]\ndata=header+b'\\x03\\x00abcname\\x00comment\\x00\\x00\\x00'+member[10:]\nreader=gzip.GzipFile(fileobj=io.BytesIO(data))\nprint(reader.read(0),reader.mtime)\nprint(reader.read(),reader.mtime,reader.tell())\nreader.close()\n", "b'' None\nb'alpha\\nbeta\\n' 123 11\n" };

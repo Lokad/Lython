@@ -51,7 +51,7 @@ internal static class StaticAbstractFacts
             : AbstractValueTraitFacts.Has(value.Kind, AbstractValueTraits.DefinitelyNonCallable);
 
     public static bool IsDefinitelyKnownLiteral(ExpressionSyntax expression, AbstractState bindings)
-        => StaticAbstractValueResolver.IsDefinitelyKnownLiteral(expression, bindings);
+        => StaticAbstractValueResolver.TryResolveKnownValue(expression, bindings, out _);
 
     public static bool IsDefinitelyKnownNonCallableLiteral(ExpressionSyntax expression, AbstractState bindings)
         => StaticAbstractValueResolver.TryResolveKnownValue(expression, bindings, out var value) &&

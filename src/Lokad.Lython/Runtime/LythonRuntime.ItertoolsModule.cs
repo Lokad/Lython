@@ -250,18 +250,18 @@ internal sealed partial class LythonRuntime
     private static async ValueTask<(int Count, long Repeat)> BindProductAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
         var count = 0;
-        long repeat = 1;
+        object? repeatArgument = null;
         foreach (var argument in arguments)
         {
             context.CheckExecution(span);
             if (argument.IsPositional) count++;
-            else if (argument.KeywordName == "repeat")
-            {
-                repeat = await CoerceItertoolsIndexAsync(argument.Value, span, context, asynchronous).ConfigureAwait(false);
-                if (repeat < 0) throw new LythonRuntimeException("ValueError", "repeat argument cannot be negative", span);
-            }
+            else if (argument.KeywordName == "repeat") repeatArgument = argument.Value;
             else throw new LythonRuntimeException("TypeError", "itertools.product(...) only supports the keyword argument repeat=.", span);
         }
+
+        var repeat = repeatArgument is null ? 1
+            : await CoerceItertoolsIndexAsync(repeatArgument, span, context, asynchronous).ConfigureAwait(false);
+        if (repeat < 0) throw new LythonRuntimeException("ValueError", "repeat argument cannot be negative", span);
 
         // CPython checks ssize_t multiplication before consuming any input.
         if (count != 0 && repeat > long.MaxValue / count)
@@ -282,7 +282,7 @@ internal sealed partial class LythonRuntime
             var index = 0;
             foreach (var argument in arguments)
                 if (argument.IsPositional) pools[index++] = MaterializeSequence(argument.Value, span, context);
-            return CreateProduct(pools, repeat, span, context);
+            return CreateProductFromPools(pools, repeat, table, span, context);
         }
         catch
         {
@@ -302,13 +302,22 @@ internal sealed partial class LythonRuntime
             var index = 0;
             foreach (var argument in arguments)
                 if (argument.IsPositional) pools[index++] = await MaterializeItSequenceAsync(argument.Value, span, context).ConfigureAwait(false);
-            return CreateProduct(pools, repeat, span, context);
+            return CreateProductFromPools(pools, repeat, table, span, context);
         }
         catch
         {
             foreach (var pool in pools) pool?.DiscardUnpublishedStorage();
             throw;
         }
+    }
+
+    private static PyProductIterator CreateProductFromPools(PyList[] pools, long repeat,
+        MemoryGovernor.TemporaryMemoryReservation table, LythonSourceSpan span, ExecutionContext context)
+    {
+        if (repeat != 1) return CreateProduct(pools, repeat, span, context);
+        var result = new PyProductIterator(pools, context.MemoryGovernor, span, context);
+        table.Commit(PyCombinatoricOwnership.PoolArrayBytes(pools.Length));
+        return result;
     }
 
     private static PyProductIterator CreateProduct(IReadOnlyList<PyList> pools, long repeat, LythonSourceSpan span, ExecutionContext context)

@@ -89,18 +89,6 @@ internal static partial class StaticAbstractValueResolver
         return false;
     }
 
-    public static bool IsDefinitelyKnownLiteral(ExpressionSyntax expression, AbstractState bindings)
-        => TryResolveKnownValue(expression, bindings, out _);
-
-    public static bool IsDefinitelyKnownNonStringLiteral(ExpressionSyntax expression, AbstractState bindings)
-        => TryResolveKnownValue(expression, bindings, out var value) &&
-           value.IsLiteralLike &&
-           value.Kind != AbstractValueKind.String &&
-           value.Kind != AbstractValueKind.None;
-
-    public static bool IsDefinitelyKnownNonStringLike(ExpressionSyntax expression, AbstractState bindings)
-        => TryResolve(expression, bindings, out var value) && value.IsDefinitelyNonStringLike;
-
     public static bool IsDefinitelyKnownNonIterableLiteral(ExpressionSyntax expression, AbstractState bindings)
         => IsDefinitelyKnownNonIterableLiteral(ResolveOrUnknown(expression, bindings));
 

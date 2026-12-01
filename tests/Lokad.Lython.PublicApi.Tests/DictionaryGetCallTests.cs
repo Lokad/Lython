@@ -10,6 +10,7 @@ public sealed class DictionaryGetCallTests
         { "d={'zero':0,'false':False,'none':None}\nprint(d.get('zero',9),d.get('false',9),d.get('none',9),d.get('missing'),d.get('missing',7))", "0 False None None 7\n" },
         { "d={1:'number',(2,3):'tuple'}\nprint(d.get(True),d.get((2,3)),d.get(4,9))", "number tuple 9\n" },
         { "def f(key):\n    d={'present':'ok'}\n    return d.get(key).upper(),d.setdefault(key).upper()\nprint(f('present'))\nprint({(2,3):'tuple'}.get((2,3)).upper())", "('OK', 'OK')\nTUPLE\n" },
+        { "import json\ndef read(key):\n    d={'present':'7'}\n    return json.loads(d.get(key))\nprint(read('present'))\ntry: read('missing')\nexcept TypeError: print('type')", "7\ntype\n" },
         { "def f(key):\n    d={'present':1}\n    return d.pop(key,'miss').upper()\nprint(f('absent'))", "MISS\n" },
         { "d={}\ndef fallback():\n    print('default')\n    return 7\ntry: d.get([],fallback())\nexcept TypeError: print('unhashable')\nprint(d)", "default\nunhashable\n{}\n" },
         { "d={}\ndef argument():\n    print('argument')\n    return 'x'\ntry: d.get(key=argument())\nexcept TypeError: print('keyword')\ntry: d.get('x',default=7)\nexcept TypeError: print('keyword')\nprint(d)", "argument\nkeyword\nkeyword\n{}\n" },
@@ -26,6 +27,21 @@ public sealed class DictionaryGetCallTests
         { "d={}\nfallback=[]\nvalue=d.get('x',fallback)\nfallback.append(7)\nprint(value is fallback,value)\nd={'x':9}\nprint(d.get is d.get,d.get.__self__ is d)", "True [7]\nFalse True\n" },
         { "def produce(d):\n    yield d.get('x')\n    yield d.get('y',7)\nprint(list(produce({'x':3})))", "[3, 7]\n" },
     };
+
+    [Theory]
+    [InlineData("None")]
+    [InlineData("d.get(key)")]
+    public void DefiniteJsonArgumentErrorsSurviveOptionalLookup(string argument)
+    {
+        using var script = new LythonEngine().Compile($$"""
+            import json
+            def read(key):
+                d = {'present': 7}
+                return json.loads({{argument}})
+            """);
+        Assert.False(script.IsValid);
+        Assert.Contains(script.Diagnostics, diagnostic => diagnostic.Code == "LA3158");
+    }
 
     [Theory]
     [MemberData(nameof(Programs))]
