@@ -542,7 +542,7 @@ internal sealed partial class LythonRuntime
 
         if (source is PyChainMap chainMap)
         {
-            foreach (var key in chainMap.BuildMergedKeys())
+            foreach (var key in chainMap.EnumerateMappingKeys(context, span))
             {
                 context.CheckExecution(span);
                 target.SetItem(key, chainMap.GetSubscript(key, span));

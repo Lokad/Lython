@@ -6,20 +6,14 @@ internal static class StaticAnalyzer
     {
         if (hasScopeDirectives)
         {
-            CheckAdmissionAndCancellation(context);
+            context.CheckExecution();
             StaticScopeDirectiveDiagnostics.Analyze(context);
         }
-        CheckAdmissionAndCancellation(context);
+        context.CheckExecution();
         StaticAbstractInterpreter.Analyze(context);
-        CheckAdmissionAndCancellation(context);
+        context.CheckExecution();
         StaticNameBindingDiagnostics.Analyze(context);
-        CheckAdmissionAndCancellation(context);
+        context.CheckExecution();
         return context.Diagnostics;
-    }
-
-    private static void CheckAdmissionAndCancellation(StaticAnalysisContext context)
-    {
-        context.MemoryGovernor?.ThrowIfAdmissionFailed();
-        PythonTokenization.CheckCancellation(context.CancellationToken, 0);
     }
 }

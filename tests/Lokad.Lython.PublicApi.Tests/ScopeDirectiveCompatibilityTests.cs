@@ -298,6 +298,9 @@ __lython_file.close()
     [InlineData("def f():\n    try:\n        raise ValueError(\"x\")\n    except ValueError as value:\n        pass\n    global value\n", "LA3206")]
     [InlineData("def f():\n    match {\"x\": 1}:\n        case {\"x\": value}:\n            pass\n    global value\n", "LA3206")]
     [InlineData("def f():\n    if (value := 1):\n        pass\n    global value\n", "LA3206")]
+    [InlineData("def f():\n    items = [value for value in value]\n    global value\n", "LA3206")]
+    [InlineData("def f():\n    items = [(value := item) for item in [3]]\n    global value\n", "LA3206")]
+    [InlineData("def f():\n    read = lambda default=value: default\n    global value\n", "LA3206")]
     public void InvalidScopeDirectives_ReportStaticDiagnostics(string source, string code)
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
@@ -315,6 +318,41 @@ __lython_file.close()
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
 
         Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NestedExpressionScopesDoNotCountAsPriorUses(bool asynchronous)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+value = 7
+
+def global_read():
+    local_items = [value for value in [3]]
+    free_items = [value for item in [3]]
+    deferred = (value for item in [3])
+    read = lambda: value
+    global value
+    print(local_items, free_items, list(deferred), read())
+
+def outer():
+    items = [8]
+    def inner():
+        nested = [[item for item in items] for items in [[4]]]
+        nonlocal items
+        print(nested, items)
+    inner()
+
+global_read()
+outer()
+""");
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+
+        Assert.True(result.Success, DescribeFailure(result));
+        Assert.Equal("[3] [7] [7] 7\n[[4]] [8]\n", result.StandardOutput);
     }
 
     private static string DescribeFailure(LythonExecutionResult result)

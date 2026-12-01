@@ -387,22 +387,22 @@ internal static class StaticScopeDirectiveDiagnostics
 
     private static void CollectSeenNames(ExpressionSyntax expression, HashSet<string> names)
     {
-        if (expression is LambdaExpressionSyntax)
-        {
-            return;
-        }
-
         switch (expression)
         {
+            case LambdaExpressionSyntax lambda:
+                foreach (var parameter in lambda.Parameters)
+                    if (parameter.DefaultValue is { } value) CollectSeenNames(value, names);
+                return;
+            case ComprehensionExpressionSyntax comprehension:
+                // Only the first iterable's reads and outward assignments belong to this scope.
+                CollectSeenNames(comprehension.Clauses[0].Iterable, names);
+                ScopeDirectiveFactsCollector.CollectExpressionBindings(comprehension, names);
+                return;
             case IdentifierExpressionSyntax identifier:
                 names.Add(identifier.Name);
                 break;
             case AssignmentExpressionSyntax assignment:
                 names.Add(assignment.Name);
-                break;
-            case ComprehensionExpressionSyntax { PreparedScopeFacts: { } facts }:
-                // The expression traversal below also visits target reads.
-                names.UnionWith(facts.LocalNames);
                 break;
         }
 

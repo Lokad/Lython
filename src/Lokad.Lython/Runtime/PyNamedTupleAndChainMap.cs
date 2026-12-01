@@ -1029,6 +1029,7 @@ internal sealed class PyChainMap : IMutablePySubscriptableValue, IDeletablePySub
                     PyDict dict => dict,
                     PyCounter counter => counter.InnerDict,
                     PyDefaultDict defaults => defaults.InnerDict,
+                    PyMappingProxy proxy => proxy.Dictionary,
                     _ => throw new InvalidOperationException("Unsupported native ChainMap source.")
                 };
                 merged.AddKeysFrom(dictionary, context, span);

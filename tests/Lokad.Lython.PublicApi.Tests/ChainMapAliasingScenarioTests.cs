@@ -308,4 +308,41 @@ public sealed class ChainMapAliasingScenarioTests
         Assert.True(result.Success, result.Failure?.Message);
         Assert.Equal(new List<object?> { true, new List<object?> { "a", "b" } }, result.ReturnValue);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MappingProxyLayerStaysLiveThroughIterationAndDictionaryUpdates(bool asynchronous)
+    {
+        var script = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+            from collections import ChainMap
+            class Record:
+                b = 2
+            proxy = Record.__dict__
+            chain = ChainMap(proxy, {"a": 1, "b": 0})
+            Record.b = 4
+            Record.c = 3
+
+            def selected_keys(mapping):
+                return [key for key in mapping if key in ("a", "b", "c")]
+
+            copied = dict(chain)
+            updated = {"a": -1}
+            updated.update(chain)
+            return [chain.maps[0] is proxy, [chain["b"], copied["b"], updated["b"]],
+                    selected_keys(chain), selected_keys(copied), selected_keys(updated)]
+            """);
+        Assert.True(script.IsValid);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal(new List<object?>
+        {
+            true,
+            new List<object?> { new BigInteger(4), new BigInteger(4), new BigInteger(4) },
+            new List<object?> { "a", "b", "c" },
+            new List<object?> { "a", "b", "c" },
+            new List<object?> { "a", "b", "c" },
+        }, result.ReturnValue);
+    }
 }
