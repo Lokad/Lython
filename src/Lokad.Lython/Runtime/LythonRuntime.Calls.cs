@@ -1880,9 +1880,8 @@ internal sealed partial class LythonRuntime
     // Shared choke point for builtin classmethods and staticmethods: only the
     // modeled (owner, member) pairs serve wrappers, so every other miss keeps
     // the shared missing-member error.
-    private static bool TryGetBuiltinTypeMethod(object owner, string ownerName, string memberName, [MaybeNullWhen(false)] out object value)
+    private static bool TryGetBuiltinTypeMethod(string ownerName, string memberName, [MaybeNullWhen(false)] out object value)
     {
-        _ = owner;
         value = (ownerName, memberName) switch
         {
             ("dict", "fromkeys") => new BuiltinTypeMethod(ownerName, memberName, bindsOwner: true, DictFromKeys, DictFromKeysAsync),
@@ -1926,14 +1925,9 @@ internal sealed partial class LythonRuntime
         return positional;
     }
 
-    private static object DictFromKeys(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    private static void ValidateDictFromKeysArguments(CallArgumentValue[] arguments, LythonSourceSpan span)
     {
         RejectKeywordArguments("dict.fromkeys", arguments, span);
-        return DictFromKeysPositional(PositionalArguments(arguments), span, context);
-    }
-
-    private static object DictFromKeysPositional(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
         if (arguments.Length < 1)
         {
             throw new LythonRuntimeException("TypeError", "fromkeys expected at least 1 argument, got 0", span);
@@ -1943,38 +1937,16 @@ internal sealed partial class LythonRuntime
         {
             throw new LythonRuntimeException("TypeError", "fromkeys expected at most 2 arguments, got " + arguments.Length, span);
         }
+    }
 
-        var value = arguments.Length == 2 ? arguments[1] : PyNone.Instance;
+    private static object DictFromKeys(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
+    {
+        ValidateDictFromKeysArguments(arguments, span);
+        var value = arguments.Length == 2 ? arguments[1].Value : PyNone.Instance;
         var result = new PyDict(context.MemoryGovernor, span);
         using var _ambientScope = PyStructuralGuard.PushAmbient(context, span);
-        foreach (var key in PyIteration.Cursor.Create(arguments[0], span, context))
+        foreach (var key in PyIteration.Cursor.Create(arguments[0].Value, span, context))
         {
-            result.SetItem(ValidateDictionaryKey(key, span), value);
-        }
-
-        context.CheckExecution(span);
-        return result;
-    }
-
-    private static async ValueTask<object> DictFromKeysPositionalAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
-    {
-        // Async twin: keys await each pull while validation and insertion
-        // stay identical to the streaming sync path above.
-        if (arguments.Length < 1)
-        {
-            throw new LythonRuntimeException("TypeError", "fromkeys expected at least 1 argument, got 0", span);
-        }
-
-        if (arguments.Length > 2)
-        {
-            throw new LythonRuntimeException("TypeError", "fromkeys expected at most 2 arguments, got " + arguments.Length, span);
-        }
-
-        var value = arguments.Length == 2 ? arguments[1] : PyNone.Instance;
-        var result = new PyDict(context.MemoryGovernor, span);
-        await foreach (var key in PyIteration.Cursor.ForAsyncEnumeration(arguments[0], span, context).ConfigureAwait(false))
-        {
-            using var ambient = PyStructuralGuard.PushAmbient(context, span);
             result.SetItem(ValidateDictionaryKey(key, span), value);
         }
 
@@ -1984,8 +1956,17 @@ internal sealed partial class LythonRuntime
 
     private static async ValueTask<object> DictFromKeysAsync(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
     {
-        RejectKeywordArguments("dict.fromkeys", arguments, span);
-        return await DictFromKeysPositionalAsync(PositionalArguments(arguments), span, context).ConfigureAwait(false);
+        ValidateDictFromKeysArguments(arguments, span);
+        var value = arguments.Length == 2 ? arguments[1].Value : PyNone.Instance;
+        var result = new PyDict(context.MemoryGovernor, span);
+        await foreach (var key in PyIteration.Cursor.ForAsyncEnumeration(arguments[0].Value, span, context).ConfigureAwait(false))
+        {
+            using var ambient = PyStructuralGuard.PushAmbient(context, span);
+            result.SetItem(ValidateDictionaryKey(key, span), value);
+        }
+
+        context.CheckExecution(span);
+        return result;
     }
 
     private static object BytesFromHex(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -3070,7 +3051,7 @@ internal sealed partial class LythonRuntime
             // bytes.fromhex) and staticmethods (str.maketrans) like CPython
             // through one shared choke. It runs before the unbound
             // descriptors because the instance tables serve both shapes.
-            if (TryGetBuiltinTypeMethod(this, Signature.Name, name, out value))
+            if (TryGetBuiltinTypeMethod(Signature.Name, name, out value))
             {
                 return true;
             }
@@ -3644,7 +3625,7 @@ internal sealed partial class LythonRuntime
             // dict.fromkeys rides the shared classmethod choke like the
             // builtin constructors above. It runs before the unbound
             // descriptors because the instance table serves both shapes.
-            if (TryGetBuiltinTypeMethod(this, Name, name, out value))
+            if (TryGetBuiltinTypeMethod(Name, name, out value))
             {
                 return true;
             }

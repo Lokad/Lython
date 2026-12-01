@@ -267,11 +267,13 @@ public sealed class DelayedHostCompositionTests
             "3|1|4|1|5");
     }
 
-    [Fact]
-    public async Task FromKeysOverSuspendingIteratorComposes()
+    [Theory]
+    [InlineData("dict")]
+    [InlineData("{}")]
+    public async Task FromKeysOverSuspendingIteratorComposes(string receiver)
     {
         await AssertAsyncMatchesSync(
-            "with open(\"/r.txt\") as f:\n    return len(dict.fromkeys(f))\n",
+            $"with open(\"/r.txt\") as f:\n    return len({receiver}.fromkeys(f))\n",
             new BigInteger(4));
     }
 

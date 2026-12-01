@@ -250,35 +250,11 @@ internal static class StaticCollectionContractFamily
 
     private static void AnalyzeDictUpdateCall(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        if (!arguments.TryGetValue(0, "mapping", out var mappingExpression))
-        {
-            return;
-        }
+        if (arguments.PositionalCount == 0) return;
 
-        if (StaticAbstractValueResolver.TryResolve(mappingExpression, bindings, out var value))
-        {
-            if (value.Kind == AbstractValueKind.List || value.Kind == AbstractValueKind.Tuple || value.Kind == AbstractValueKind.Set ||
-                value.Kind == AbstractValueKind.CollectionsDeque)
-            {
-                // Pair sequences validate their elements at runtime like CPython.
-                return;
-            }
-
-            if (value.Kind != AbstractValueKind.Unknown && value.Kind != AbstractValueKind.Dict &&
-                value.Kind != AbstractValueKind.CollectionsDefaultDict && value.Kind != AbstractValueKind.CollectionsCounter &&
-                value.Kind != AbstractValueKind.CollectionsChainMap)
-            {
-                AddDiagnostic(diagnostics, "LA3104", "dict.update(mapping) expects one dictionary argument.", mappingExpression.Span);
-                return;
-            }
-        }
-
-        if (StaticAbstractFacts.IsDefinitelyKnownLiteral(mappingExpression, bindings) &&
-            (!StaticAbstractValueResolver.TryResolveKnownValue(mappingExpression, bindings, out var knownValue) ||
-             (knownValue.Kind != AbstractValueKind.Dict && knownValue.Kind != AbstractValueKind.Set)))
-        {
-            AddDiagnostic(diagnostics, "LA3104", "dict.update(mapping) expects one dictionary argument.", mappingExpression.Span);
-        }
+        var source = arguments.GetPositional(0);
+        if (StaticAbstractFacts.IsDefinitelyNonIterable(arguments.ResolvePositionalValue(0, bindings, source)))
+            AddDiagnostic(diagnostics, "LA3104", "dict.update() expects a mapping or an iterable of key-value pairs.", source.Span);
     }
 
 }

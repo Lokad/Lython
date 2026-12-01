@@ -2073,6 +2073,9 @@ internal sealed partial class LythonRuntime
                 value = method.Bind(dict);
                 return true;
             }
+            if (name == "fromkeys")
+                return TryGetBuiltinTypeMethod("dict", name, out value);
+
             value = name switch
             {
                 "update" => new RawBoundCallable((arguments, span, context) => UpdateDictionary(dict, arguments, span, context), async (arguments, span, context) => await UpdateDictionaryAsync(dict, arguments, span, context).ConfigureAwait(false)) { BoundName = "dict.update", BoundReceiver = dict },
@@ -2126,7 +2129,6 @@ internal sealed partial class LythonRuntime
                     receiver.Clear();
                     return PyNone.Instance;
                 }),
-                "fromkeys" => new BuiltinTypeMethod("dict", "fromkeys", bindsOwner: true, DictFromKeys),
                 "__iter__" => BoundCallable.CreateNoArguments(dict, "dict.__iter__", static (receiver, span, context) =>
                 {
                     PyIteratorBase.ChargeIteratorValue(context.MemoryGovernor, span);

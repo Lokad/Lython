@@ -117,19 +117,13 @@ internal sealed partial class LythonRuntime
             return (position, line, lineStart);
         }
 
-        internal static object InvokeJsonCallback(object callable, object argument, ExecutionContext context, LythonSourceSpan span)
-        {
-            var result = InvokeCallableTarget(callable, span, span, context, [CallArgumentValue.Positional(argument)]);
-            return result;
-        }
-
         // The parser/encoder caller owns frame and scratch cleanup through its
         // await. This helper forwards the operation without another state machine.
         internal static ValueTask<object> InvokeJsonCallbackCoreAsync(object callable, object argument, ExecutionContext context, LythonSourceSpan span, bool asynchronous)
             => asynchronous
                 ? InvokeCallableTargetAsync(callable, span, span, context,
                     () => ValueTask.FromResult(new[] { CallArgumentValue.Positional(argument) }))
-                : new(InvokeJsonCallback(callable, argument, context, span));
+                : new(InvokeCallableTarget(callable, span, span, context, [CallArgumentValue.Positional(argument)]));
 
         internal static object? OptionalJsonValue(object value) => value is PyNone ? null : value;
 
@@ -205,32 +199,6 @@ internal sealed partial class LythonRuntime
         {
             Dump,
             Dumps
-        }
-
-
-        private sealed class UnsupportedJsonClassFactory : ICallable, INamedRuntimeCallable, IPyRenderableValue
-        {
-            public UnsupportedJsonClassFactory(string name)
-            {
-                Name = name;
-            }
-
-            public string Name { get; }
-
-            public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, ExecutionContext context)
-            {
-                _ = arguments;
-                context.CheckExecution(span);
-                throw new LythonRuntimeException("NotImplementedError", $"{Name} custom classes are not supported by Lython's JSON subset.", span);
-            }
-
-            public PyString RenderPython(PyRenderingContext context)
-            {
-                _ = context;
-                return PyString.FromString("<class '" + Name + "'>");
-            }
-
-            public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
         }
 
     }

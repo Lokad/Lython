@@ -94,7 +94,7 @@ internal static partial class StaticContracts
         new(AbstractValueKind.Dict, "keys", 0, 0, "LA3127", "dict.keys() expects no arguments."),
         new(AbstractValueKind.Dict, "values", 0, 0, "LA3128", "dict.values() expects no arguments."),
         new(AbstractValueKind.Dict, "items", 0, 0, "LA3129", "dict.items() expects no arguments."),
-        new(AbstractValueKind.Dict, "update", 0, ArgumentCountLimit.Unbounded, "LA3130", "dict.update([mapping]) expects zero or one mapping argument.", StaticMutationKind.MutatesReceiver, ["mapping"], allowsExtraKeywords: true),
+        new(AbstractValueKind.Dict, "update", "LA3130", "dict.update() expects at most one positional argument.", StaticMutationKind.MutatesReceiver, MappingUpdateShape),
         new(AbstractValueKind.Dict, "pop", 1, 2, "LA3131", "dict.pop(key[, default]) expects one key and an optional default.", StaticMutationKind.MutatesReceiver, ["key", "default"]),
         new(AbstractValueKind.Dict, "popitem", 0, 0, "LA3168", "dict.popitem() expects no arguments.", StaticMutationKind.MutatesReceiver),
         new(AbstractValueKind.Dict, "copy", 0, 0, "LA3132", "dict.copy() expects no arguments."),

@@ -4,6 +4,10 @@ namespace Lokad.Lython.Frontend;
 
 internal static partial class StaticContracts
 {
+    private static readonly StaticCallShapeContract MappingUpdateShape = new(
+        LythonCallableSignature.Create("dict.update", ["other"], requiredCount: 0, maximumPositionalArgumentCount: 1,
+            variadicParameters: LythonVariadicParameters.Keywords, positionalOnlyCount: 1));
+
     private static StaticCallableContract[] CreateCoreCallableContracts() =>
     [
         new(AbstractValueKind.Path, "__fspath__", 0, 0, "LA3114", "Path.__fspath__() expects no arguments."),
@@ -99,7 +103,7 @@ internal static partial class StaticContracts
         new(AbstractValueKind.CollectionsDefaultDict, "__ge__", 1, 1, "LA3114", "defaultdict.__ge__(value) expects one argument.", parameterNames: ["value"]),
         new(AbstractValueKind.CollectionsDefaultDict, "__reversed__", 0, 0, "LA3114", "defaultdict.__reversed__() expects no arguments."),
         new(AbstractValueKind.CollectionsDefaultDict, "clear", 0, 0, "LA3114", "defaultdict.clear() expects no arguments.", StaticMutationKind.MutatesReceiver),
-        new(AbstractValueKind.CollectionsDefaultDict, "update", 0, ArgumentCountLimit.Unbounded, "LA3114", "defaultdict.update([mapping]) expects zero or one mapping argument.", StaticMutationKind.MutatesReceiver, ["mapping"], allowsExtraKeywords: true),
+        new(AbstractValueKind.CollectionsDefaultDict, "update", "LA3114", "defaultdict.update() expects at most one positional argument.", StaticMutationKind.MutatesReceiver, MappingUpdateShape),
         new(AbstractValueKind.CollectionsDefaultDict, "pop", 1, 2, "LA3114", "defaultdict.pop(key[, default]) expects one key and an optional default.", StaticMutationKind.MutatesReceiver, ["key", "default"]),
         new(AbstractValueKind.CollectionsDefaultDict, "popitem", 0, 0, "LA3114", "defaultdict.popitem() expects no arguments.", StaticMutationKind.MutatesReceiver),
         new(AbstractValueKind.CollectionsCounter, "get", 1, 2, "LA3114", "Counter.get(key[, default]) expects one or two arguments.", parameterNames: ["key", "default"]),
@@ -168,9 +172,7 @@ internal static partial class StaticContracts
         new(AbstractValueKind.CollectionsChainMap, "items", 0, 0, "LA3114", "ChainMap.items() expects no arguments."),
         new(AbstractValueKind.CollectionsChainMap, "new_child", 0, 1, "LA3114", "ChainMap.new_child([m]) expects zero or one argument.", parameterNames: ["m"]),
         new(AbstractValueKind.CollectionsChainMap, "copy", 0, 0, "LA3114", "ChainMap.copy() expects no arguments."),
-        new(AbstractValueKind.CollectionsChainMap, "update", "LA3114", "ChainMap.update() expects at most one positional argument.",
-            StaticMutationKind.MutatesReceiver, new(LythonCallableSignature.Create("ChainMap.update", ["other"],
-                requiredCount: 0, maximumPositionalArgumentCount: 1, variadicParameters: LythonVariadicParameters.Keywords, positionalOnlyCount: 1))),
+        new(AbstractValueKind.CollectionsChainMap, "update", "LA3114", "ChainMap.update() expects at most one positional argument.", StaticMutationKind.MutatesReceiver, MappingUpdateShape),
         new(AbstractValueKind.CollectionsChainMap, "pop", 1, 2, "LA3114", "ChainMap.pop(key[, default]) expects one key and an optional default.", StaticMutationKind.MutatesReceiver, parameterNames: ["key", "default"]),
     ];
 }
