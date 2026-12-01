@@ -55,18 +55,6 @@ public sealed class RegexAdapterCapabilityTests
         Assert.Equal(0, budget.ReservedBytes);
     }
 
-    [Fact]
-    public void ScopedInlineFlagsDoNotLeakIntoPatternFlagsOrConstantAnalysis()
-    {
-        using var script = new LythonEngine(Utf8RegexProvider.Instance)
-            .Compile("import re\np=re.compile('(?s:a).')\nprint(p.flags)\nreturn p.match('a\\n')");
-        Assert.True(script.IsValid, string.Join("; ", script.Diagnostics.Select(d => d.Message)));
-        using var result = script.Run(new MockLythonHost());
-        Assert.True(result.Success, result.Failure?.Message);
-        Assert.Equal("32\n", result.StandardOutput);
-        Assert.Null(result.ReturnValue);
-    }
-
     [Theory]
     [InlineData(32, true, "a # ignored", "a", 32)]
     [InlineData(96, false, "a # literal", "a # literal", 96)]

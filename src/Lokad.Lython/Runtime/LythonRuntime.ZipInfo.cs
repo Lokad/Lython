@@ -98,11 +98,10 @@ internal sealed partial class LythonRuntime
             RequirePresent("extra", span);
             RequirePresent("create_system", span);
             RequirePresent("external_attr", span);
-            var items = _dateTime.ToArray();
-            var parts = new int[6];
-            for (var i = 0; i < 6; i++)
+            Span<int> parts = stackalloc int[6];
+            for (var i = 0; i < parts.Length; i++)
             {
-                if (!Numbers.PyNumberOps.TryAsInteger(items[i], out var integer) ||
+                if (!Numbers.PyNumberOps.TryAsInteger(_dateTime[i], out var integer) ||
                     integer < int.MinValue || integer > int.MaxValue)
                 {
                     throw new LythonRuntimeException("TypeError", "ZipInfo date_time must be a 6-tuple of ints.", span);

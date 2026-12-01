@@ -6,6 +6,16 @@ public sealed class PropertyConstructorCompatibilityTests
 {
     public static IEnumerable<object[]> Cases()
     {
+        yield return ["descriptor_get_accepts_optional_owner", """
+            p=property(lambda obj:obj)
+            print(p.__get__(1),p.__get__(2,None),p.__get__(3,42),p.__get__(None,42) is p)
+            for args in ((None,), (None,None)):
+             try:p.__get__(*args)
+             except TypeError as error:print(str(error))
+            class Record:missing=property()
+            try:Record.missing.__get__(4)
+            except AttributeError as error:print(str(error))
+            """, "1 2 3 True\n__get__(None, None) is invalid\n__get__(None, None) is invalid\nproperty 'missing' of 'int' object has no getter\n"];
         yield return ["positional_deleter", """
             class C:
              def get(self):return self.value

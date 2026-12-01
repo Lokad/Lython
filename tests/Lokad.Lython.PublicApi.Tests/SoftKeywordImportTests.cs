@@ -69,6 +69,16 @@ public sealed class SoftKeywordImportTests
     }
 
     [Theory]
+    [InlineData("from math import (*)")]
+    [InlineData("from math import (\n    *\n)")]
+    public void ParenthesizedStarImportIsRejected(string source)
+    {
+        var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA1054");
+    }
+
+    [Theory]
     [InlineData("import math as if")]
     [InlineData("from math import sqrt as class")]
     [InlineData("from math import return")]

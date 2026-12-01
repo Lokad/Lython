@@ -2,8 +2,8 @@ using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.PublicApi.Tests;
 
-public sealed class RegexFindAllListTests
-:LifetimeScenario{
+public sealed class RegexFindAllListTests : LifetimeScenario
+{
     public static IEnumerable<object[]> Shapes()
     {
         foreach (var compiled in new[] { false, true })
@@ -37,9 +37,10 @@ public sealed class RegexFindAllListTests
     [MemberData(nameof(Shapes))]
     public async Task PublicProjectionUsesClrListsAndCaptureArrays(bool compiled, string pattern, string text, string expected)
     {
-        var script = Compile("import re\nreturn [" + FindAll(compiled, pattern, text) + ", " + expected + "]");
-        foreach (var result in new[] { script.Run(new MockLythonHost()), await script.RunAsync(new MockLythonHost()) })
+        using var script = Compile("import re\nreturn [" + FindAll(compiled, pattern, text) + ", " + expected + "]");
+        foreach (var asynchronous in new[] { false, true })
         {
+            using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
             Assert.True(result.Success, result.Failure?.Message);
             var outer = Assert.IsType<List<object?>>(result.ReturnValue);
             var actual = Assert.IsType<List<object?>>(outer[0]);
@@ -113,7 +114,7 @@ public sealed class RegexFindAllListTests
     [Fact]
     public async Task LazyDotStarRetainedListsRemainCharged()
     {
-        var script = Compile("""
+        using var script = Compile("""
             import re
             pattern = re.compile('.*?')
             retained = []
@@ -121,26 +122,31 @@ public sealed class RegexFindAllListTests
                 retained.append(pattern.findall('abcdefgh'))
             print('unexpected')
             """);
-        var options = new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(1048576) };
-        foreach (var result in new[] { script.Run(new MockLythonHost(), options), await script.RunAsync(new MockLythonHost(), options) })
+        var budget = new LythonMemoryBudget(1048576);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        foreach (var asynchronous in new[] { false, true })
         {
+            using var result = asynchronous ? await script.RunAsync(new MockLythonHost(), options) : script.Run(new MockLythonHost(), options);
             Assert.False(result.Success);
             Assert.Equal("MemoryError", result.Failure?.ExceptionType);
             Assert.Empty(result.StandardOutput);
             Assert.InRange(result.PeakExecutionMemoryBytes, 1, 1048576);
         }
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     [Fact]
     public async Task CaptureListProjectionStillRequiresFunding()
     {
-        var script = Compile("import re\nreturn re.findall('(a)(b)', 'ab')");
-        foreach (var budget in new[] { 32L, 1024L })
+        using var script = Compile("import re\nreturn re.findall('(a)(b)', 'ab')");
+        foreach (var allowance in new[] { 32L, 1024L })
         {
-            var options = new LythonRunOptions { ResultMemoryBudget = new LythonMemoryBudget(budget)};
-            foreach (var result in new[] { script.Run(new MockLythonHost(), options), await script.RunAsync(new MockLythonHost(), options) })
+            var budget = new LythonMemoryBudget(allowance);
+            var options = new LythonRunOptions { ResultMemoryBudget = budget };
+            foreach (var asynchronous in new[] { false, true })
             {
-                if (budget == 32)
+                using var result = asynchronous ? await script.RunAsync(new MockLythonHost(), options) : script.Run(new MockLythonHost(), options);
+                if (allowance == 32)
                 {
                     Assert.False(result.Success);
                     Assert.Equal("ProjectionError", result.Failure?.ExceptionType);
@@ -153,6 +159,7 @@ public sealed class RegexFindAllListTests
                     Assert.Equal(new object?[] { "a", "b" }, captures);
                 }
             }
+            Assert.Equal(0, budget.ReservedBytes);
         }
     }
 
@@ -195,15 +202,17 @@ public sealed class RegexFindAllListTests
         return script;
     }
 
-    private static async Task AssertBothModes(string source, string expected, bool requireSuspension = false, long? maxMemory = null)
+    private static async Task AssertBothModes(string source, string expected, bool requireSuspension = false)
     {
-        var script = Compile(source);
-        var options = new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(maxMemory) };
-        var sync = script.Run(new MockLythonHost(), options);
-        Assert.True(sync.Success, sync.Failure?.Message);
-        Assert.Equal(expected, sync.StandardOutput);
+        using var script = Compile(source);
+        var options = new LythonRunOptions { MemoryBudget = new LythonMemoryBudget() };
+        using (var sync = script.Run(new MockLythonHost(), options))
+        {
+            Assert.True(sync.Success, sync.Failure?.Message);
+            Assert.Equal(expected, sync.StandardOutput);
+        }
         var delayed = new DelayedLythonHost();
-        var asynchronous = await script.RunAsync(delayed, options);
+        using var asynchronous = await script.RunAsync(delayed, options);
         Assert.True(asynchronous.Success, asynchronous.Failure?.Message);
         Assert.Equal(expected, asynchronous.StandardOutput);
         if (requireSuspension)

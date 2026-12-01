@@ -135,7 +135,7 @@ internal sealed class PyProperty : IPyRenderableValue, IPyDescriptor, IPySettabl
         return TrySetMember(name, PyNone.Instance);
     }
 
-    public bool TryGetDecoratorMember(string name, [MaybeNullWhen(false)] out object value)
+    private bool TryGetDecoratorMember(string name, [MaybeNullWhen(false)] out object value)
     {
         value = name switch
         {
@@ -157,19 +157,19 @@ internal sealed class PyProperty : IPyRenderableValue, IPyDescriptor, IPySettabl
         if (_deleter is IClassOwnedMember deleter) deleter.BindOwner(owner);
     }
 
-    public object Get(object? instance, PyType owner, LythonRuntime.ExecutionContext? context, LythonSourceSpan? span)
+    public object Get(object? instance, PyType? owner, LythonRuntime.ExecutionContext? context, LythonSourceSpan? span)
     {
         if (instance is null) return this;
         if (context is null || span is null) throw new InvalidOperationException("Property access requires runtime context.");
-        if (ReferenceEquals(_getter, PyNone.Instance)) throw new LythonRuntimeException("AttributeError", BuildMissingGetterMessage(owner), span);
+        if (ReferenceEquals(_getter, PyNone.Instance)) throw new LythonRuntimeException("AttributeError", BuildMissingGetterMessage(instance, owner, context), span);
         return CallableInvocation.InvokeUnary(RequireCallable(_getter, span), instance, span, context);
     }
 
-    public async ValueTask<object> GetAsync(object? instance, PyType owner, LythonRuntime.ExecutionContext? context, LythonSourceSpan? span)
+    public async ValueTask<object> GetAsync(object? instance, PyType? owner, LythonRuntime.ExecutionContext? context, LythonSourceSpan? span)
     {
         if (instance is null) return this;
         if (context is null || span is null) throw new InvalidOperationException("Property access requires runtime context.");
-        if (ReferenceEquals(_getter, PyNone.Instance)) throw new LythonRuntimeException("AttributeError", BuildMissingGetterMessage(owner), span);
+        if (ReferenceEquals(_getter, PyNone.Instance)) throw new LythonRuntimeException("AttributeError", BuildMissingGetterMessage(instance, owner, context), span);
         return await CallableInvocation.InvokeUnaryAsync(RequireCallable(_getter, span), instance, span, context).ConfigureAwait(false);
     }
 
@@ -203,8 +203,13 @@ internal sealed class PyProperty : IPyRenderableValue, IPyDescriptor, IPySettabl
     private static LythonRuntime.ICallable RequireCallable(object accessor, LythonSourceSpan span)
         => accessor as LythonRuntime.ICallable ?? throw RuntimeErrors.NotCallable(span);
 
-    private string BuildMissingGetterMessage(PyType owner)
-        => Name is null ? $"property on '{owner.Name}' has no getter." : $"property '{Name}' of '{owner.Name}' has no getter.";
+    private string BuildMissingGetterMessage(object instance, PyType? owner, LythonRuntime.ExecutionContext context)
+    {
+        if (owner is not null)
+            return Name is null ? $"property on '{owner.Name}' has no getter." : $"property '{Name}' of '{owner.Name}' has no getter.";
+        return Name is null ? "property has no getter"
+            : $"property '{Name}' of '{LythonRuntime.UnboundTypeMethod.PythonTypeName(instance, context)}' object has no getter";
+    }
     private string BuildMissingSetterMessage(PyType owner)
         => Name is null ? $"property on '{owner.Name}' has no setter." : $"property '{Name}' of '{owner.Name}' has no setter.";
     private string BuildMissingDeleterMessage(PyType owner)
@@ -264,8 +269,7 @@ internal sealed class PyProperty : IPyRenderableValue, IPyDescriptor, IPySettabl
         {
             if (kind == DescriptorMethodKind.Get)
             {
-                var (instance, owner) = GetArguments(args, span);
-                return await property.GetAsync(instance, owner, context, span).ConfigureAwait(false);
+                return await property.GetAsync(GetArgument(args, span), null, context, span).ConfigureAwait(false);
             }
             if (kind == DescriptorMethodKind.Set)
             {
@@ -276,12 +280,14 @@ internal sealed class PyProperty : IPyRenderableValue, IPyDescriptor, IPySettabl
             return PyNone.Instance;
         }
 
-        private static (object? Instance, PyType Owner) GetArguments(CallArgumentValue[] args, LythonSourceSpan span)
+        private static object? GetArgument(CallArgumentValue[] args, LythonSourceSpan span)
         {
-            if (args.Length != 2 || args[0].IsKeyword || args[1].IsKeyword)
-                throw new LythonRuntimeException("TypeError", "property.__get__(instance, owner) expects two positional arguments.", span);
-            var owner = args[1].Value as PyType ?? throw new LythonRuntimeException("TypeError", "property.__get__(instance, owner) expects owner to be a class.", span);
-            return (ReferenceEquals(args[0].Value, PyNone.Instance) ? null : args[0].Value, owner);
+            if (args.Length is < 1 or > 2 || args[0].IsKeyword || (args.Length == 2 && args[1].IsKeyword))
+                throw RuntimeErrors.Type("property.__get__(instance[, owner]) expects one or two positional arguments.", span);
+            if (args[0].Value is not PyNone) return args[0].Value;
+            if (args.Length == 1 || args[1].Value is PyNone)
+                throw RuntimeErrors.Type("__get__(None, None) is invalid", span);
+            return null;
         }
 
         private static PyInstance SetArguments(CallArgumentValue[] args, LythonSourceSpan span)
@@ -299,10 +305,7 @@ internal sealed class PyProperty : IPyRenderableValue, IPyDescriptor, IPySettabl
         }
 
         private object InvokeGet(CallArgumentValue[] args, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
-        {
-            var (instance, owner) = GetArguments(args, span);
-            return property.Get(instance, owner, context, span);
-        }
+            => property.Get(GetArgument(args, span), null, context, span);
 
         private object InvokeSet(CallArgumentValue[] args, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
         {

@@ -117,7 +117,7 @@ public sealed class PropertyConstructorHostTests
         var propertyArgs = kind switch { "get" => "accessor", "set" => "None,accessor", _ => "None,None,accessor" };
         var operation = explicitMethod ? kind switch
         {
-            "get" => "return Target.p.__get__(target,Target)",
+            "get" => "return Target.p.__get__(target)",
             "set" => "Target.p.__set__(target,payload)\n return 7",
             _ => "Target.p.__delete__(target)\n return 7"
         } : kind switch

@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Lokad.Lython.Frontend;
 
 internal sealed partial class Parser
@@ -20,15 +18,14 @@ internal sealed partial class Parser
                     statements.Count == 0 ? "Expected module name after 'import'." : "Expected module name after ','.",
                     importToken,
                     out var moduleName,
-                    out var moduleStartToken,
                     out var moduleEndToken))
             {
                 return null;
             }
 
             moduleName = MangleIdentifier(moduleName);
-            var boundModuleName = moduleName.Split('.')[0];
-            var bindingName = MangleIdentifier(boundModuleName);
+            var boundModuleName = moduleName;
+            string bindingName;
             var endToken = moduleEndToken;
 
             if (CurrentToken == Token.As)
@@ -41,14 +38,14 @@ internal sealed partial class Parser
                 }
 
                 bindingName = IdentifierText(aliasToken);
-                boundModuleName = moduleName;
                 endToken = aliasToken;
             }
-
-            if (!IsSupportedImport(moduleName))
+            else
             {
-                AddDiagnostic("LA1002", $"Unsupported module '{moduleName}'.", moduleStartToken);
-                return null;
+                var separator = moduleName.IndexOf('.');
+                if (separator >= 0)
+                    boundModuleName = moduleName[..separator];
+                bindingName = MangleIdentifier(boundModuleName);
             }
 
             statements.Add(new ImportStatementSyntax(
@@ -82,56 +79,35 @@ internal sealed partial class Parser
                 "Expected module name after 'from'.",
                 fromToken,
                 out var moduleName,
-                out var moduleStartToken,
                 out var moduleEndToken))
         {
             return null;
         }
 
         moduleName = MangleIdentifier(moduleName);
-        if (!IsSupportedImport(moduleName))
-        {
-            AddDiagnostic("LA1002", $"Unsupported module '{moduleName}'.", moduleStartToken);
-            return null;
-        }
-
         if (!TryRead(Token.Import, out _))
         {
             AddDiagnostic("LA1053", "Expected 'import' after module name.", moduleEndToken);
             return null;
         }
 
-        var importedMembers = new List<ImportedMemberSyntax>();
-        var grouped = false;
-        if (CurrentToken == Token.OpenParen)
+        var grouped = TryRead(Token.OpenParen, out _);
+        if (grouped)
         {
-            ReadToken();
-            grouped = true;
             SkipGroupedImportTrivia();
         }
 
-        if (CurrentToken == Token.Star)
+        if (!grouped && TryRead(Token.Star, out var starToken))
         {
-            var starToken = ReadToken();
-            importedMembers.Add(new ImportedMemberSyntax("*", "*"));
-            if (grouped)
-            {
-                SkipGroupedImportTrivia();
-                if (!TryRead(Token.CloseParen, out _))
-                {
-                    AddDiagnostic("LA1067", "Expected ')' after grouped import list.", _position);
-                    return null;
-                }
-            }
-
             return new ImportStatementSyntax(
                 moduleName,
                 moduleName,
                 moduleName,
-                importedMembers,
+                [new ImportedMemberSyntax("*", "*")],
                 Merge(fromToken, starToken));
         }
 
+        var importedMembers = new List<ImportedMemberSyntax>();
         while (true)
         {
             if (!TryReadNameToken(out var memberToken))
@@ -235,21 +211,23 @@ internal sealed partial class Parser
         string diagnosticMessage,
         int anchorToken,
         out string moduleName,
-        out int startToken,
         out int endToken)
     {
         moduleName = string.Empty;
-        startToken = -1;
         endToken = -1;
 
-        if (!TryReadNameToken(out startToken))
+        if (!TryReadNameToken(out var startToken))
         {
             AddDiagnostic(diagnosticCode, diagnosticMessage, anchorToken);
             return false;
         }
 
         endToken = startToken;
-        var parts = new List<string> { RawIdentifierText(startToken) };
+        moduleName = RawIdentifierText(startToken);
+        if (CurrentToken != Token.Dot)
+            return true;
+
+        var parts = new List<string> { moduleName };
         while (CurrentToken == Token.Dot)
         {
             ReadToken();
@@ -266,9 +244,4 @@ internal sealed partial class Parser
         moduleName = string.Join(".", parts);
         return true;
     }
-    private static bool IsSupportedImport(string moduleName)
-    {
-        return !string.IsNullOrWhiteSpace(moduleName);
-    }
-
 }

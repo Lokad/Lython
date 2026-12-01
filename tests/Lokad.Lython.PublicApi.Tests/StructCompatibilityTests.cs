@@ -69,6 +69,9 @@ public sealed class StructCompatibilityTests
 
     public static IEnumerable<object[]> PythonControls()
     {
+        yield return new object[] { "struct-fixed-strings-cross-copy-blocks",
+            "import struct\ndata=b'a'*8193+b'Z'\npacked=struct.pack('>8196s8195p',data,data)\nfield,pascal=struct.unpack('>8196s8195p',packed)\nprint(len(packed),field==data+b'\\x00'*2,pascal==b'a'*255,packed[-1:])\n",
+            "16391 True True b'Z'\n" };
         yield return new object[] { "struct-format-components-cross-validation-blocks",
             "import struct\nfor fmt in ['<'+' '*254+'\\x00é', b'<' + b' '*254 + bytes([255,0])]:\n    try: struct.calcsize(fmt)\n    except struct.error as error: print(str(error))\n    except Exception as error: print(type(error).__name__)\n" +
             "layout='<'+' '*257+'0'*257+'2H'\nrecord=struct.pack(layout,1,513)\nprint(struct.calcsize(layout),record.hex(),struct.unpack(layout,record))\nprint(list(struct.iter_unpack(layout,record+record)))\n" +

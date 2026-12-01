@@ -151,6 +151,7 @@ internal sealed partial class LythonRuntime
                 throw Error($"pack expected {layout.Items} items for packing (got {args.Length - 1})", span);
             if (layout.Size > int.MaxValue) throw RuntimeErrors.Memory("struct packed output is too large", span);
             using var funding = context.MemoryGovernor.ReserveTemporary(32L + layout.Size, span);
+            context.CheckExecution(span);
             var output = new byte[(int)layout.Size];
             var fields = new FieldCursor(layout.Format, layout.Start);
             var offset = 0; var argument = 1;
@@ -164,12 +165,12 @@ internal sealed partial class LythonRuntime
                         throw Error(code == (byte)'s' ? "argument for 's' must be a bytes object" : "argument for 'p' must be a bytes object", span);
                     var length = (int)count;
                     if (code == (byte)'s')
-                        data.Bytes[..Math.Min(data.Length, length)].CopyTo(output.AsSpan(offset));
+                        CopyFieldBytes(data.Bytes[..Math.Min(data.Length, length)], output.AsSpan(offset), context, span);
                     else if (length != 0)
                     {
                         var copied = Math.Min(data.Length, length - 1);
                         output[offset] = (byte)Math.Min(copied, 255);
-                        data.Bytes[..copied].CopyTo(output.AsSpan(offset + 1));
+                        CopyFieldBytes(data.Bytes[..copied], output.AsSpan(offset + 1), context, span);
                     }
                     offset += length;
                     continue;
@@ -207,6 +208,7 @@ internal sealed partial class LythonRuntime
                     offset += width;
                 }
             }
+            context.CheckExecution(span);
             return new PyBytes(output, context.MemoryGovernor, span, funding);
         }
 
@@ -307,6 +309,7 @@ internal sealed partial class LythonRuntime
             if (layout.Items > int.MaxValue) throw RuntimeErrors.Memory("struct unpacked tuple is too large", span);
             context.CheckExecution(span);
             using var funding = context.MemoryGovernor.ReserveTemporary(PyTuple.EstimateApproximateBytes((int)layout.Items), span);
+            context.CheckExecution(span);
             var items = new object[(int)layout.Items];
             var fields = new FieldCursor(layout.Format, layout.Start);
             var offset = 0; var index = 0;
@@ -348,13 +351,30 @@ internal sealed partial class LythonRuntime
                     offset += width;
                 }
             }
+            context.CheckExecution(span);
             return PyTuple.FromReservedOwnedArray(items, context.MemoryGovernor, span, funding);
         }
 
         private static PyBytes CopyField(ReadOnlyMemory<byte> source, ExecutionContext context, LythonSourceSpan span)
         {
             using var storage = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(source.Length), span);
-            return new PyBytes(source.ToArray(), context.MemoryGovernor, span, storage);
+            context.CheckExecution(span);
+            var bytes = source.IsEmpty ? [] : new byte[source.Length];
+            CopyFieldBytes(source.Span, bytes, context, span);
+            return new PyBytes(bytes, context.MemoryGovernor, span, storage);
+        }
+
+        private static void CopyFieldBytes(ReadOnlySpan<byte> source, Span<byte> destination,
+            ExecutionContext context, LythonSourceSpan span)
+        {
+            while (source.Length > 4096)
+            {
+                context.CheckExecution(span);
+                source[..4096].CopyTo(destination);
+                source = source[4096..];
+                destination = destination[4096..];
+            }
+            source.CopyTo(destination);
         }
 
         private static double HalfValue(ushort bits)

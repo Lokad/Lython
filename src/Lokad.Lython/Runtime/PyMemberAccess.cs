@@ -206,11 +206,6 @@ internal static class PyMemberAccess
             return true;
         }
 
-        if (target is PyProperty property && property.TryGetDecoratorMember(memberName, out value))
-        {
-            return true;
-        }
-
         value = PyNone.Instance;
         return false;
     }
