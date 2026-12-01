@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Globalization;
 using System.Numerics;
 using System.Text;
 using Lokad.Lython.Runtime.Numbers;
@@ -903,32 +902,6 @@ internal sealed partial class LythonRuntime
         {
             throw new LythonRuntimeException("OverflowError", ex.Message, span);
         }
-    }
-
-    private static string EscapeNonAscii(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (rune.Value <= 0x7F)
-            {
-                builder.Append(rune.ToString());
-            }
-            else if (rune.Value <= 0xFF)
-            {
-                builder.Append(CultureInfo.InvariantCulture, $"\\x{rune.Value:x2}");
-            }
-            else if (rune.Value <= 0xFFFF)
-            {
-                builder.Append(CultureInfo.InvariantCulture, $"\\u{rune.Value:x4}");
-            }
-            else
-            {
-                builder.Append(CultureInfo.InvariantCulture, $"\\U{rune.Value:x8}");
-            }
-        }
-
-        return builder.ToString();
     }
 
 }

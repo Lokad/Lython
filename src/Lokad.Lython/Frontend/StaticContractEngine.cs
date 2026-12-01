@@ -19,9 +19,10 @@ internal static class StaticContractEngine
             return true;
         }
 
-        if (IsSysStreamWriteCall(call))
+        if (IsSysStreamWriteCall(call, bindings))
         {
-            StaticContractChecks.AnalyzeTextBoundaryStringArgument(arguments, 0, "text", "LA3046", "Text-only host APIs do not accept bytes; Lython host boundaries are UTF-8 text-shaped only.", diagnostics, bindings);
+            if (arguments.TryResolveValue(0, "text", bindings, out var expression, out var value) && value.Kind == AbstractValueKind.Bytes)
+                AddDiagnostic(diagnostics, "LA3046", "Text-only host APIs do not accept bytes; Lython host boundaries are UTF-8 text-shaped only.", expression.Span);
             return true;
         }
 
@@ -332,7 +333,7 @@ internal static class StaticContractEngine
         return result.Kind == AbstractValueKind.Never ? AbstractValue.Unknown(span) : result;
     }
 
-    private static bool IsSysStreamWriteCall(CallExpressionSyntax call)
+    private static bool IsSysStreamWriteCall(CallExpressionSyntax call, AbstractState bindings)
         => call.Target is MemberExpressionSyntax
         {
             Target: MemberExpressionSyntax
@@ -341,7 +342,7 @@ internal static class StaticContractEngine
                 MemberName: "stdout" or "stderr"
             },
             MemberName: "write"
-        };
+        } && bindings.TryGet("sys", out var module) && module.Kind == AbstractValueKind.Module && module.RequireText() == "sys";
 
     private static bool AnalyzeDefaultDictFactory(ConcreteCallArguments arguments, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {

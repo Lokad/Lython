@@ -162,7 +162,7 @@ internal sealed partial class LythonRuntime
                     }
                 }
                 context.CheckExecution(span);
-                return Publish(output, context, span);
+                return output.ToPyBytesAndRelease();
             }
             catch (InvalidDataException ex) { throw Error(ex.Message, span, ex); }
             catch (IOException ex) { throw Error(ex.Message, span, ex); }
@@ -183,7 +183,7 @@ internal sealed partial class LythonRuntime
                 WriteEmptyDeflate(target, level);
                 ReadOnlySpan<byte> trailer = [0, 0, 0, 1];
                 output.Append(trailer);
-                return Publish(output, context, span);
+                return output.ToPyBytesAndRelease();
             }
             finally { output.Release(); }
         }
@@ -227,22 +227,11 @@ internal sealed partial class LythonRuntime
                 context.CheckExecution(span);
                 // Python's convenience function returns the first stream and
                 // ignores unused trailing input, including a second zlib stream.
-                return Publish(output, context, span);
+                return output.Length == 0 ? new PyBytes([]) : output.ToPyBytesAndRelease();
             }
             catch (InvalidDataException ex) { throw Error(ex.Message, span, ex); }
             catch (IOException ex) { throw Error(ex.Message, span, ex); }
             finally { output.Release(); }
-        }
-
-        private static PyBytes Publish(GovernedByteBuilder output, ExecutionContext context, LythonSourceSpan span)
-        {
-            // Fund the exact copy alongside builder capacity, then transfer its
-            // storage charge immediately without guest callbacks between the steps.
-            using var copy = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(output.Length), span);
-            var bytes = output.WrittenSpan.ToArray();
-            output.Release();
-            copy.Dispose();
-            return CreateBytes(bytes, context, span);
         }
     }
 }

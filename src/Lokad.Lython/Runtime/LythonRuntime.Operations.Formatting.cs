@@ -121,11 +121,16 @@ internal sealed partial class LythonRuntime
         const string hex = "0123456789abcdef";
         try
         {
+            long nextCheck = 0;
             for (var offset = 0; offset < input.Length;)
             {
+                if (offset >= nextCheck)
+                {
+                    context.CheckExecution(span);
+                    nextCheck = (long)offset + 1024;
+                }
                 Rune.DecodeFromUtf8(input[offset..], out var rune, out var consumed);
                 offset += consumed;
-                var width = rune.Value <= 0x7f ? 1 : rune.Value <= 0xff ? 4 : rune.Value <= 0xffff ? 6 : 10;
                 if (rune.Value <= 0x7f)
                 {
                     builder.Append((byte)rune.Value);
@@ -137,8 +142,8 @@ internal sealed partial class LythonRuntime
                 for (var shift = (digits - 1) * 4; shift >= 0; shift -= 4)
                     builder.Append((byte)hex[(rune.Value >> shift) & 15]);
             }
-            var result = builder.ToPyStringAndRelease();
-            return result;
+            context.CheckExecution(span);
+            return builder.ToPyStringAndRelease();
         }
         finally
         {

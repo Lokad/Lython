@@ -169,10 +169,7 @@ internal sealed partial class LythonRuntime
             {
                 's' => ToInterpolatedPyString(value, _context),
                 'r' => ToReprPyString(value, _context),
-                'a' => PyString.FromString(
-                    EscapeNonAscii(ToReprPyString(value, _context).AsString()),
-                    _context.MemoryGovernor,
-                    _span),
+                'a' => EscapeNonAsciiPyString(ToReprPyString(value, _context), _context, _span),
                 _ => PyString.Empty
             };
 

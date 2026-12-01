@@ -142,30 +142,6 @@ internal static class StaticContractChecks
         }
     }
 
-    public static void AnalyzeTextBoundaryStringArgument(
-        ConcreteCallArguments arguments,
-        int position,
-        string keyword,
-        LythonDiagnosticCode code,
-        string message,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings)
-    {
-        if (!arguments.TryGetValue(position, keyword, out var expression))
-        {
-            return;
-        }
-
-        if (StaticAbstractValueResolver.IsDefinitelyKnownBytesLiteral(expression, bindings))
-        {
-            StaticDiagnosticSink.AddError(
-                diagnostics,
-                code,
-                message,
-                expression.Span);
-        }
-    }
-
     public static bool AnalyzeSupportedTextErrorArgument(
         ConcreteCallArguments arguments,
         int position,

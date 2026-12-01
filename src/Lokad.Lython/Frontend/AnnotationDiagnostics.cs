@@ -53,7 +53,7 @@ internal static class AnnotationDiagnostics
             var statement = statements[i];
             AnalyzeStatement(statement, diagnostics, bindings, returnAnnotation, lastChecks);
             // The check observes incoming facts. No consumer remains after it.
-            if (exportBindings || i < last) StaticAbstractValueResolver.UpdateBindings(statement, bindings);
+            if (exportBindings || i < last) StaticBindingEngine.UpdateBindings(statement, bindings);
         }
     }
 

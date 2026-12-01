@@ -31,9 +31,6 @@ internal static partial class StaticAbstractValueResolver
             ? value
             : AbstractValue.Unknown(expression.Span);
 
-    public static void UpdateBindings(StatementSyntax statement, AbstractState bindings)
-        => StaticBindingEngine.UpdateBindings(statement, bindings);
-
     public static bool TryResolveKnownValue(ExpressionSyntax expression, AbstractState bindings, out AbstractValue value)
     {
         if (TryResolve(expression, bindings, out value) && value.IsLiteralLike)
@@ -97,9 +94,6 @@ internal static partial class StaticAbstractValueResolver
 
     public static bool IsDefinitelyKnownLiteral(ExpressionSyntax expression, AbstractState bindings)
         => TryResolveKnownValue(expression, bindings, out _);
-
-    public static bool IsDefinitelyKnownBytesLiteral(ExpressionSyntax expression, AbstractState bindings)
-        => TryResolveKnownValue(expression, bindings, out var value) && value.Kind == AbstractValueKind.Bytes;
 
     public static bool IsDefinitelyKnownNonStringLiteral(ExpressionSyntax expression, AbstractState bindings)
         => TryResolveKnownValue(expression, bindings, out var value) &&

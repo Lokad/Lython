@@ -69,19 +69,44 @@ public sealed class ZlibAccountingTests
         }
     }
 
-    [Fact]
-    public void PublicationCopyAdmissionDenialRefundsScratch()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PublicationRequestsFinalBackingOnceAndRefundsScratch(bool refusePublication)
     {
+        const int length = 20_000;
+        var storage = PyBytes.EstimateApproximateBytes(length);
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var hook = new AdmissionHookMemoryBudget(owner);
         var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
-            new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(40) },regexProvider:Utf8RegexProvider.Instance);
-        for (var attempt = 0; attempt < 20; attempt++)
+            new LythonRunOptions { MemoryBudget = hook }, regexProvider: Utf8RegexProvider.Instance);
+        var requests = 0;
+        hook.RefuseGrowth = bytes =>
+        {
+            if (bytes != storage) return false;
+            requests++;
+            return refusePublication || requests > 1;
+        };
+
+        if (refusePublication)
         {
             var error = Assert.Throws<LythonRuntimeException>(() =>
-                LythonRuntime.ZlibModule.CompressBytes(ReadOnlyMemory<byte>.Empty, 6, context, Span));
+                LythonRuntime.ZlibModule.DecompressBytes(Expansion, context, Span));
             Assert.Equal("MemoryError", error.ExceptionType);
-            Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
             Assert.Equal(0, context.MemoryGovernor.CurrentCommittedBytes);
         }
+        else
+        {
+            var value = LythonRuntime.ZlibModule.DecompressBytes(Expansion, context, Span);
+            Assert.Equal(length, value.Length);
+            Assert.Same(context.MemoryGovernor, value.OwnerMemoryGovernor);
+            Assert.Equal(storage, context.MemoryGovernor.CurrentCommittedBytes);
+        }
+        Assert.Equal(1, requests);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     [Fact]

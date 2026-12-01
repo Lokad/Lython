@@ -5,6 +5,54 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class SysModuleFunctionTests
 {
     [Fact]
+    public async Task SysWriteDiagnosticsDistinguishTheModuleFromAShadowedObject()
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(
+            """
+import sys
+
+out_args = ['native:']
+err_args = ['error']
+sys.stdout.write(*out_args)
+sys.stderr.write(*err_args)
+
+class Output:
+    def write(self, data):
+        return len(data)
+
+class Custom:
+    pass
+
+sys = Custom()
+sys.stdout = Output()
+sys.stderr = Output()
+print(sys.stdout.write(b'abc'), sys.stderr.write(b'ab'))
+""");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("native:3 2\n", result.StandardOutput);
+            Assert.Equal("error", result.StandardError);
+        }
+    }
+
+    [Theory]
+    [InlineData("import sys\nsys.stdout.write(b'abc')", "LA3046")]
+    [InlineData("import sys\nargs = [b'abc']\nsys.stderr.write(*args)", "LA3046")]
+    [InlineData("import sys as alias\nalias.stdout.write(b'abc')", "LA3111")]
+    public void SysWriteDiagnosticsKeepTheDirectAndAliasCodes(string source, string code)
+    {
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
+
+        Assert.False(compiled.IsValid);
+        Assert.Equal(code, Assert.Single(compiled.Diagnostics).Code);
+    }
+
+    [Fact]
     public void SysMetadata_ExposesContainedRuntimeView()
     {
         var host = new MockLythonHost("/repo");
