@@ -230,7 +230,7 @@ internal static partial class StaticAbstractInterpreter
                 // The class-local clone must not hide those effects from its parent.
                 if (classFacts.ContainsDirectivesInBody)
                     InvalidateDirectiveBindings(classDefinition.Body, bindings);
-                AnalyzeStatements(classDefinition.Body, diagnostics, bindings.Clone());
+                AnalyzeStatements(classDefinition.Body, diagnostics, bindings.CloneForClassSuite());
                 return;
             }
 

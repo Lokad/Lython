@@ -22,7 +22,10 @@ internal static partial class StaticBindingEngine
         // a same-named value inferred in the defining module or outer function.
         if (functionDefinition.TypeParameters is { } typeParameters)
             foreach (var typeParameter in typeParameters) capturedBindings.BindUnknown(typeParameter.Name);
-        summary = new AbstractFunctionSummary(functionDefinition, capturedBindings);
+        var defaultBindings = bindings.IsClassSuite && functionDefinition.Parameters.Any(static p => p.DefaultValue is not null)
+            ? bindings.CloneForDeferredBody(includeClassLocals: true)
+            : null;
+        summary = new AbstractFunctionSummary(functionDefinition, capturedBindings, defaultBindings);
         return true;
     }
 
@@ -153,7 +156,7 @@ internal static partial class StaticBindingEngine
                     ? arguments.ResolvePositionalValue(parameterIndex - firstParameterIndex, binding.Call)
                     : fromKeyword
                         ? arguments.ResolveKeywordValue(parameter.Name, binding.Call)
-                        : StaticAbstractValueResolver.ResolveOrUnknown(parameter.DefaultValue!, summary.CapturedBindings);
+                        : StaticAbstractValueResolver.ResolveOrUnknown(parameter.DefaultValue!, summary.DefaultBindings ?? summary.CapturedBindings);
                 binding.Parameters.Set(parameter.Name, value);
             }
         }

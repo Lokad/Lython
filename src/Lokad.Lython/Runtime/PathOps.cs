@@ -14,23 +14,32 @@ internal static partial class PathOps
             if (index + 1 < path.Length && (index == 0 || path[index - 1] == '/') && char.IsAsciiLetter(path[index]) && path[index + 1] == ':')
                 throw RuntimeErrors.Value("host paths cannot contain Windows drive prefixes", span);
         }
-        return new LythonPathRequest(path, RequireContainedPath(cwd, span));
+        return new LythonPathRequest(path, RequireContainedPath(cwd, span, token));
     }
 
-    public static string RequireContainedPath(string path, LythonSourceSpan? span)
+    public static string RequireContainedPath(string path, LythonSourceSpan? span, CancellationToken token)
     {
         if (path.Length == 0 || path[0] != '/')
         {
             throw RuntimeErrors.Value("host paths must be absolute within the contained namespace", span);
         }
 
-        if (path.Contains('\\', StringComparison.Ordinal) || path.Contains('\0', StringComparison.Ordinal))
+        // Check forbidden characters before resolving which component is invalid.
+        for (var offset = 0; offset < path.Length;)
         {
-            throw RuntimeErrors.Value("host paths cannot contain backslashes or NUL characters", span);
+            if (token.IsCancellationRequested) throw RuntimeErrors.Cancelled(span);
+            var block = path.AsSpan(offset, Math.Min(4096, path.Length - offset));
+            if (block.IndexOfAny('\\', '\0') >= 0)
+                throw RuntimeErrors.Value("host paths cannot contain backslashes or NUL characters", span);
+            offset += block.Length;
         }
 
-        foreach (var segment in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        var start = 1;
+        for (var end = start; ; end++)
         {
+            if ((end & 4095) == 0 && token.IsCancellationRequested) throw RuntimeErrors.Cancelled(span);
+            if (end < path.Length && path[end] != '/') continue;
+            var segment = path.AsSpan(start, end - start);
             if (segment is "." or "..")
             {
                 throw RuntimeErrors.Value("host paths must not contain unresolved dot segments", span);
@@ -40,9 +49,9 @@ internal static partial class PathOps
             {
                 throw RuntimeErrors.Value("host paths cannot contain Windows drive prefixes", span);
             }
+            if (end == path.Length) return path;
+            start = end + 1;
         }
-
-        return path;
     }
 
     public static string NormalizeLexical(string path)

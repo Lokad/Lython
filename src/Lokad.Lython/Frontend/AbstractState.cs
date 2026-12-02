@@ -75,6 +75,7 @@ internal sealed class AbstractState
     private AbstractValueFacts _bindingFacts;
     private bool _containerFactsInvalidated;
     private bool _deferred;
+    private AbstractState? _classLexicalParent;
     private bool _valuesShared;
     private bool _sequenceLengthsShared;
 
@@ -300,16 +301,33 @@ internal sealed class AbstractState
         if (other._containerFactsInvalidated) InvalidateCollectionFacts();
     }
 
-    public AbstractState CloneForDeferredBody()
+    internal bool IsClassSuite => _classLexicalParent is not null;
+
+    internal AbstractState CloneForNestedScope()
     {
-        var clone = Clone();
+        var clone = (_classLexicalParent ?? this).Clone();
+        if (_classLexicalParent is not null) clone.ApplyContainerInvalidation(this);
+        return clone;
+    }
+
+    internal AbstractState CloneForClassSuite()
+    {
+        var clone = CloneForNestedScope();
+        clone._classLexicalParent = _classLexicalParent ?? this;
+        return clone;
+    }
+
+    public AbstractState CloneForDeferredBody(bool includeClassLocals = false)
+    {
+        var clone = includeClassLocals ? Clone() : CloneForNestedScope();
+        clone._classLexicalParent = null;
         clone._deferred = true;
-        if ((_bindingFacts & AbstractValueFacts.MutableCollection) == 0) return clone;
+        if ((clone._bindingFacts & AbstractValueFacts.MutableCollection) == 0) return clone;
         // Captured collections can change before a def or lambda runs. Forget
         // their contents, including through tuples and other captured values;
         // new local collections will establish their own facts in the body.
         var retainedFacts = AbstractValueFacts.None;
-        foreach (var (name, value) in _values)
+        foreach (var (name, value) in clone._values)
         {
             if (ContainsMutableCollectionFacts(value, AnalysisContext))
             {
@@ -326,7 +344,7 @@ internal sealed class AbstractState
         // The outer iterator is already bound. Captured values may change
         // before any further generator work, but known builtin shadows persist.
         var deferred = new AbstractState(AnalysisContext) { _deferred = true };
-        foreach (var name in _values.Keys)
+        foreach (var name in (_classLexicalParent ?? this)._values.Keys)
         {
             AnalysisContext?.CheckExecution();
             if (ExecutionState.IsBuiltinName(name)) deferred.Set(name, AbstractValue.Unknown());
@@ -356,6 +374,7 @@ internal sealed class AbstractState
         {
             _bindingFacts = _bindingFacts,
             _deferred = _deferred,
+            _classLexicalParent = _classLexicalParent,
             _valuesShared = true,
             _sequenceLengthsShared = true,
         };

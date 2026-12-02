@@ -6,8 +6,10 @@ public sealed class ComparisonMicroTests
 {
     private static readonly ComparisonWorkload Workload = WorkloadCatalog.Create().Single(w => w.Id == "loops.integer.large");
 
-    [Fact]
-    public void ChangesToWorkerDependenciesInvalidateFrozenInputs()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangesToWorkerDependenciesInvalidateFrozenInputs(bool externalRuntime)
     {
         var directory = Directory.CreateTempSubdirectory("lython-micro-inputs-");
         try
@@ -22,15 +24,22 @@ public sealed class ComparisonMicroTests
             var provider = Path.Combine(candidate.CreateSubdirectory("dependencies").FullName, "Lokad.Utf8Regex.PythonRe.dll");
             File.WriteAllBytes(adapter, [3]);
             File.WriteAllBytes(provider, [4]);
+            var runtime = Path.Combine(directory.FullName, "System.Private.CoreLib.dll");
+            File.WriteAllBytes(runtime, [5]);
 
             var frozen = ComparisonMicroCommand.CaptureInputs([oldWorker, newWorker], [oldWorker, newWorker]);
             Assert.Equal(4, frozen.Count);
             Assert.Contains(adapter, frozen.Keys);
             Assert.Contains(provider, frozen.Keys);
+            Assert.DoesNotContain(runtime, frozen.Keys);
+            var observed = ComparisonMicroCommand.RecordLoadedInput(frozen, runtime);
+            Assert.Equal(observed, frozen[runtime]);
             ComparisonMicroCommand.VerifyInputs(frozen.Values);
 
-            File.WriteAllBytes(provider, [5]);
-            Assert.Contains(provider, Assert.Throws<InvalidDataException>(
+            var changed = externalRuntime ? runtime : provider;
+            File.WriteAllBytes(changed, [6]);
+            Assert.Equal(observed, ComparisonMicroCommand.RecordLoadedInput(frozen, runtime));
+            Assert.Contains(changed, Assert.Throws<InvalidDataException>(
                 () => ComparisonMicroCommand.VerifyInputs(frozen.Values)).Message);
         }
         finally { directory.Delete(recursive: true); }

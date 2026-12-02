@@ -10,6 +10,34 @@ public sealed class PathByteAccountingTests
 {
     private static readonly LythonSourceSpan Span = new(0, 0, 0, 0);
 
+    [Fact]
+    public void RepeatedHostRequestsValidateCwdWithoutMaterializingItsParts()
+    {
+        const string operation = "directory/../target/";
+        const string cwd = "/repo//nested/é/";
+        var request = PathOps.HostPathRequest(operation, cwd, Span, default);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var index = 0; index < 32; index++)
+            request = PathOps.HostPathRequest(operation, cwd, Span, default);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Same(operation, request.Path);
+        Assert.Same(cwd, request.Cwd);
+        Assert.InRange(allocated, 0, 128);
+    }
+
+    [Theory]
+    [InlineData("relative\\cwd", "must be absolute")]
+    [InlineData("/./bad\0", "backslashes or NUL")]
+    [InlineData("/./C:drive", "unresolved dot segments")]
+    [InlineData("/C:drive/..", "Windows drive prefixes")]
+    public void InvalidHostCwdKeepsValidationOrder(string cwd, string expectedMessage)
+    {
+        var failure = Assert.Throws<LythonRuntimeException>(() => PathOps.HostPathRequest("target/", cwd, Span, default));
+        Assert.Equal("ValueError", failure.ExceptionType);
+        Assert.Contains(expectedMessage, failure.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(16384, 0)]
     [InlineData(32768, 2)]

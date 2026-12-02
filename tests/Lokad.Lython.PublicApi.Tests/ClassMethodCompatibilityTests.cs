@@ -4,6 +4,59 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class ClassMethodCompatibilityTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClassSuiteAndNestedBodyUseTheirOwnBindings(bool asynchronous)
+    {
+        using var compiled = new LythonEngine().Compile("""
+            value = 'outer'
+            first = 0
+            later = ['?']
+            class Box:
+                value = 7
+                first = ['!']
+                later = 0
+
+                def direct(*, saved=value):
+                    return (saved + 1, value + '!')
+                direct_result = direct()
+                summary_result = direct_result[1] + '?'
+
+                def method(self, saved=value):
+                    return (saved, value + '!')
+                callback = lambda saved=value: (saved, value + '!')
+                seen = [value + suffix + tail for suffix in first for tail in later]
+
+                class Nested:
+                    result = value + '!'
+
+            print(Box.direct_result, Box.summary_result)
+            print(Box().method(), Box.callback(), Box.seen, Box.Nested.result)
+            """);
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(d => d.Message)));
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("(8, 'outer!') outer!?\n(7, 'outer!') (7, 'outer!') ['outer!?'] outer!\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData("def get(self): return value + '!'", "LA3141")]
+    [InlineData("seen = [value + suffix for suffix in ['!']]", "LA3141")]
+    [InlineData("seen = [suffix for suffix in first]", "LA3031")]
+    public void ClassLexicalBoundariesPreserveKnownErrors(string body, string expectedCode)
+    {
+        using var compiled = new LythonEngine().Compile("""
+            value = 7
+            first = ['!']
+            class Box:
+                value = 'class'
+                first = 0
+            """ + "\n    " + body);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == expectedCode);
+    }
+
     public static TheoryData<string, string, string> Cases => new()
     {
         { "accumulator", "class Accumulator:\n def __init__(self):self.value=0\n def add(self,x):\n  self.value+=x\n  return self.value\na=Accumulator()\nprint([a.add(i) for i in range(5)],a.value)", "[0, 1, 3, 6, 10] 10\n" },

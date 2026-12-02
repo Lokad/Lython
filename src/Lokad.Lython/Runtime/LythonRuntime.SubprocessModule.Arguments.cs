@@ -221,7 +221,7 @@ internal sealed partial class LythonRuntime
     {
         if (value is PyNone)
         {
-            return PathOps.RequireContainedPath(PathOps.Normalize(context.Host.Cwd), span);
+            return PathOps.RequireContainedPath(PathOps.Normalize(context.Host.Cwd), span, context.State.CancellationToken);
         }
 
         if (value is PyPath path)
@@ -237,7 +237,7 @@ internal sealed partial class LythonRuntime
         throw new LythonRuntimeException("TypeError", $"{owner}(..., cwd=...) expects a string, Path, or None.", span);
 
         static string NormalizeSubprocessCwd(string cwd, ExecutionContext context, LythonSourceSpan span)
-            => PathOps.RequireContainedPath(PathOps.Normalize(cwd, context.Host.Cwd), span);
+            => PathOps.RequireContainedPath(PathOps.Normalize(cwd, context.Host.Cwd), span, context.State.CancellationToken);
     }
 
     private static LythonSubprocessStreamMode ParseSubprocessInputMode(object value, string owner, LythonSourceSpan span)

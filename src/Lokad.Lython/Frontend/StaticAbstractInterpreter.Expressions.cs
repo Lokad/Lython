@@ -26,6 +26,7 @@ internal static partial class StaticAbstractInterpreter
         {
             var clause = clauses[index];
             AnalyzeExpression(clause.Iterable, diagnostics, comprehensionBindings);
+            AbstractState? classIterableBindings = null;
             if (index == 0)
             {
                 // Even a lazy generator evaluates its outer iterable now.
@@ -56,14 +57,21 @@ internal static partial class StaticAbstractInterpreter
             else
             {
                 StaticIterationDiagnostics.AnalyzeLoopTarget(clause.Target, clause.Iterable, clause.Span, diagnostics, comprehensionBindings);
+                if (index == 0 && comprehensionBindings.IsClassSuite)
+                {
+                    // The class suite evaluates the first iterable. The
+                    // comprehension body and subsequent iterables skip it.
+                    classIterableBindings = comprehensionBindings;
+                    comprehensionBindings = classIterableBindings.CloneForNestedScope();
+                }
             }
-            if (StaticAbstractValueResolver.TryResolve(clause.Iterable, comprehensionBindings, out var iterable) && StaticAbstractFacts.TryGetTruthiness(iterable, out var hasItems) && !hasItems)
+            if (StaticAbstractValueResolver.TryResolve(clause.Iterable, classIterableBindings ?? comprehensionBindings, out var iterable) && StaticAbstractFacts.TryGetTruthiness(iterable, out var hasItems) && !hasItems)
             {
                 reachable = false;
                 return comprehensionBindings;
             }
 
-            StaticBindingEngine.BindLoopTargetFromIterable(clause.Target, clause.Iterable, comprehensionBindings);
+            StaticBindingEngine.BindLoopTargetFromIterable(clause.Target, clause.Iterable, comprehensionBindings, classIterableBindings);
             if (clause.Condition is not null)
             {
                 AnalyzeExpression(clause.Condition, diagnostics, comprehensionBindings);

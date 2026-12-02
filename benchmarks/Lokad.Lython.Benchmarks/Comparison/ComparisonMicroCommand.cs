@@ -69,9 +69,8 @@ internal static class ComparisonMicroCommand
         var files = CaptureInputs(inputPaths, [oldAdapter, newAdapter]);
         if (files.ContainsKey(output))
             throw new ArgumentException("Receipt must differ from every input.");
-        // A worker can target a different runtime. Its reported runtime path
-        // still needs an independent check when it is outside these images.
-        BinaryIdentity ReadyFile(string path) => files.TryGetValue(path, out var frozen) ? frozen : FileIdentity(path);
+        // A worker can target a different runtime outside both worker images.
+        BinaryIdentity ReadyFile(string path) => RecordLoadedInput(files, path);
         var manifest = ComparisonManifest.Load(catalog);
         var id = options.GetValueOrDefault("--case", "loops.integer.large");
         if (!manifest.Cases.TryGetValue(id, out var workload)) throw new ArgumentException("Case is absent from the manifest: " + id);
@@ -168,6 +167,15 @@ internal static class ComparisonMicroCommand
         foreach (var file in files)
             if (FileIdentity(file.Path) != file)
                 throw new InvalidDataException("An input changed during the microbenchmark: " + file.Path);
+    }
+
+    internal static BinaryIdentity RecordLoadedInput(Dictionary<string, BinaryIdentity> files, string path)
+    {
+        path = Path.GetFullPath(path);
+        if (files.TryGetValue(path, out var identity)) return identity;
+        identity = FileIdentity(path);
+        files.Add(path, identity);
+        return identity;
     }
 
     internal static readonly string[] Engines = ["baseline", "candidate", "CPython"];

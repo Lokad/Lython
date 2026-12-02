@@ -448,11 +448,14 @@ internal sealed partial class LythonRuntime
             }
 
             _completionStarted = true;
+            var entered = false;
             try
             {
                 LythonSubprocessResult result;
                 try
                 {
+                    _context.EnterInterpreterFrame(span);
+                    entered = true;
                     var request = BuildCompletionRequest(timeoutRequest, span, completionPath);
                     _context.CheckExecution(span);
                     result = _context.RunSubprocess(request, span);
@@ -477,6 +480,7 @@ internal sealed partial class LythonRuntime
             finally
             {
                 completionPath.Remove(this);
+                if (entered) _context.LeaveInterpreterFrame();
             }
         }
 
@@ -500,11 +504,14 @@ internal sealed partial class LythonRuntime
             }
 
             _completionStarted = true;
+            var entered = false;
             try
             {
                 LythonSubprocessResult result;
                 try
                 {
+                    _context.EnterInterpreterFrame(span);
+                    entered = true;
                     var request = await BuildCompletionRequestAsync(timeoutRequest, span, completionPath).ConfigureAwait(false);
                     _context.CheckExecution(span);
                     result = await _context.RunSubprocessAsync(request, span).ConfigureAwait(false);
@@ -530,6 +537,7 @@ internal sealed partial class LythonRuntime
             finally
             {
                 completionPath.Remove(this);
+                if (entered) _context.LeaveInterpreterFrame();
             }
         }
 

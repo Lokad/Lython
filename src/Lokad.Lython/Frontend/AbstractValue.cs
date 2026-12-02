@@ -114,7 +114,8 @@ internal enum AbstractTextFileMode
 
 internal sealed record AbstractFunctionSummary(
     FunctionDefinitionStatementSyntax Declaration,
-    AbstractState CapturedBindings)
+    AbstractState CapturedBindings,
+    AbstractState? DefaultBindings)
 {
     public IReadOnlyList<FunctionParameterSyntax> Parameters => Declaration.Parameters;
     public IReadOnlyList<StatementSyntax> Body => Declaration.Body;

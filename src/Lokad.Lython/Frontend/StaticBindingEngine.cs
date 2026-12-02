@@ -196,10 +196,12 @@ internal static partial class StaticBindingEngine
 
     public static AbstractState BindComprehensionClauses(IReadOnlyList<ComprehensionClauseSyntax> clauses, AbstractState bindings)
     {
-        var comprehensionBindings = bindings.Clone();
-        foreach (var clause in clauses)
+        var comprehensionBindings = bindings.CloneForNestedScope();
+        for (var index = 0; index < clauses.Count; index++)
         {
-            BindLoopTargetFromIterable(clause.Target, clause.Iterable, comprehensionBindings);
+            var clause = clauses[index];
+            BindLoopTargetFromIterable(clause.Target, clause.Iterable, comprehensionBindings,
+                iterableBindings: index == 0 && bindings.IsClassSuite ? bindings : null);
             if (clause.Condition is not null)
             {
                 StaticConditionRefinements.Apply(clause.Condition, assumedTruth: true, comprehensionBindings);
@@ -217,9 +219,10 @@ internal static partial class StaticBindingEngine
         }
     }
 
-    public static void BindLoopTargetFromIterable(LoopTargetSyntax target, ExpressionSyntax iterableExpression, AbstractState bindings)
+    public static void BindLoopTargetFromIterable(LoopTargetSyntax target, ExpressionSyntax iterableExpression,
+        AbstractState bindings, AbstractState? iterableBindings = null)
     {
-        if (TryGetIterableElementAbstractValue(iterableExpression, bindings, out var itemValue))
+        if (TryGetIterableElementAbstractValue(iterableExpression, iterableBindings ?? bindings, out var itemValue))
         {
             BindLoopTargetValue(target, itemValue, bindings);
         }
