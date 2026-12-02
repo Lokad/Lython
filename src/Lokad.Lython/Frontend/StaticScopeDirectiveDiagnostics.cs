@@ -27,6 +27,11 @@ internal static class StaticScopeDirectiveDiagnostics
 
     public static void Analyze(StaticAnalysisContext context)
     {
+        var moduleFacts = ScopeDirectiveFactsCollector.ForModule(context.Script);
+        if (moduleFacts.GlobalNames.Count != 0)
+            AnalyzeUseBeforeDirective(context.Script.Statements, moduleFacts,
+                new HashSet<string>(StringComparer.Ordinal), context, forbidDeclaredAnnotations: false);
+
         AnalyzeStatements(context.Script.Statements, context, new EnclosingFunctionBindings());
     }
 
@@ -151,7 +156,8 @@ internal static class StaticScopeDirectiveDiagnostics
         IReadOnlyList<StatementSyntax> statements,
         ScopeDirectiveFacts facts,
         HashSet<string> seen,
-        StaticAnalysisContext context)
+        StaticAnalysisContext context,
+        bool forbidDeclaredAnnotations = true)
     {
         Action<ScopeDirectiveStatementSyntax> validateDirective = directive =>
         {
@@ -161,25 +167,25 @@ internal static class StaticScopeDirectiveDiagnostics
                     context.AddError("LA3206", $"Name '{name}' is used or assigned before its scope directive.", directive.Span);
             }
         };
-        Action<AnnotatedAssignmentStatementSyntax> validateAnnotation = annotated =>
+        Action<AnnotatedAssignmentStatementSyntax>? validateAnnotation = forbidDeclaredAnnotations ? annotated =>
         {
             if (annotated.Target is NameAssignmentTargetSyntax name && DeclaredOutside(name.Name))
                 context.AddError("LA3207", $"Declared global or nonlocal name '{name.Name}' cannot be annotated.", annotated.Span);
-        };
+        } : null;
         foreach (var statement in statements)
-            CollectSeenNames(statement, seen, validateDirective, validateAnnotation);
+            CollectSeenNames(statement, seen, validateDirective, validateAnnotation, context.CancellationToken);
 
         bool DeclaredOutside(string name) => facts.IsGlobal(name) || facts.IsNonlocal(name);
     }
 
     private static void CollectSeenNames(StatementSyntax statement, HashSet<string> names,
-        Action<ScopeDirectiveStatementSyntax>? validateDirective = null,
-        Action<AnnotatedAssignmentStatementSyntax>? validateAnnotation = null)
+        Action<ScopeDirectiveStatementSyntax> validateDirective,
+        Action<AnnotatedAssignmentStatementSyntax>? validateAnnotation, CancellationToken cancellationToken)
     {
         switch (statement)
         {
             case ScopeDirectiveStatementSyntax directive:
-                validateDirective?.Invoke(directive);
+                validateDirective(directive);
                 break;
             case ImportStatementSyntax importStatement:
                 names.UnionWith(ImportSyntaxFacts.EnumerateBindingNames(importStatement));
@@ -242,25 +248,25 @@ internal static class StaticScopeDirectiveDiagnostics
             case ForStatementSyntax forStatement:
                 CollectSeenNames(forStatement.Target, names);
                 CollectSeenNames(forStatement.Iterable, names);
-                AnalyzeNestedSeen(forStatement.Body, names, validateDirective, validateAnnotation);
-                if (forStatement.ElseStatements is not null) AnalyzeNestedSeen(forStatement.ElseStatements, names, validateDirective, validateAnnotation);
+                AnalyzeNestedSeen(forStatement.Body, names, validateDirective, validateAnnotation, cancellationToken);
+                if (forStatement.ElseStatements is not null) AnalyzeNestedSeen(forStatement.ElseStatements, names, validateDirective, validateAnnotation, cancellationToken);
                 break;
             case WithStatementSyntax withStatement:
                 names.UnionWith(withStatement.BoundNames);
                 if (withStatement.Target is not null)
                     foreach (var read in AssignmentTargetFacts.Reads(withStatement.Target)) CollectSeenNames(read, names);
                 CollectSeenNames(withStatement.ContextExpression, names);
-                AnalyzeNestedSeen(withStatement.Body, names, validateDirective, validateAnnotation);
+                AnalyzeNestedSeen(withStatement.Body, names, validateDirective, validateAnnotation, cancellationToken);
                 break;
             case IfStatementSyntax ifStatement:
                 CollectSeenNames(ifStatement.Condition, names);
-                AnalyzeNestedSeen(ifStatement.ThenStatements, names, validateDirective, validateAnnotation);
-                if (ifStatement.ElseStatements is not null) AnalyzeNestedSeen(ifStatement.ElseStatements, names, validateDirective, validateAnnotation);
+                AnalyzeNestedSeen(ifStatement.ThenStatements, names, validateDirective, validateAnnotation, cancellationToken);
+                if (ifStatement.ElseStatements is not null) AnalyzeNestedSeen(ifStatement.ElseStatements, names, validateDirective, validateAnnotation, cancellationToken);
                 break;
             case WhileStatementSyntax whileStatement:
                 CollectSeenNames(whileStatement.Condition, names);
-                AnalyzeNestedSeen(whileStatement.Body, names, validateDirective, validateAnnotation);
-                if (whileStatement.ElseStatements is not null) AnalyzeNestedSeen(whileStatement.ElseStatements, names, validateDirective, validateAnnotation);
+                AnalyzeNestedSeen(whileStatement.Body, names, validateDirective, validateAnnotation, cancellationToken);
+                if (whileStatement.ElseStatements is not null) AnalyzeNestedSeen(whileStatement.ElseStatements, names, validateDirective, validateAnnotation, cancellationToken);
                 break;
             case ExpressionStatementSyntax expressionStatement:
                 CollectSeenNames(expressionStatement.Expression, names);
@@ -269,10 +275,12 @@ internal static class StaticScopeDirectiveDiagnostics
                 CollectSeenNames(matchStatement.Subject, names);
                 foreach (var matchCase in matchStatement.Cases)
                 {
+                    StatementSyntaxTraversal.VisitPatternExpressions(matchCase.Pattern, names,
+                        static (seen, expression) => CollectSeenNames(expression, seen), cancellationToken);
                     if (matchCase.PreparedBindings is { } captures)
                         foreach (var entry in captures) names.Add(entry.Value);
                     if (matchCase.Guard is not null) CollectSeenNames(matchCase.Guard, names);
-                    AnalyzeNestedSeen(matchCase.Body, names, validateDirective, validateAnnotation);
+                    AnalyzeNestedSeen(matchCase.Body, names, validateDirective, validateAnnotation, cancellationToken);
                 }
                 break;
             case AssertStatementSyntax assertStatement:
@@ -290,25 +298,25 @@ internal static class StaticScopeDirectiveDiagnostics
                 if (raiseStatement.CauseExpression is not null) CollectSeenNames(raiseStatement.CauseExpression, names);
                 break;
             case TryStatementSyntax tryStatement:
-                AnalyzeNestedSeen(tryStatement.TryBody, names, validateDirective, validateAnnotation);
+                AnalyzeNestedSeen(tryStatement.TryBody, names, validateDirective, validateAnnotation, cancellationToken);
                 foreach (var exceptClause in tryStatement.ExceptClauses)
                 {
                     if (exceptClause.ExceptionTypeExpression is { } header) CollectSeenNames(header, names);
                     if (exceptClause.ExceptionVariableName is not null) names.Add(exceptClause.ExceptionVariableName);
-                    AnalyzeNestedSeen(exceptClause.Body, names, validateDirective, validateAnnotation);
+                    AnalyzeNestedSeen(exceptClause.Body, names, validateDirective, validateAnnotation, cancellationToken);
                 }
-                if (tryStatement.ElseBody is not null) AnalyzeNestedSeen(tryStatement.ElseBody, names, validateDirective, validateAnnotation);
-                if (tryStatement.FinallyBody is not null) AnalyzeNestedSeen(tryStatement.FinallyBody, names, validateDirective, validateAnnotation);
+                if (tryStatement.ElseBody is not null) AnalyzeNestedSeen(tryStatement.ElseBody, names, validateDirective, validateAnnotation, cancellationToken);
+                if (tryStatement.FinallyBody is not null) AnalyzeNestedSeen(tryStatement.FinallyBody, names, validateDirective, validateAnnotation, cancellationToken);
                 break;
         }
     }
 
     private static void AnalyzeNestedSeen(IReadOnlyList<StatementSyntax> statements, HashSet<string> names,
-        Action<ScopeDirectiveStatementSyntax>? validateDirective,
-        Action<AnnotatedAssignmentStatementSyntax>? validateAnnotation)
+        Action<ScopeDirectiveStatementSyntax> validateDirective,
+        Action<AnnotatedAssignmentStatementSyntax>? validateAnnotation, CancellationToken cancellationToken)
     {
         foreach (var statement in statements)
-            CollectSeenNames(statement, names, validateDirective, validateAnnotation);
+            CollectSeenNames(statement, names, validateDirective, validateAnnotation, cancellationToken);
     }
 
     private static void CollectSeenNames(AssignmentTargetSyntax target, HashSet<string> names)

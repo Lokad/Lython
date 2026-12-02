@@ -388,16 +388,16 @@ internal static partial class PyStringOps
         LythonRuntime.ExecutionContext context, LythonSourceSpan span)
     {
         if (source.Length > Array.MaxLength - length) throw RuntimeErrors.Memory("joined string exceeds supported capacity", span);
-        if (!output.IsEmpty) CopyJoinBytes(source, output.Slice(length, source.Length), context, span);
+        if (!output.IsEmpty) CopyBytesInChunks(source, output.Slice(length, source.Length), context, span);
         return length + source.Length;
     }
 
-    internal static void CopyJoinBytes(ReadOnlySpan<byte> source, Span<byte> output,
-        LythonRuntime.ExecutionContext context, LythonSourceSpan span)
+    internal static void CopyBytesInChunks(ReadOnlySpan<byte> source, Span<byte> output,
+        LythonRuntime.ExecutionContext? context, LythonSourceSpan? span)
     {
         while (source.Length > 4096)
         {
-            context.CheckExecution(span);
+            context?.CheckExecution(span);
             source[..4096].CopyTo(output);
             source = source[4096..];
             output = output[4096..];

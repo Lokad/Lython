@@ -31,6 +31,12 @@ internal static class SubprocessProbeRunner
 
     public sealed record RunResult(int ExitCode, string StandardOutput, string StandardError);
 
+    public static (RunResult Result, string Version) RunIsolatedCpython(string source)
+    {
+        var (python, version) = ResolveCpython();
+        return (Run(python, ["-I", "-S", "-X", "utf8", "-c", source]), version);
+    }
+
     public static (string Python, string Version) ResolveCpython()
     {
         var configured = Environment.GetEnvironmentVariable("LYTHON_DIFFTEST_PYTHON");

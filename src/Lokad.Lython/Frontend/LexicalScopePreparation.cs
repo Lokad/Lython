@@ -302,39 +302,9 @@ internal static class LexicalScopePreparation
                 if (!(postponed && statement is AnnotatedAssignmentStatementSyntax annotation &&
                     ReferenceEquals(expression, annotation.Annotation))) pending.Push((expression, scope));
             if (statement is MatchStatementSyntax match)
-                foreach (var item in match.Cases) PushPatternReads(item.Pattern, scope);
-        }
-
-        void PushPatternReads(PatternSyntax pattern, Scope scope)
-        {
-            PythonTokenization.CheckCancellation(cancellationToken, pattern.Span.Start);
-            switch (pattern)
-            {
-                case MatchValuePatternSyntax value:
-                    pending.Push((value.Expression, scope));
-                    break;
-                case MatchMappingPatternSyntax mapping:
-                    foreach (var item in mapping.Items)
-                    {
-                        pending.Push((item.Key, scope));
-                        PushPatternReads(item.Pattern, scope);
-                    }
-                    break;
-                case MatchClassPatternSyntax type:
-                    pending.Push((type.ClassExpression, scope));
-                    foreach (var item in type.PositionalPatterns) PushPatternReads(item, scope);
-                    foreach (var item in type.KeywordPatterns) PushPatternReads(item.Pattern, scope);
-                    break;
-                case MatchSequencePatternSyntax sequence:
-                    foreach (var item in sequence.Items) PushPatternReads(item, scope);
-                    break;
-                case MatchOrPatternSyntax alternatives:
-                    foreach (var item in alternatives.Patterns) PushPatternReads(item, scope);
-                    break;
-                case MatchAsPatternSyntax alias:
-                    PushPatternReads(alias.Pattern, scope);
-                    break;
-            }
+                foreach (var item in match.Cases)
+                    StatementSyntaxTraversal.VisitPatternExpressions(item.Pattern, (pending, scope),
+                        static (state, expression) => state.pending.Push((expression, state.scope)), cancellationToken);
         }
 
         PyString? PrepareQualifiedName(string? qualified, LythonSourceSpan span)

@@ -111,7 +111,7 @@ internal sealed partial class LythonRuntime
                     var source = part.Field is { } field
                         ? ((PyString)arguments.ValueAt((int)field.Position)).Utf8Span
                         : part.Literal.Span;
-                    PyStringOps.CopyJoinBytes(source, destination, context, span);
+                    PyStringOps.CopyBytesInChunks(source, destination, context, span);
                     destination = destination[source.Length..];
                 }
                 result.CompleteUnpublishedUtf8(count);

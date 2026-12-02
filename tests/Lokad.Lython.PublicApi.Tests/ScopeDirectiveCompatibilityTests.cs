@@ -285,6 +285,9 @@ __lython_file.close()
 
     [Theory]
     [InlineData("nonlocal value\n", "LA3201")]
+    [InlineData("value = 1\nglobal value\n", "LA3206")]
+    [InlineData("print(value)\nglobal value\n", "LA3206")]
+    [InlineData("value: int\nglobal value\n", "LA3206")]
     [InlineData("def f():\n    global value\n    nonlocal value\n", "LA3203")]
     [InlineData("def f(value):\n    global value\n", "LA3204")]
     [InlineData("def f():\n    nonlocal value\n", "LA3205")]
@@ -298,6 +301,9 @@ __lython_file.close()
     [InlineData("def f():\n    with open(\"x\") as value:\n        pass\n    global value\n", "LA3206")]
     [InlineData("def f():\n    try:\n        raise ValueError(\"x\")\n    except ValueError as value:\n        pass\n    global value\n", "LA3206")]
     [InlineData("def f():\n    match {\"x\": 1}:\n        case {\"x\": value}:\n            pass\n    global value\n", "LA3206")]
+    [InlineData("def f():\n    match 1:\n        case [constants.value] as result: pass\n    global constants\n", "LA3206")]
+    [InlineData("def f():\n    match 1:\n        case {constants.key: _}: pass\n    global constants\n", "LA3206")]
+    [InlineData("def f():\n    match 1:\n        case (constants.Left() | constants.Right()): pass\n    global constants\n", "LA3206")]
     [InlineData("def f():\n    if (value := 1):\n        pass\n    global value\n", "LA3206")]
     [InlineData("def f():\n    items = [value for value in value]\n    global value\n", "LA3206")]
     [InlineData("def f():\n    items = [(value := item) for item in [3]]\n    global value\n", "LA3206")]
@@ -316,8 +322,12 @@ __lython_file.close()
 
     [Theory]
     [InlineData("global value\nvalue = 1\n")]
+    [InlineData("global value\nvalue: int = 1\n")]
+    [InlineData("def f():\n    value = 1\nglobal value\n")]
+    [InlineData("value: int\ndef f():\n    global value\n")]
     [InlineData("class C:\n    global value\n")]
     [InlineData("def f():\n    global match\n    match = 1\n")]
+    [InlineData("def f():\n    match 1:\n        case constants.value: pass\n    global value\n")]
     public void ValidScopeDirectives_Compile(string source)
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);

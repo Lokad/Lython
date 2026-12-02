@@ -676,27 +676,25 @@ internal sealed partial class LythonRuntime
     }
 
     private static PyString ConcatStrings(PyString left, PyString right, ExecutionContext context, LythonSourceSpan span)
-    {
-
-        var result = left.Concat(right, context.MemoryGovernor, span);
-        return result;
-    }
+        => left.Concat(right, context.MemoryGovernor, span, context);
 
     private static PyBytes ConcatBytes(PyBytes left, PyBytes right, ExecutionContext context, LythonSourceSpan span)
     {
         var leftSpan = left.Bytes;
         var rightSpan = right.Bytes;
         var total = (long)leftSpan.Length + rightSpan.Length;
-        if (total > int.MaxValue)
+        if (total > Array.MaxLength)
         {
             throw new LythonRuntimeException("OverflowError", "Bytes concatenation is too large.", span);
         }
 
         context.CheckExecution(span);
         using var storage = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes((int)total), span);
+        context.CheckExecution(span);
         var combined = new byte[(int)total];
-        leftSpan.CopyTo(combined);
-        rightSpan.CopyTo(combined.AsSpan(leftSpan.Length));
+        PyStringOps.CopyBytesInChunks(leftSpan, combined, context, span);
+        PyStringOps.CopyBytesInChunks(rightSpan, combined.AsSpan(leftSpan.Length), context, span);
+        context.CheckExecution(span);
         return new PyBytes(combined, context.MemoryGovernor, span, storage);
     }
 

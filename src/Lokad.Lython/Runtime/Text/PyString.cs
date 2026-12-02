@@ -424,11 +424,14 @@ internal sealed class PyString : IEquatable<PyString>, IPyTruthyValue, IPyIndexa
         return ConcatCore(other, governor, allocationSpan);
     }
 
-    public PyString Concat(PyString other, MemoryGovernor governor, LythonSourceSpan? allocationSpan)
-        => ConcatCore(other, governor, allocationSpan);
+    public PyString Concat(PyString other, MemoryGovernor governor, LythonSourceSpan? allocationSpan,
+        LythonRuntime.ExecutionContext? context = null)
+        => ConcatCore(other, governor, allocationSpan, context);
 
-    private PyString ConcatCore(PyString other, MemoryGovernor? governor, LythonSourceSpan? allocationSpan)
+    private PyString ConcatCore(PyString other, MemoryGovernor? governor, LythonSourceSpan? allocationSpan,
+        LythonRuntime.ExecutionContext? context = null)
     {
+        context ??= PyStructuralGuard.AmbientContext;
         var resultLength = CheckedByteLength(
             RuntimeMemoryEstimates.SaturatingAdd(_byteLength, other._byteLength),
             allocationSpan);
@@ -437,14 +440,19 @@ internal sealed class PyString : IEquatable<PyString>, IPyTruthyValue, IPyIndexa
             Span<byte> inline = stackalloc byte[InlineUtf8Capacity];
             Utf8Span.CopyTo(inline);
             other.Utf8Span.CopyTo(inline[_byteLength..]);
-            return CopyFromUtf8(inline[..resultLength], governor, allocationSpan);
+            return CopyFromUtf8(inline[..resultLength], governor, allocationSpan, context);
         }
-        var result = governor is null
-            ? new byte[resultLength]
-            : AllocateGovernedUtf8(resultLength, governor, allocationSpan);
-        Utf8Span.CopyTo(result);
-        other.Utf8Span.CopyTo(result.AsSpan(_byteLength));
-        return new PyString(result, result.Length, governor);
+        var charge = EstimateApproximateBytes(resultLength);
+        context?.CheckExecution(allocationSpan);
+        using var storage = governor?.ReserveTemporary(charge, allocationSpan);
+        context?.CheckExecution(allocationSpan);
+        var result = CreateReservedUtf8(resultLength, governor);
+        var output = result.UnpublishedUtf8;
+        PyStringOps.CopyBytesInChunks(Utf8Span, output, context, allocationSpan);
+        PyStringOps.CopyBytesInChunks(other.Utf8Span, output[_byteLength..], context, allocationSpan);
+        context?.CheckExecution(allocationSpan);
+        storage?.Commit(charge);
+        return result;
     }
 
     public PyString Repeat(int count)
@@ -1049,7 +1057,7 @@ internal sealed class PyString : IEquatable<PyString>, IPyTruthyValue, IPyIndexa
 
     private static int CheckedByteLength(long length, LythonSourceSpan? span)
     {
-        if (length > int.MaxValue)
+        if (length > Array.MaxLength)
         {
             throw RuntimeErrors.Runtime("string allocation is too large.", span);
         }

@@ -6,6 +6,41 @@ internal static class StatementSyntaxTraversal
     public static DirectExpressions EnumerateDirectExpressions(StatementSyntax statement) => new(statement);
     public static ChildBodies EnumerateChildBodies(StatementSyntax statement) => new(statement);
 
+    internal static void VisitPatternExpressions<T>(PatternSyntax pattern, T state,
+        Action<T, ExpressionSyntax> visit, CancellationToken cancellationToken)
+    {
+        PythonTokenization.CheckCancellation(cancellationToken, pattern.Span.Start);
+        switch (pattern)
+        {
+            case MatchValuePatternSyntax value:
+                visit(state, value.Expression);
+                break;
+            case MatchMappingPatternSyntax mapping:
+                foreach (var item in mapping.Items)
+                {
+                    visit(state, item.Key);
+                    VisitPatternExpressions(item.Pattern, state, visit, cancellationToken);
+                }
+                break;
+            case MatchClassPatternSyntax type:
+                visit(state, type.ClassExpression);
+                foreach (var item in type.PositionalPatterns)
+                    VisitPatternExpressions(item, state, visit, cancellationToken);
+                foreach (var item in type.KeywordPatterns)
+                    VisitPatternExpressions(item.Pattern, state, visit, cancellationToken);
+                break;
+            case MatchSequencePatternSyntax sequence:
+                foreach (var item in sequence.Items) VisitPatternExpressions(item, state, visit, cancellationToken);
+                break;
+            case MatchOrPatternSyntax alternatives:
+                foreach (var item in alternatives.Patterns) VisitPatternExpressions(item, state, visit, cancellationToken);
+                break;
+            case MatchAsPatternSyntax alias:
+                VisitPatternExpressions(alias.Pattern, state, visit, cancellationToken);
+                break;
+        }
+    }
+
     // Names bind in their lexical scope. Receivers and keys in other
     // targets are ordinary expression reads.
     internal static void VisitDeletionTargets<T>(ExpressionSyntax target, T state, Action<T, ExpressionSyntax> visit)

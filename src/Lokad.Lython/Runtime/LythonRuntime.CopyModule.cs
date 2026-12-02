@@ -44,7 +44,7 @@ internal sealed partial class LythonRuntime
             if (arguments.Length < 1 || arguments.Length > maximum)
                 throw RuntimeErrors.Type(depth == CopyDepth.Deep ? "copy.deepcopy(x, memo=None) expects one or two arguments." : "copy.copy(x) expects one argument.", span);
             var hasExternalMemo = arguments.Length == 2 && arguments[1] is not PyNone;
-            var needsMemo = depth == CopyDepth.Deep && arguments[0] is PyList or PyDict or PySet or PyDefaultDict or PyCounter or PyDeque or PyTuple or PyInstance;
+            var needsMemo = depth == CopyDepth.Deep && CanMemoizeCopy(arguments[0]);
             using var memo = hasExternalMemo ? CopyMemo.FromExternal(arguments[1], context, span)
                 : needsMemo ? new CopyMemo(context, span) : null;
             return await CopyValueAsync(arguments[0], depth, context, span, memo, 0, asynchronous).ConfigureAwait(false);
@@ -164,11 +164,14 @@ internal sealed partial class LythonRuntime
         Deep
     }
 
+    private static bool CanMemoizeCopy(object value)
+        => value is PyList or PyDict or PySet or PyDefaultDict or PyCounter or PyDeque or PyTuple or PyInstance;
+
     internal static async ValueTask<object> CopyDataclassLeafAsync(object value, ExecutionContext context, LythonSourceSpan span, bool asynchronous)
     {
         // Atomic native values need neither a memo nor a wrapper allocation.
         if (value is not (PyInstance or PySet or PyDefaultDict or PyCounter or PyDeque or PyMappingProxy or OpenPyxlStyleValue)) return value;
-        using var memo = new CopyMemo(context, span);
+        using var memo = CanMemoizeCopy(value) ? new CopyMemo(context, span) : null;
         return await CopyValueAsync(value, CopyDepth.Deep, context, span, memo, 0, asynchronous).ConfigureAwait(false);
     }
 
@@ -185,7 +188,7 @@ internal sealed partial class LythonRuntime
             throw RuntimeErrors.Attributed("RecursionError", "maximum recursion depth exceeded", span, LythonFailureReason.InterpreterStackLimit);
         }
 
-        if (value is PyList or PyDict or PySet or PyDefaultDict or PyCounter or PyDeque or PyTuple or PyInstance)
+        if (CanMemoizeCopy(value))
         {
             if (memo is not null && memo.TryGet(value, context, span, out var existing))
             {

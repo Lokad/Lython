@@ -55,7 +55,7 @@ internal sealed partial class LythonRuntime
                 {
                     context.CheckExecution(span);
                     var piece = ExpansionBytes(template, match, _parts[i]);
-                    PyStringOps.CopyJoinBytes(piece, destination, context, span);
+                    PyStringOps.CopyBytesInChunks(piece, destination, context, span);
                     destination = destination[piece.Length..];
                 }
                 context.CheckExecution(span);

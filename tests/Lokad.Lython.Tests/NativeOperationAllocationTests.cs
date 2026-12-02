@@ -139,13 +139,34 @@ public sealed class NativeOperationAllocationTests
 
     [Theory]
     [InlineData(false)] [InlineData(true)]
-    public async Task CancelledJsonUtf32AdmissionDoesNotAllocateDecodedText(bool asynchronous)
+    public Task CancelledJsonUtf32AdmissionDoesNotAllocateDecodedText(bool asynchronous)
     {
         const int length = 65536;
         var source = new byte[4 * length];
         for (var index = 0; index < length; index++) source[4 * index] = (byte)'x';
         source[0] = source[^4] = (byte)'"';
-        var frontend = LythonFrontend.Compile("import json\nreturn json.loads(value)");
+        return AssertCancelledOutputAdmission("import json\nreturn json.loads(value)",
+            context => new PyBytes(source, context.MemoryGovernor),
+            PyString.EstimateApproximateBytes(0) + length, length, asynchronous);
+    }
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)]
+    [InlineData(true, false)] [InlineData(true, true)]
+    public Task CancelledConcatenationAdmissionDoesNotAllocateOutput(bool binary, bool asynchronous)
+    {
+        const int length = 65536;
+        return binary
+            ? AssertCancelledOutputAdmission("return value + value", context => new PyBytes(new byte[length], context.MemoryGovernor),
+                PyBytes.EstimateApproximateBytes(2 * length), 2 * length, asynchronous)
+            : AssertCancelledOutputAdmission("return value + value", context => PyString.FromString(new string('x', length), context.MemoryGovernor, null),
+                PyString.EstimateApproximateBytes(2 * length), 2 * length, asynchronous);
+    }
+
+    private static async Task AssertCancelledOutputAdmission(string source, Func<Context, object> createInput,
+        long outputCharge, int outputLength, bool asynchronous)
+    {
+        var frontend = LythonFrontend.Compile(source);
         var code = ExecutableScript.Compile(frontend.Script!).EntryPoint;
 
         for (var pass = 0; pass < 3; pass++)
@@ -156,10 +177,9 @@ public sealed class NativeOperationAllocationTests
             var observed = new AdmissionHookMemoryBudget(owner);
             var context = new Context(new MockLythonHost(), new LythonRunOptions
             { MemoryBudget = observed, CancellationToken = cancellation.Token });
-            var input = new PyBytes(source, context.MemoryGovernor);
+            var input = createInput(context);
             context.Variables["value"] = input;
-            var decodedCharge = PyString.EstimateApproximateBytes(0) + length;
-            observed.AfterGrowth = bytes => { if (bytes == decodedCharge) cancellation.Cancel(); };
+            observed.AfterGrowth = bytes => { if (bytes == outputCharge) cancellation.Cancel(); };
 
             var before = GC.GetAllocatedBytesForCurrentThread();
             var error = await Assert.ThrowsAsync<LythonRuntimeException>(async () =>
@@ -179,7 +199,7 @@ public sealed class NativeOperationAllocationTests
             Assert.Same(input, context.Variables["value"]);
             Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
 #if !DEBUG
-            if (pass == 2) Assert.True(allocated < length, $"Cancelled JSON decoding allocated {allocated} bytes.");
+            if (pass == 2) Assert.True(allocated < outputLength, $"Cancelled construction allocated {allocated} bytes.");
 #endif
             owner.Dispose();
             Assert.Equal(0, budget.ReservedBytes);

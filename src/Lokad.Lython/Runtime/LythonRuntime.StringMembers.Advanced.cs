@@ -50,12 +50,12 @@ internal sealed partial class LythonRuntime
                 if ((index & 15) == 0) context.CheckExecution(span);
                 if (index != 0)
                 {
-                    PyStringOps.CopyJoinBytes(separator.Utf8Span,
+                    PyStringOps.CopyBytesInChunks(separator.Utf8Span,
                         output.Slice(written, separator.ByteLength), context, span);
                     written += separator.ByteLength;
                 }
                 var text = (PyString)parts[index];
-                PyStringOps.CopyJoinBytes(text.Utf8Span,
+                PyStringOps.CopyBytesInChunks(text.Utf8Span,
                     output.Slice(written, text.ByteLength), context, span);
                 written += text.ByteLength;
             }

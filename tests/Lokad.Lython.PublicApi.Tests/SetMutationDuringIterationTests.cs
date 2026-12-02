@@ -159,31 +159,20 @@ public sealed class SetMutationDuringIterationTests
 
         // Same fail-loud policy as the other differential pins: a missing
         // interpreter fails instead of skipping silently.
-        var (python, version) = SubprocessProbeRunner.ResolveCpython();
+        var (run, version) = SubprocessProbeRunner.RunIsolatedCpython(driver);
+        Assert.True(run.ExitCode == 0, "CPython " + version + " exited with " + run.ExitCode + ": " + run.StandardError);
+        var expected = run.StandardOutput.Replace("\r", string.Empty);
 
-        var driverPath = Path.Combine(Path.GetTempPath(), "lython-set-" + Guid.NewGuid().ToString("N") + ".py");
-        await File.WriteAllTextAsync(driverPath, driver);
-        try
-        {
-            var run = SubprocessProbeRunner.Run(python, [driverPath], timeout: TimeSpan.FromMinutes(2));
-            Assert.True(run.ExitCode == 0, "CPython " + version + " exited with " + run.ExitCode + ": " + run.StandardError);
-            var expected = run.StandardOutput.Replace("\r", string.Empty);
+        using var script = new LythonEngine().Compile(driver);
+        Assert.True(script.IsValid);
 
-            var script = new LythonEngine(Utf8RegexProvider.Instance).Compile(driver);
-            Assert.True(script.IsValid);
+        using var sync = script.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal(expected, sync.StandardOutput.Replace("\r", string.Empty));
 
-            var sync = script.Run(new MockLythonHost());
-            Assert.True(sync.Success, sync.Failure?.Message);
-            Assert.Equal(expected, sync.StandardOutput.Replace("\r", string.Empty));
-
-            var asyncResult = await script.RunAsync(new MockLythonHost());
-            Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
-            Assert.Equal(expected, asyncResult.StandardOutput.Replace("\r", string.Empty));
-        }
-        finally
-        {
-            File.Delete(driverPath);
-        }
+        using var asyncResult = await script.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(expected, asyncResult.StandardOutput.Replace("\r", string.Empty));
     }
 }
 

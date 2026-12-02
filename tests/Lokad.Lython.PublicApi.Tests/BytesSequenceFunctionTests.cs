@@ -39,6 +39,12 @@ vals.append(str(b'a' <= b'a'))
 vals.append(str(b'B' < b'a'))
 vals.append(str(operator.contains(b'abc', b'a')))
 vals.append(str(operator.lt(b'a', b'b')))
+left = b'\x00\xff' * 2049
+right = b'\xfe\x01' * 2050
+assert left + right == b''.join([left, right])
+text = 'é' * 2049 + '😀' * 2049
+assert len(text) == 4098
+assert text[2048:2050] == 'é😀'
 __lython_file = open("/out.txt", "w")
 __lython_file.write("|".join(vals))
 __lython_file.close()

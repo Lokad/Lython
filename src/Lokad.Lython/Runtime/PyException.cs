@@ -34,14 +34,17 @@ internal sealed class PyException : IPyHashableValue
     {
         if (Args is not null) return Args;
         governor ??= OwnerMemoryGovernor;
-        object[] items;
+        object item;
         if (_payload is null || Identity == PythonExceptionIdentity.Module("json", "JSONDecodeError"))
-            items = string.IsNullOrEmpty(Message) ? [] : [governor is null
-                ? PyString.FromString(Message) : PyString.FromString(Message, governor, span)];
+        {
+            if (string.IsNullOrEmpty(Message)) return Args = PyTuple.Empty;
+            item = governor is null ? PyString.FromString(Message) : PyString.FromString(Message, governor, span);
+        }
         else
-            items = [_payload];
-        return Args = items.Length == 0 ? PyTuple.Empty : governor is null
-            ? PyTuple.FromOwnedArray(items) : new PyTuple(items, governor, span);
+            item = _payload;
+        return Args = governor is null
+            ? PyTuple.FromOwnedArray([item])
+            : new PyTuple(new ReadOnlySpan<object>(in item), governor, span);
     }
 
     // Fixed instance storage, including inline provenance and its governor link.
