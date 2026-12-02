@@ -79,6 +79,7 @@ internal sealed partial class LythonRuntime
         if (length == 0) return PyString.Empty;
         using var storage = context.MemoryGovernor.ReserveTemporary(PyString.EstimateApproximateBytes(0) + length, span);
         if (length > int.MaxValue) throw RuntimeErrors.Runtime("CP1252 decoded text exceeds the supported buffer size", span);
+        context.CheckExecution(span);
         var bytes = new byte[(int)length];
         var offset = 0;
         const string hex = "0123456789abcdef";

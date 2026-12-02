@@ -158,6 +158,47 @@ public sealed class TextCodecAccountingTests
         Assert.Equal(0, budget.ReservedBytes);
     }
 
+    [Theory]
+    [InlineData((int)LythonRuntime.TextEncodingMode.Ascii)]
+    [InlineData((int)LythonRuntime.TextEncodingMode.Windows1252)]
+    [InlineData((int)LythonRuntime.TextEncodingMode.Utf16LittleEndian)]
+    [InlineData((int)LythonRuntime.TextEncodingMode.Utf8)]
+    public void CancellationDuringDecodedOutputAdmissionPrecedesAllocation(int encodingMode)
+    {
+        var encoding = (LythonRuntime.TextEncodingMode)encodingMode;
+        var input = new byte[16 * 1024];
+        Array.Fill(input, encoding == LythonRuntime.TextEncodingMode.Utf8 ? (byte)0xff : (byte)'a');
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(),
+            new() { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        var before = budget.ReservedBytes;
+        long? allocatedAtAdmission = null;
+        long? allocatedBeforeRefund = null;
+        hook.AfterGrowth = _ =>
+        {
+            cancellation.Cancel();
+            allocatedAtAdmission = GC.GetAllocatedBytesForCurrentThread();
+        };
+        hook.AfterShrink = _ =>
+        {
+            if (allocatedAtAdmission is { } admitted)
+                allocatedBeforeRefund ??= GC.GetAllocatedBytesForCurrentThread() - admitted;
+        };
+
+        var error = Assert.Throws<LythonRuntimeException>(() => LythonRuntime.DecodeText(
+            input, encoding, context, null, LythonRuntime.TextErrorMode.Replace,
+            LythonRuntime.TextNewlineMode.PreserveUniversal));
+        Assert.Equal(LythonFailureReason.Cancelled, error.Attribution?.Reason);
+        Assert.InRange(Assert.IsType<long>(allocatedBeforeRefund), 0, 8 * 1024);
+        Assert.Equal(before, budget.ReservedBytes);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
     [Fact]
     public void BackslashDecodePeakStaysBounded()
     {

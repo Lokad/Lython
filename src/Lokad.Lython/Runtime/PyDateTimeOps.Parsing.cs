@@ -36,49 +36,59 @@ internal static partial class PyDateTimeOps
         static int ParseInt(string? value, int fallback)
             => string.IsNullOrEmpty(value) ? fallback : int.Parse(value, CultureInfo.InvariantCulture);
 
-        var year = ParseYear(Capture('Y'), Capture('y'));
-        var month = ParseMonth(Capture('m'), Capture('b'), Capture('B'));
+        var year = 1900;
+        var month = 1;
         var day = ParseInt(Capture('d'), 1);
+        var hour = 0;
 
         var hasYear = Capture('Y') is not null || Capture('y') is not null;
         var hasIsoYear = Capture('G') is not null;
         var hasIsoWeek = Capture('V') is not null;
         var hasJulian = Capture('j') is not null;
 
-        // Week dates resolve through a Monday-based weekday and an optional
-        // Sunday- or Monday-start week number; later directives win like the
-        // CPython group walk. Weekday names stay unresolved (own slice).
+        // Distinct directives can set the same field. Later captures win,
+        // including the Sunday/Monday week-number convention.
         int? weekday = null;
         int? weekOfYear = null;
         var weekStartsMonday = false;
-        foreach (var directive in captures.Keys)
+        foreach (var (directive, value) in captures)
         {
-            if (directive == 'w' && Capture('w') is { } sundayBased)
+            switch (directive)
             {
-                var sundayZero = int.Parse(sundayBased, CultureInfo.InvariantCulture);
-                weekday = sundayZero == 0 ? 6 : sundayZero - 1;
-            }
-            else if (directive == 'u' && Capture('u') is { } mondayBased)
-            {
-                weekday = int.Parse(mondayBased, CultureInfo.InvariantCulture) - 1;
-            }
-            else if (directive == 'a' && Capture('a') is { } abbreviatedDay)
-            {
-                weekday = WeekdayFromName(abbreviatedDay, abbreviated: true);
-            }
-            else if (directive == 'A' && Capture('A') is { } fullDay)
-            {
-                weekday = WeekdayFromName(fullDay, abbreviated: false);
-            }
-            else if (directive == 'U' && Capture('U') is { } sundayWeek)
-            {
-                weekOfYear = int.Parse(sundayWeek, CultureInfo.InvariantCulture);
-                weekStartsMonday = false;
-            }
-            else if (directive == 'W' && Capture('W') is { } mondayWeek)
-            {
-                weekOfYear = int.Parse(mondayWeek, CultureInfo.InvariantCulture);
-                weekStartsMonday = true;
+                case 'Y':
+                    year = int.Parse(value, CultureInfo.InvariantCulture);
+                    break;
+                case 'y':
+                    var shortYear = int.Parse(value, CultureInfo.InvariantCulture);
+                    year = shortYear <= 68 ? 2000 + shortYear : 1900 + shortYear;
+                    break;
+                case 'm':
+                    month = int.Parse(value, CultureInfo.InvariantCulture);
+                    break;
+                case 'b' or 'B':
+                    month = ParseMonthName(value, abbreviated: directive == 'b');
+                    break;
+                case 'H':
+                    hour = int.Parse(value, CultureInfo.InvariantCulture);
+                    break;
+                case 'I':
+                    hour = int.Parse(value, CultureInfo.InvariantCulture) % 12;
+                    if (string.Equals(Capture('p'), "PM", StringComparison.OrdinalIgnoreCase)) hour += 12;
+                    break;
+                case 'w':
+                    var sundayZero = int.Parse(value, CultureInfo.InvariantCulture);
+                    weekday = sundayZero == 0 ? 6 : sundayZero - 1;
+                    break;
+                case 'u':
+                    weekday = int.Parse(value, CultureInfo.InvariantCulture) - 1;
+                    break;
+                case 'a' or 'A':
+                    weekday = WeekdayFromName(value, abbreviated: directive == 'a');
+                    break;
+                case 'U' or 'W':
+                    weekOfYear = int.Parse(value, CultureInfo.InvariantCulture);
+                    weekStartsMonday = directive == 'W';
+                    break;
             }
         }
 
@@ -147,16 +157,6 @@ internal static partial class PyDateTimeOps
         month = resolved.Value.Month;
         day = resolved.Value.Day;
 
-        var hour = ParseInt(Capture('H'), 0);
-        if (Capture('I') is { } hour12Text)
-        {
-            hour = int.Parse(hour12Text, CultureInfo.InvariantCulture) % 12;
-            if (string.Equals(Capture('p'), "PM", StringComparison.OrdinalIgnoreCase))
-            {
-                hour += 12;
-            }
-        }
-
         var minute = ParseInt(Capture('M'), 0);
         var second = ParseInt(Capture('S'), 0);
         var microsecond = ParseMicrosecond(Capture('f'));
@@ -208,40 +208,13 @@ internal static partial class PyDateTimeOps
         return expanded.ToString();
     }
 
-    private static int ParseYear(string? yearText, string? shortYearText)
+    private static int ParseMonthName(string name, bool abbreviated)
     {
-        if (!string.IsNullOrEmpty(yearText))
-        {
-            return int.Parse(yearText, CultureInfo.InvariantCulture);
-        }
-
-        if (string.IsNullOrEmpty(shortYearText))
-        {
-            return 1900;
-        }
-
-        var shortYear = int.Parse(shortYearText, CultureInfo.InvariantCulture);
-        return shortYear <= 68 ? 2000 + shortYear : 1900 + shortYear;
-    }
-
-    private static int ParseMonth(string? monthText, string? abbreviatedName, string? fullName)
-    {
-        if (!string.IsNullOrEmpty(monthText))
-        {
-            return int.Parse(monthText, CultureInfo.InvariantCulture);
-        }
-
-        var name = abbreviatedName ?? fullName;
-        if (string.IsNullOrEmpty(name))
-        {
-            return 1;
-        }
-
         var format = CultureInfo.InvariantCulture.DateTimeFormat;
         for (var i = 1; i <= 12; i++)
         {
-            if (string.Equals(name, format.GetAbbreviatedMonthName(i), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(name, format.GetMonthName(i), StringComparison.OrdinalIgnoreCase))
+            var candidate = abbreviated ? format.GetAbbreviatedMonthName(i) : format.GetMonthName(i);
+            if (string.Equals(name, candidate, StringComparison.OrdinalIgnoreCase))
             {
                 return i;
             }

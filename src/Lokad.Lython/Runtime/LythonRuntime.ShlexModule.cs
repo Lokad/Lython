@@ -79,7 +79,8 @@ internal sealed partial class LythonRuntime
                 context.CheckExecution(span);
                 var value = RequireString(item, "shlex.join", span);
                 if (!first) builder.Append((byte)' ');
-                AppendQuotedWord(builder, value, span, context);
+                if (IsSafeShellWord(value, span, context)) builder.Append(value);
+                else AppendQuotedWord(builder, value, span, context);
                 first = false;
             }
         }
@@ -194,11 +195,6 @@ internal sealed partial class LythonRuntime
 
         private static void AppendQuotedWord(GovernedByteBuilder builder, PyString value, LythonSourceSpan span, ExecutionContext context)
         {
-            if (IsSafeShellWord(value, span, context))
-            {
-                builder.Append(value);
-                return;
-            }
             builder.Append((byte)'\'');
             var bytes = value.Utf8Span;
             for (var i = 0; i < bytes.Length; i++)

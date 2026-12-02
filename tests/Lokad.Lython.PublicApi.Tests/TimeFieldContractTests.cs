@@ -29,6 +29,34 @@ public sealed class TimeFieldContractTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task LaterStrptimeDirectivesWinWhenTheySetTheSameField(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import datetime, time
+            cases = [
+                ('2024 25 01 02', '%Y %y %m %d', '2025-01-02T00:00:00'),
+                ('25 2024 01 02', '%y %Y %m %d', '2024-01-02T00:00:00'),
+                ('01 Feb 2024 02', '%m %b %Y %d', '2024-02-02T00:00:00'),
+                ('Feb 01 2024 02', '%b %m %Y %d', '2024-01-02T00:00:00'),
+                ('Feb March', '%b %B', '1900-03-01T00:00:00'),
+                ('March Feb', '%B %b', '1900-02-01T00:00:00'),
+                ('11 04 PM', '%H %I %p', '1900-01-01T16:00:00'),
+                ('04 11 PM', '%I %H %p', '1900-01-01T11:00:00'),
+                ('AM 12', '%p %I', '1900-01-01T00:00:00'),
+            ]
+            for text, format, expected in cases:
+                parsed = datetime.datetime.strptime(text, format)
+                assert parsed.isoformat() == expected
+                assert tuple(time.strptime(text, format))[:6] == (
+                    parsed.year, parsed.month, parsed.day, parsed.hour, parsed.minute, parsed.second)
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task SharedFormatterPreservesLeapSecondsAndDatetimeValidation(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

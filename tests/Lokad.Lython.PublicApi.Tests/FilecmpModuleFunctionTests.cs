@@ -88,6 +88,53 @@ return filecmp.cmp("a.bin", "b.bin", shallow=False)
     }
 
     [Fact]
+    public async Task FirstStatFailureSkipsTheSecondPathProtocol()
+    {
+        using var script = new LythonEngine().Compile("""
+            import filecmp
+            events = []
+
+            class First:
+                def __init__(self, path): self.path = path
+                def __fspath__(self):
+                    events.append('first')
+                    return self.path
+
+            class Second:
+                def __fspath__(self):
+                    events.append('second')
+                    with open('/repo/control.txt') as control:
+                        return control.read()
+
+            try:
+                filecmp.cmp(First('/repo/missing'), Second())
+            except FileNotFoundError:
+                assert events == ['first']
+            else:
+                assert False
+
+            events.clear()
+            assert filecmp.cmp(First('/repo/existing'), Second())
+            return events == ['first', 'second']
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics.Select(d => d.Message)));
+        var immediate = new MockLythonHost("/repo");
+        immediate.SeedFile("/repo/control.txt", "/repo/existing");
+        immediate.SeedFile("/repo/existing", "content");
+        using var sync = script.Run(immediate);
+        Assert.True(sync.Success, Describe(sync));
+        Assert.Equal(true, sync.ReturnValue);
+
+        var delayed = new DelayedLythonHost("/repo");
+        delayed.SeedFile("/repo/control.txt", "/repo/existing");
+        delayed.SeedFile("/repo/existing", "content");
+        using var asynchronous = await script.RunAsync(delayed);
+        Assert.True(asynchronous.Success, Describe(asynchronous));
+        Assert.Equal(true, asynchronous.ReturnValue);
+        Assert.True(delayed.CompletedAsynchronously > 0);
+    }
+
+    [Fact]
     public void ExactComparisonAccountsForBothSimultaneousHostBuffers()
     {
         var host = new MockLythonHost("/repo");

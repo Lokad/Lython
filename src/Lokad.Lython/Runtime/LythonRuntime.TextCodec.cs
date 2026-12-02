@@ -659,6 +659,7 @@ internal sealed partial class LythonRuntime
         if (length == 0) return PyString.Empty;
         if (length > int.MaxValue) throw RuntimeErrors.Runtime("UTF-8 decoded text exceeds the supported buffer size", span);
         using var storage = governor.ReserveTemporary(PyString.EstimateApproximateBytes(0) + length, span);
+        guards?.CheckExecution(span);
         var bytes = new byte[(int)length];
         var offset = 0;
         afterCarriageReturn = false;
