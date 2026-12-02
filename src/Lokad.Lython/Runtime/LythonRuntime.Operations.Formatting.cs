@@ -116,6 +116,12 @@ internal sealed partial class LythonRuntime
 
     private static PyString EscapeNonAsciiPyString(PyString text, ExecutionContext context, LythonSourceSpan span)
     {
+        if (PyStringOps.IsAscii(text, context, span))
+        {
+            context.CheckExecution(span);
+            return text;
+        }
+
         var input = text.Utf8Span;
         var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
         const string hex = "0123456789abcdef";

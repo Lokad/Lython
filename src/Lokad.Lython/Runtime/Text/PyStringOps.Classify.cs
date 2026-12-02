@@ -218,7 +218,19 @@ internal static partial class PyStringOps
     }
 
     public static bool IsAscii(PyString value, LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
-        => value.ByteLength == 0 || CheckAllRunes(value, static rune => rune.Value < 128, context, span);
+    {
+        var source = value.Utf8Span;
+        context ??= PyStructuralGuard.AmbientContext;
+        span ??= PyStructuralGuard.AmbientSpan;
+        for (var offset = 0; offset < source.Length;)
+        {
+            context?.CheckExecution(span);
+            var count = Math.Min(64, source.Length - offset);
+            if (source.Slice(offset, count).IndexOfAnyExceptInRange((byte)0, (byte)0x7f) >= 0) return false;
+            offset += count;
+        }
+        return true;
+    }
 
     public static bool IsDecimal(PyString value, LythonRuntime.ExecutionContext? context = null, LythonSourceSpan? span = null)
         => CheckAllRunes(value, static rune => Rune.GetUnicodeCategory(rune) == UnicodeCategory.DecimalDigitNumber, context, span);

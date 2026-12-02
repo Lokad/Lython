@@ -9,7 +9,7 @@ PowerShell, the SDK pinned in `global.json`, and .NET 11/.NET 10 runtimes.
 It runs the same pack command, verifies metadata,
 dependencies, documentation and portable symbols, and restores that exact
 core artifact into a fresh consumer for each framework outside the repository.
-It checks both DLLs and portable PDBs, and each consumer verifies its selected
+It matches each portable PDB to its DLL, and each consumer verifies its selected
 library asset and actual runtime. The consumer verifies
 that no regex package edge or assembly is present and that missing regex
 functionality fails explicitly. It exercises

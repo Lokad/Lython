@@ -168,16 +168,20 @@ public sealed class LythonCompiledScript : IDisposable
         var diagnostics = Diagnostics;
         options ??= new LythonRunOptions();
         var budget = options.MemoryBudget ?? _defaultMemoryBudget ?? new LythonMemoryBudget();
-        using var execution = budget.CreateScope();
-        var resultOwner = (options.ResultMemoryBudget ?? budget).CreateScope();
+        ILythonMemoryScope? resultOwner = null;
         try
         {
-            var effective = options.WithMemoryOwners(execution, resultOwner);
-            var result = IsValid ? _runtime.RequireNotNull().Run(_executable.RequireNotNull(), host, effective)
-                : PreExecutionFailure(diagnostics, effective);
+            LythonExecutionResult result;
+            using (var execution = budget.CreateScope())
+            {
+                resultOwner = (options.ResultMemoryBudget ?? budget).CreateScope();
+                var effective = options.WithMemoryOwners(execution, resultOwner);
+                result = IsValid ? _runtime.RequireNotNull().Run(_executable.RequireNotNull(), host, effective)
+                    : PreExecutionFailure(diagnostics, effective);
+            }
             return result.OwnMemoryScope(resultOwner);
         }
-        catch { resultOwner.Dispose(); throw; }
+        catch { resultOwner?.Dispose(); throw; }
     }
 
     private Task<LythonExecutionResult> RunAsyncCore(
@@ -205,34 +209,28 @@ public sealed class LythonCompiledScript : IDisposable
             LythonRunOptions? runOptions,
             CancellationTokenSource? linkedCancellationSource)
         {
-            ILythonMemoryScope? execution = null;
             ILythonMemoryScope? resultOwner = null;
-            var returned = false;
             try
             {
-                runOptions ??= new LythonRunOptions();
-                var budget = runOptions.MemoryBudget ?? _defaultMemoryBudget ?? new LythonMemoryBudget();
-                execution = budget.CreateScope();
-                resultOwner = (runOptions.ResultMemoryBudget ?? budget).CreateScope();
-                // MG25: the synchronous prefix of an async run (including deep
-                // recursion that never genuinely yields) executes on the same
-                // dedicated large stack as synchronous runs; continuations
-                // after genuine yields resume on pool threads with fresh
-                // stacks while the persisted counters keep bounding them.
-                var effective = runOptions.WithMemoryOwners(execution, resultOwner);
-                var diagnostics = Diagnostics;
-                var result = IsValid
-                    ? await _runtime.RequireNotNull().RunAsync(_executable.RequireNotNull(), runHost, effective).ConfigureAwait(false)
-                    : PreExecutionFailure(diagnostics, effective);
-                returned = true;
+                LythonExecutionResult result;
+                try
+                {
+                    runOptions ??= new LythonRunOptions();
+                    var budget = runOptions.MemoryBudget ?? _defaultMemoryBudget ?? new LythonMemoryBudget();
+                    using var execution = budget.CreateScope();
+                    resultOwner = (runOptions.ResultMemoryBudget ?? budget).CreateScope();
+                    // The initial synchronous work uses a dedicated large stack.
+                    // After suspension, persistent nesting bounds apply on pool threads.
+                    var effective = runOptions.WithMemoryOwners(execution, resultOwner);
+                    var diagnostics = Diagnostics;
+                    result = IsValid
+                        ? await _runtime.RequireNotNull().RunAsync(_executable.RequireNotNull(), runHost, effective).ConfigureAwait(false)
+                        : PreExecutionFailure(diagnostics, effective);
+                }
+                finally { linkedCancellationSource?.Dispose(); }
                 return result.OwnMemoryScope(resultOwner);
             }
-            finally
-            {
-                if (!returned) resultOwner?.Dispose();
-                execution?.Dispose();
-                linkedCancellationSource?.Dispose();
-            }
+            catch { resultOwner?.Dispose(); throw; }
         }
     }
 

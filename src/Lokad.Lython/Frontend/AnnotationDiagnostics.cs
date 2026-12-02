@@ -184,7 +184,10 @@ internal static class AnnotationDiagnostics
                     foreach (var exceptClause in tryStatement.ExceptClauses)
                     {
                         var exceptBindings = bindings.Clone();
+                        var alias = exceptClause.ExceptionVariableName;
+                        if (alias is not null) exceptBindings.BindUnknown(alias);
                         AnalyzeStatements(exceptClause.Body, diagnostics, exceptBindings, returnAnnotation, lastChecks, exportBindings: true);
+                        if (alias is not null) exceptBindings.DeleteBinding(alias);
                         merged.JoinBranch(exceptBindings);
                     }
 

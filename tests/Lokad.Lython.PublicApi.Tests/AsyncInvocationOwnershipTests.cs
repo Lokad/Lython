@@ -42,7 +42,35 @@ public sealed class AsyncInvocationOwnershipTests
         Assert.Equal(0, writes);
     }
 
-    private sealed class FailingScopeBudget(int failingScope, Exception error) : ILythonMemoryBudget
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecutionScopeFinalizationFailureReleasesTheUnreturnedResult(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("return 'payload' * 1024");
+        var resultBudget = new LythonMemoryBudget();
+        var expected = new InvalidOperationException("execution scope disposal failed");
+        var budget = new FailingScopeBudget(1, afterDispose: () =>
+        {
+            Assert.True(resultBudget.ReservedBytes >= 1024);
+            throw expected;
+        });
+        var options = new LythonRunOptions { MemoryBudget = budget, ResultMemoryBudget = resultBudget };
+        var host = new MockLythonHost();
+
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            using var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options);
+        });
+
+        Assert.Same(expected, actual);
+        Assert.Equal(1, budget.DisposedScopes);
+        Assert.Equal(0, budget.Root.ReservedBytes);
+        Assert.Equal(0, resultBudget.ReservedBytes);
+    }
+
+    private sealed class FailingScopeBudget(int failingScope, Exception? creationError = null,
+        Action? afterDispose = null) : ILythonMemoryBudget
     {
         internal readonly LythonMemoryBudget Root = new();
         internal int DisposedScopes;
@@ -50,14 +78,15 @@ public sealed class AsyncInvocationOwnershipTests
 
         public ILythonMemoryScope CreateScope()
         {
-            if (Interlocked.Increment(ref _created) == failingScope) throw error;
-            return new Owner(this, Root.CreateScope());
+            var selected = Interlocked.Increment(ref _created) == failingScope;
+            if (selected && creationError is not null) throw creationError;
+            return new Owner(this, Root.CreateScope(), selected ? afterDispose : null);
         }
 
         public bool TryReserve(long bytes, [NotNullWhen(true)] out ILythonMemoryReservation? reservation)
             => Root.TryReserve(bytes, out reservation);
 
-        private sealed class Owner(FailingScopeBudget budget, ILythonMemoryScope inner) : ILythonMemoryScope
+        private sealed class Owner(FailingScopeBudget budget, ILythonMemoryScope inner, Action? afterDispose = null) : ILythonMemoryScope
         {
             private bool _disposed;
             public ILythonMemoryScope CreateScope() => new Owner(budget, inner.CreateScope());
@@ -69,6 +98,7 @@ public sealed class AsyncInvocationOwnershipTests
                 _disposed = true;
                 inner.Dispose();
                 Interlocked.Increment(ref budget.DisposedScopes);
+                afterDispose?.Invoke();
             }
         }
     }

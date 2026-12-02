@@ -7,6 +7,46 @@ $version = [string] ($projectXml.Project.PropertyGroup.Version | Where-Object { 
 $commit = (git -C $repoRoot rev-parse HEAD).Trim()
 $frameworks = @('net11.0', 'net10.0')
 
+Add-Type -AssemblyName System.Reflection.Metadata
+
+function Read-EntryMemory([IO.Compression.ZipArchiveEntry] $entry) {
+    $memory = [IO.MemoryStream]::new()
+    try {
+        $stream = $entry.Open()
+        try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
+        $memory.Position = 0
+        return $memory
+    } catch { $memory.Dispose(); throw }
+}
+
+function Assert-PackageSymbol($library, $symbol, [string] $framework) {
+    if ($null -eq $symbol) { throw "Symbol package is missing the $framework portable PDB." }
+    $image = Read-EntryMemory $library
+    try {
+        $reader = [Reflection.PortableExecutable.PEReader]::new($image, [Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+        try {
+            $codeView = @($reader.ReadDebugDirectory() | Where-Object IsPortableCodeView)
+            if ($codeView.Count -ne 1) { throw "Expected one portable PDB reference in the $framework DLL." }
+            $reference = $reader.ReadCodeViewDebugDirectoryData($codeView[0])
+            $expectedId = [Reflection.Metadata.BlobContentId]::new($reference.Guid, $codeView[0].Stamp)
+        } finally { $reader.Dispose() }
+    } finally { $image.Dispose() }
+
+    $metadata = Read-EntryMemory $symbol
+    try {
+        $provider = [Reflection.Metadata.MetadataReaderProvider]::FromPortablePdbStream(
+            $metadata, [Reflection.Metadata.MetadataStreamOptions]::LeaveOpen)
+        try {
+            $header = $provider.GetMetadataReader().DebugMetadataHeader
+            if ($null -eq $header) { throw 'Debug metadata header is missing.' }
+            $actualId = [Reflection.Metadata.BlobContentId]::new($header.Id)
+        } finally { $provider.Dispose() }
+    } catch {
+        throw "Symbol package contains an invalid $framework portable PDB. $($_.Exception.Message)"
+    } finally { $metadata.Dispose() }
+    if (-not $actualId.Equals($expectedId)) { throw "Symbol package PDB does not match the $framework DLL." }
+}
+
 & (Join-Path $repoRoot 'tools/pack.ps1')
 $package = Join-Path $packageDirectory "Lokad.Lython.$version.nupkg"
 $symbols = Join-Path $packageDirectory "Lokad.Lython.$version.snupkg"
@@ -53,28 +93,15 @@ try {
         if ($group.Count -ne 1 -or (@($group.dependency.id) -join ',') -ne '') { throw "Unexpected $framework core package dependencies." }
     }
     if (@($entryNames | Where-Object { $_ -like 'lib/*/*.dll' }).Count -ne $frameworks.Count) { throw 'Unexpected package assemblies.' }
+    $symbolArchive = [IO.Compression.ZipFile]::OpenRead($symbols)
+    try {
+        foreach ($framework in $frameworks) {
+            $library = $archive.GetEntry("lib/$framework/Lokad.Lython.dll")
+            $symbol = $symbolArchive.GetEntry("lib/$framework/Lokad.Lython.pdb")
+            Assert-PackageSymbol $library $symbol $framework
+        }
+    } finally { $symbolArchive.Dispose() }
 } finally { $archive.Dispose() }
-Add-Type -AssemblyName System.Reflection.Metadata
-$symbolArchive = [IO.Compression.ZipFile]::OpenRead($symbols)
-try {
-    foreach ($framework in $frameworks) {
-        $symbol = $symbolArchive.GetEntry("lib/$framework/Lokad.Lython.pdb")
-        if ($null -eq $symbol) { throw "Symbol package is missing the $framework portable PDB." }
-        $metadata = [IO.MemoryStream]::new()
-        try {
-            $compressed = $symbol.Open()
-            try { $compressed.CopyTo($metadata) } finally { $compressed.Dispose() }
-            $metadata.Position = 0
-            $provider = [System.Reflection.Metadata.MetadataReaderProvider]::FromPortablePdbStream(
-                $metadata, [System.Reflection.Metadata.MetadataStreamOptions]::LeaveOpen)
-            try {
-                if ($null -eq $provider.GetMetadataReader().DebugMetadataHeader) { throw 'Debug metadata header is missing.' }
-            } finally { $provider.Dispose() }
-        } catch {
-            throw "Symbol package contains an invalid $framework portable PDB. $($_.Exception.Message)"
-        } finally { $metadata.Dispose() }
-    }
-} finally { $symbolArchive.Dispose() }
 
 # Keep the consumer outside the checkout, with its own sources, project,
 # NuGet configuration and package cache. Restore the exact local artifact.

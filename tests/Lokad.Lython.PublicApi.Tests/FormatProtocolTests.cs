@@ -13,6 +13,29 @@ public sealed class FormatProtocolTests
         { "format-descriptor-errors", "class Descriptor:\n def __get__(self,instance,owner):raise AttributeError('binding')\nclass Value:__format__=Descriptor()\nfor convert in [format,lambda v:f'{v}',lambda v:'{0:>4}'.format(v)]:\n try:convert(Value())\n except AttributeError as error:print(str(error))", "binding\nbinding\nbinding\n" },
         { "explicit-format-control", "class Value:\n def __format__(self,spec):return 'type:'+spec\nv=Value()\nv.__format__=lambda spec:'shadow:'+spec\nprint(v.__format__('x'),Value.__format__(v,'x'),object.__format__(7,''))", "shadow:x type:x 7\n" },
         { "default-format-control", "class Value:\n def __str__(self):return 'text'\nv=Value()\nprint(format(v),f'{v}','{}'.format(v))\ntry:format(v,'>4')\nexcept TypeError:print('unsupported')", "text text text\nunsupported\n" },
+        { "ascii-repr-identity", """
+            class Value:
+                def __init__(self, text):
+                    self.text = text
+
+                def __repr__(self):
+                    return self.text
+
+            saved = 'as' + 'cii'
+            print(ascii(Value(saved)) is saved)
+            print(ascii(Value('é🙂')), '{!a}'.format(Value('é🙂')), '%a' % Value('é🙂'))
+            print(('a' * 64 + 'é').isascii())
+            """, "True\n\\xe9\\U0001f642 \\xe9\\U0001f642 \\xe9\\U0001f642\nFalse\n" },
+        { "default-format-rejects-nonempty-specifier", """
+            class Value:
+                def __str__(self):
+                    raise ValueError('must not render')
+
+            try:
+                object.__format__(Value(), 'é.')
+            except TypeError as error:
+                print(str(error))
+            """, "unsupported format string passed to Value.__format__\n" },
         { "complete-csv-report-control", "import csv\nimport io\n\nclass Total:\n    def __init__(self):\n        self.amount = 0\n\n    def add(self, amount):\n        self.amount += amount\n\n    def __format__(self, spec):\n        return format(self.amount, spec)\n\ntotals = {}\naccepted = 0\nsource = io.StringIO('kind,amount\\nred,3\\nblue,2\\nred,-1\\nblue,5\\n')\nfor row in csv.DictReader(source):\n    amount = int(row['amount'])\n    if amount >= 0:\n        kind = row['kind']\n        if kind not in totals:\n            totals[kind] = Total()\n        totals[kind].add(amount)\n        accepted += 1\ntarget = io.StringIO()\ntarget.write('kind,total\\n')\nfor kind in sorted(totals):\n    target.write(f'{kind},{totals[kind]:04d}\\n')\nprint(target.getvalue(), end='')\nprint(accepted)\n", "kind,total\nblue,0007\nred,0003\n3\n" },
         { "complete-csv-report-type-protocol", "import csv\nimport io\n\nclass Total:\n    def __init__(self):\n        self.amount = 0\n\n    def __getattribute__(self, name):\n        if name.startswith('__'):\n            raise AttributeError(name)\n        return object.__getattribute__(self, name)\n\n    def add(self, amount):\n        self.amount += amount\n\n    def __format__(self, spec):\n        return format(self.amount, spec)\n\ntotals = {}\naccepted = 0\nsource = io.StringIO('kind,amount\\nred,3\\nblue,2\\nred,-1\\nblue,5\\n')\nfor row in csv.DictReader(source):\n    amount = int(row['amount'])\n    if amount >= 0:\n        kind = row['kind']\n        if kind not in totals:\n            totals[kind] = Total()\n        totals[kind].add(amount)\n        accepted += 1\ntarget = io.StringIO()\ntarget.write('kind,total\\n')\nfor kind in sorted(totals):\n    target.write(f'{kind},{totals[kind]:04d}\\n')\nprint(target.getvalue(), end='')\nprint(accepted)\n", "kind,total\nblue,0007\nred,0003\n3\n" },
         { "empty-format-fields", "class Value:\n def __format__(self,spec):return 'format:'+spec\n def __str__(self):return 'text'\nv=Value()\nprint(format(v),f'{v}','{}'.format(v),'{value}'.format_map({'value':v}),v.__format__(''))", "format: format: format: format: format:\n" },

@@ -1711,7 +1711,7 @@ internal sealed partial class LythonRuntime
             // Only the empty spec formats through str() like CPython; any
             // other spec on the default implementation reports TypeError
             // naming the receiver type, mirroring the format builtin.
-            if (spec.AsString().Length != 0)
+            if (spec.ByteLength != 0)
             {
                 throw new LythonRuntimeException("TypeError", $"unsupported format string passed to {RuntimeErrors.OperandTypeName(receiver)}.__format__", span);
             }

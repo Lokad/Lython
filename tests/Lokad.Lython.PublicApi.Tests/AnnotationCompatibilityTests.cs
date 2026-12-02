@@ -105,6 +105,47 @@ __lython_file.close()
     }
 
     [Fact]
+    public async Task AnnotationDiagnosticsUseTheExceptionAliasInsideItsHandler()
+    {
+        var engine = new LythonEngine();
+        using var valid = engine.Compile("""
+            from dataclasses import dataclass
+
+            @dataclass
+            class Old:
+                args: int
+
+            alias = Old(7)
+            try:
+                raise ValueError('payload')
+            except ValueError as alias:
+                value: tuple = alias.args
+                print(value)
+
+            try:
+                print(alias)
+            except NameError:
+                print('cleared')
+            """);
+        Assert.True(valid.IsValid, string.Join(" | ", valid.Diagnostics.Select(d => d.Message)));
+        using var sync = valid.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("('payload',)\ncleared\n", sync.StandardOutput);
+        using var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        using var invalid = engine.Compile("""
+            try:
+                raise ValueError()
+            except ValueError as alias:
+                value: tuple = 7
+            """);
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA1080");
+    }
+
+    [Fact]
     public void AnnotationDiagnosticsRemainBeforeOrdinaryStaticDiagnostics()
     {
         using var compiled = new LythonEngine().Compile("""
