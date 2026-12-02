@@ -41,7 +41,7 @@ internal sealed partial class LythonRuntime
         => OsPathSplitCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathSplitCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.split", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.split", span, context, pathScratch));
         var (head, tail) = SplitPath(path);
         return new PyTuple([PyString.FromString(head, context.MemoryGovernor, span), PyString.FromString(tail, context.MemoryGovernor, span)], context.MemoryGovernor, span);
@@ -53,7 +53,7 @@ internal sealed partial class LythonRuntime
         => OsPathSplitExtCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathSplitExtCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.splitext", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.splitext", span, context, pathScratch));
         var (root, extension) = SplitExt(path);
         return new PyTuple([PyString.FromString(root, context.MemoryGovernor, span), PyString.FromString(extension, context.MemoryGovernor, span)], context.MemoryGovernor, span);
@@ -65,7 +65,7 @@ internal sealed partial class LythonRuntime
         => OsPathBaseNameCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathBaseNameCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.basename", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.basename", span, context, pathScratch));
         return PyString.FromString(SplitPath(path).Tail, context.MemoryGovernor, span);
     }
@@ -76,7 +76,7 @@ internal sealed partial class LythonRuntime
         => OsPathDirNameCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathDirNameCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.dirname", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.dirname", span, context, pathScratch));
         return PyString.FromString(SplitPath(path).Head, context.MemoryGovernor, span);
     }
@@ -87,7 +87,7 @@ internal sealed partial class LythonRuntime
         => OsPathIsAbsCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathIsAbsCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         _ = context;
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.isabs", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.isabs", span, context, pathScratch));
         return path.StartsWith("/", StringComparison.Ordinal);
@@ -99,7 +99,7 @@ internal sealed partial class LythonRuntime
         => OsPathNormPathCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathNormPathCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.normpath", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.normpath", span, context, pathScratch));
         return PyString.FromString(path.Length == 0 ? "." : PathOps.Normalize(path), context.MemoryGovernor, span);
     }
@@ -110,7 +110,7 @@ internal sealed partial class LythonRuntime
         => OsPathNormCaseCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathNormCaseCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.normcase", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.normcase", span, context, pathScratch));
         return PyString.FromString(path, context.MemoryGovernor, span);
     }
@@ -323,7 +323,7 @@ internal sealed partial class LythonRuntime
         => OsPathExpandVarsCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathExpandVarsCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.expandvars", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.expandvars", span, context, pathScratch));
         return PyString.FromString(ExpandVars(path, context.State.Environment), context.MemoryGovernor, span);
     }
@@ -334,7 +334,7 @@ internal sealed partial class LythonRuntime
         => OsPathSplitDriveCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathSplitDriveCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.splitdrive", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.splitdrive", span, context, pathScratch));
         return new PyTuple([PyString.Empty, PyString.FromString(path, context.MemoryGovernor, span)], context.MemoryGovernor, span);
     }
@@ -345,7 +345,7 @@ internal sealed partial class LythonRuntime
         => OsPathSplitRootCore(arguments, span, context, true);
     private static async ValueTask<object> OsPathSplitRootCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
-        using var pathScratch = context.MemoryGovernor.ReserveTemporary(checked(256L + 32L * context.Host.Cwd.Length), span);
+        using var pathScratch = context.MemoryGovernor.ReserveTemporary(256L, span);
         var path = (asynchronous ? await GetSinglePathAsync(arguments, "os.path.splitroot", span, context, pathScratch).ConfigureAwait(false) : GetSinglePath(arguments, "os.path.splitroot", span, context, pathScratch));
         string root;
         string tail;

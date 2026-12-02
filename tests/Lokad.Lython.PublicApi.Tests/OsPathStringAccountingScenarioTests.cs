@@ -108,4 +108,32 @@ public sealed class OsPathStringAccountingScenarioTests
         Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
         Assert.Equal(expected, asyncResult.ReturnValue);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LexicalPathsFitTheSameBudgetWithALongHostWorkingDirectory(bool asynchronous)
+    {
+        var script = new LythonEngine(Utf8RegexProvider.Instance).Compile("""
+            from os import path
+            sample = "/a/b.txt"
+            assert path.split(sample) == ("/a", "b.txt")
+            assert path.splitext(sample) == ("/a/b", ".txt")
+            assert path.basename(sample) == "b.txt"
+            assert path.dirname(sample) == "/a"
+            assert path.isabs(sample)
+            assert path.normpath("/a//./b.txt") == sample
+            assert path.normcase(sample) == sample
+            assert path.expandvars(sample) == sample
+            assert path.splitdrive(sample) == ("", sample)
+            assert path.splitroot(sample) == ("", "/", "a/b.txt")
+            """);
+        Assert.True(script.IsValid);
+        var options = new LythonRunOptions { MemoryBudget = new LythonMemoryBudget(1024 * 1024) };
+        var host = new MockLythonHost("/" + new string('d', 64 * 1024));
+
+        using var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options);
+
+        Assert.True(result.Success, result.Failure?.Message);
+    }
 }

@@ -116,20 +116,14 @@ public sealed class LythonEngine
     public LythonExecutionResult Run(
         string source,
         ILythonHost host)
-    {
-        using var compiled = Compile(source, null);
-        return compiled.Run(host);
-    }
+        => Run(source, host, new LythonRunOptions());
 
     /// <summary>Compiles and synchronously runs source with initial globals.</summary>
     public LythonExecutionResult Run(
         string source,
         ILythonHost host,
         IReadOnlyDictionary<string, object?> globals)
-    {
-        using var compiled = Compile(source, null);
-        return compiled.Run(host, new LythonRunOptions { Globals = globals });
-    }
+        => Run(source, host, new LythonRunOptions { Globals = globals });
 
     /// <summary>Compiles and synchronously runs source with explicit execution options.</summary>
     public LythonExecutionResult Run(
@@ -137,47 +131,47 @@ public sealed class LythonEngine
         ILythonHost host,
         LythonRunOptions options)
     {
-        using var compiled = Compile(source, options.MemoryBudget, options.CancellationToken);
-        return compiled.Run(host, options);
+        LythonExecutionResult? result = null;
+        try
+        {
+            using var compiled = Compile(source, options.MemoryBudget, options.CancellationToken);
+            result = compiled.Run(host, options);
+            return result;
+        }
+        catch
+        {
+            DiscardUnreturnedResult(result);
+            throw;
+        }
     }
 
     /// <summary>Compiles and asynchronously runs source with default options.</summary>
-    public async Task<LythonExecutionResult> RunAsync(
+    public Task<LythonExecutionResult> RunAsync(
         string source,
         ILythonHost host)
-    {
-        using var compiled = Compile(source, null);
-        return await compiled.RunAsync(host).ConfigureAwait(false);
-    }
+        => RunAsync(source, host, new LythonRunOptions());
 
     /// <summary>Compiles and asynchronously runs source with an external cancellation token.</summary>
-    public async Task<LythonExecutionResult> RunAsync(
+    public Task<LythonExecutionResult> RunAsync(
         string source,
         ILythonHost host,
         CancellationToken cancellationToken)
-    {
-        return await RunAsync(source, host, new LythonRunOptions { CancellationToken = cancellationToken }).ConfigureAwait(false);
-    }
+        => RunAsync(source, host, new LythonRunOptions { CancellationToken = cancellationToken });
 
     /// <summary>Compiles and asynchronously runs source with initial globals.</summary>
-    public async Task<LythonExecutionResult> RunAsync(
+    public Task<LythonExecutionResult> RunAsync(
         string source,
         ILythonHost host,
         IReadOnlyDictionary<string, object?> globals)
-    {
-        using var compiled = Compile(source, null);
-        return await compiled.RunAsync(host, globals).ConfigureAwait(false);
-    }
+        => RunAsync(source, host, new LythonRunOptions { Globals = globals });
 
     /// <summary>Compiles and asynchronously runs source with initial globals and cancellation.</summary>
-    public async Task<LythonExecutionResult> RunAsync(
+    public Task<LythonExecutionResult> RunAsync(
         string source,
         ILythonHost host,
         IReadOnlyDictionary<string, object?> globals,
         CancellationToken cancellationToken)
-    {
-        return await RunAsync(source, host, new LythonRunOptions { Globals = globals, CancellationToken = cancellationToken }).ConfigureAwait(false);
-    }
+        => RunAsync(source, host, new LythonRunOptions { Globals = globals, CancellationToken = cancellationToken });
 
     /// <summary>Compiles and asynchronously runs source with explicit execution options.</summary>
     public async Task<LythonExecutionResult> RunAsync(
@@ -185,8 +179,18 @@ public sealed class LythonEngine
         ILythonHost host,
         LythonRunOptions options)
     {
-        using var compiled = Compile(source, options.MemoryBudget, options.CancellationToken);
-        return await compiled.RunAsync(host, options).ConfigureAwait(false);
+        LythonExecutionResult? result = null;
+        try
+        {
+            using var compiled = Compile(source, options.MemoryBudget, options.CancellationToken);
+            result = await compiled.RunAsync(host, options).ConfigureAwait(false);
+            return result;
+        }
+        catch
+        {
+            DiscardUnreturnedResult(result);
+            throw;
+        }
     }
 
     /// <summary>Compiles and asynchronously runs source with options and an additional cancellation token.</summary>
@@ -198,9 +202,14 @@ public sealed class LythonEngine
     {
         var merged = LythonCompiledScript.MergeCancellation(options, cancellationToken, out var linked);
         using (linked)
-        {
-            using var compiled = Compile(source, merged?.MemoryBudget, merged?.CancellationToken ?? default);
-            return await compiled.RunAsync(host, merged ?? new LythonRunOptions()).ConfigureAwait(false);
-        }
+            return await RunAsync(source, host, merged ?? new LythonRunOptions()).ConfigureAwait(false);
+    }
+
+    private static void DiscardUnreturnedResult(LythonExecutionResult? result)
+    {
+        // Compilation cleanup failed after the run. A second cleanup failure
+        // must not replace the host failure that prevented publication.
+        try { result?.Dispose(); }
+        catch { }
     }
 }

@@ -69,6 +69,50 @@ public sealed class AsyncInvocationOwnershipTests
         Assert.Equal(0, resultBudget.ReservedBytes);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TransientCompilationCleanupFailureReleasesTheUnreturnedResult(bool asynchronous, bool resultCleanupThrows)
+    {
+        const string source = "return 'payload' * 1024";
+        var engine = new LythonEngine();
+        var projectionBudget = new FailingScopeBudget(1, afterDispose: () =>
+        {
+            if (resultCleanupThrows) throw new InvalidOperationException("result scope disposal failed");
+        });
+        var expected = new InvalidOperationException("compilation scope disposal failed");
+        var budget = new FailingScopeBudget(1, afterDispose: () =>
+        {
+            Assert.True(projectionBudget.Root.ReservedBytes >= 1024);
+            throw expected;
+        });
+        var options = new LythonRunOptions { MemoryBudget = budget, ResultMemoryBudget = projectionBudget };
+        var host = new MockLythonHost();
+
+        Exception actual;
+        if (asynchronous)
+        {
+            var pending = engine.RunAsync(source, host, options);
+            actual = await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+            Assert.True(pending.IsFaulted);
+        }
+        else
+        {
+            actual = Assert.Throws<InvalidOperationException>(() =>
+            {
+                using var result = engine.Run(source, host, options);
+            });
+        }
+
+        Assert.Same(expected, actual);
+        Assert.Equal(2, budget.DisposedScopes);
+        Assert.Equal(1, projectionBudget.DisposedScopes);
+        Assert.Equal(0, budget.Root.ReservedBytes);
+        Assert.Equal(0, projectionBudget.Root.ReservedBytes);
+    }
+
     private sealed class FailingScopeBudget(int failingScope, Exception? creationError = null,
         Action? afterDispose = null) : ILythonMemoryBudget
     {
