@@ -314,6 +314,47 @@ __lython_file.close()
             host.ReadText("/out.txt"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReversedUsesTypeHookAndAwaitsItsDescriptor(bool asynchronous)
+    {
+        const string source = """
+            class Hook:
+                @property
+                def __reversed__(self):
+                    with open("/marker.txt") as marker:
+                        value = marker.read()
+                    return lambda: iter([value])
+
+            class Disabled(Hook):
+                __reversed__ = None
+
+            class Shadowed:
+                def __reversed__(self):
+                    return iter(["class"])
+
+            shadowed = Shadowed()
+            shadowed.__reversed__ = lambda: iter(["ignored"])
+            values = list(reversed(Hook())) + list(reversed(shadowed))
+            try:
+                reversed(Disabled())
+            except TypeError as error:
+                values.append(str(error))
+            return "|".join(values)
+            """;
+        var engine = new LythonEngine(Utf8RegexProvider.Instance);
+        var syncHost = new MockLythonHost();
+        syncHost.SeedFile("/marker.txt", "awaited");
+        var asyncHost = new DelayedLythonHost("/");
+        asyncHost.SeedFile("/marker.txt", "awaited");
+
+        using var result = asynchronous ? await engine.RunAsync(source, asyncHost) : engine.Run(source, syncHost);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("awaited|class|'Disabled' object is not reversible", result.ReturnValue);
+        if (asynchronous) Assert.True(asyncHost.CompletedAsynchronously > 0);
+    }
+
     [Fact]
     public async Task BareNextSurfacesExactStopIterationShapes()
     {

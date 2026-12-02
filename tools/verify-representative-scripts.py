@@ -15,6 +15,13 @@ def file_inventory(directory):
     return {path.relative_to(directory).as_posix() for path in directory.rglob('*') if path.is_file()}
 
 
+def input_changes(directory, files, inputs, allowed_outputs=()):
+    protected = inputs.keys() - allowed_outputs
+    missing = sorted(protected - files)
+    changed = sorted(path for path in protected & files if (directory / path).read_bytes() != inputs[path])
+    return missing, changed
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output-dir', type=Path, required=True)
 args = parser.parse_args()
@@ -55,6 +62,7 @@ for n in (0, 16, 1024):
         result = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(script)], cwd=directory,
                                 capture_output=True, timeout=10, check=False)
         files = file_inventory(directory)
+        missing_input, changed_input = input_changes(directory, files, inputs, outputs.keys())
         missing = sorted(outputs.keys() - files)
         unexpected = sorted(files - inputs.keys() - outputs.keys())
         actual = {path: (directory / path).read_bytes() for path in outputs if path in files}
@@ -62,9 +70,10 @@ for n in (0, 16, 1024):
         (directory / 'stderr.bin').write_bytes(result.stderr)
         # Standard output is text at the embedding boundary; normalize its
         # platform line endings. Published file bytes remain exact.
-        passed = (result.returncode == 0 and not result.stderr and not unexpected
+        passed = (result.returncode == 0 and not result.stderr and not unexpected and not missing_input and not changed_input
                   and result.stdout.replace(b'\r\n', b'\n') == stdout.encode() and actual == outputs)
         checks.append({'script': name, 'repetitions': n, 'passed': passed,
+                       'missingInputFiles': missing_input, 'changedInputFiles': changed_input,
                        'missingOutputFiles': missing, 'unexpectedFiles': unexpected,
                        'sourceSha256': hashlib.sha256(script.read_bytes()).hexdigest(),
                        'inputSha256': {p: hashlib.sha256(b).hexdigest() for p, b in inputs.items()},
@@ -94,12 +103,16 @@ for name, inputs, expected in (
                             cwd=directory, capture_output=True, timeout=10, check=False)
     failure_path = directory / 'failure.json'
     failure = json.loads(failure_path.read_text(encoding='utf8')) if failure_path.exists() else {}
-    published = sorted(file_inventory(directory) - inputs.keys() - {'failure.json'})
+    files = file_inventory(directory)
+    missing_input, changed_input = input_changes(directory, files, inputs)
+    published = sorted(files - inputs.keys() - {'failure.json'})
     (directory / 'stdout.bin').write_bytes(result.stdout)
     (directory / 'stderr.bin').write_bytes(result.stderr)
-    passed = result.returncode == 1 and failure.get('type') == expected and not result.stdout and not result.stderr and not published
+    passed = (result.returncode == 1 and failure.get('type') == expected and not result.stdout and not result.stderr
+              and not published and not missing_input and not changed_input)
     checks.append({'script': name, 'variant': 'negative', 'passed': passed,
                    'expectedException': expected, 'failure': failure, 'publishedFiles': published,
+                   'missingInputFiles': missing_input, 'changedInputFiles': changed_input,
                    'sourceSha256': hashlib.sha256(script.read_bytes()).hexdigest(),
                    'inputSha256': {path: hashlib.sha256(payload).hexdigest() for path, payload in inputs.items()}})
 receipt = {'python': sys.version, 'executable': sys.executable, 'checks': checks}

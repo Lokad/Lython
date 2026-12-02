@@ -36,6 +36,31 @@ return "|".join([
         Assert.Equal(VectorResult, result.ReturnValue);
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task ChunkedInputPreservesRawAndHexDigestsBeforeAndAfterUpdate(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import hashlib
+            data = b'\x00\xffA' * 22000
+            initial = hashlib.sha256(data)
+            streaming = hashlib.sha256()
+            streaming.update(data)
+            raw = initial.digest()
+            before = streaming.hexdigest()
+            initial.update(b'x')
+            return [raw.hex(), before, initial.hexdigest()]
+            """);
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, Describe(result));
+        const string expected = "eac41a4b27c1fb4e28bc7f323f00522dfabaa77eed08d43b6561d24217e3f4de";
+        Assert.Equal(new List<object?>
+        {
+            expected, expected, "b961d811407f48bc9a86475d27cdaa935c5d1feeb3013963ab0b717e57cc86b0",
+        }, result.ReturnValue);
+    }
+
     [Fact]
     public void HashObjectsSupportChunkingCopyRawDigestAndMetadata()
     {

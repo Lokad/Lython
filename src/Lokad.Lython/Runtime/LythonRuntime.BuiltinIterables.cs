@@ -367,6 +367,13 @@ internal sealed partial class LythonRuntime
     }
 
     private static object Reversed(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => ReversedCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+    private static ValueTask<object> ReversedAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => ReversedCoreAsync(arguments, span, context, true);
+
+    private static async ValueTask<object> ReversedCoreAsync(object[] arguments, LythonSourceSpan span,
+        ExecutionContext context, bool asynchronous)
     {
         if (arguments.Length != 1)
         {
@@ -374,13 +381,22 @@ internal sealed partial class LythonRuntime
         }
 
         var target = arguments[0];
-        if (PyMemberAccess.TryResolve(target, "__reversed__", context, span, out var reversedMember))
+        if (target is PyInstance instance)
         {
-            if (reversedMember is not ICallable callable)
+            if (instance.Type.TryLookupInMro("__reversed__", 0, out var raw, out _) && raw is not PyNone)
             {
-                throw new LythonRuntimeException("TypeError", "__reversed__ must be callable.", span);
+                var member = asynchronous
+                    ? await PyAttributeLookup.BindForInstanceAsync(instance, raw, context, span).ConfigureAwait(false)
+                    : PyAttributeLookup.BindForInstance(instance, raw, context, span);
+                if (member is not ICallable callable) throw NotCallableError(member, context, span);
+                return asynchronous
+                    ? RuntimeValue(await callable.InvokeAsync([], span, context).ConfigureAwait(false))
+                    : RuntimeValue(callable.Invoke([], span, context));
             }
-
+        }
+        else if (PyMemberAccess.TryResolve(target, "__reversed__", context, span, out var reversedMember))
+        {
+            if (reversedMember is not ICallable callable) throw NotCallableError(reversedMember, context, span);
             return RuntimeValue(callable.Invoke([], span, context));
         }
 

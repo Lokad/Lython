@@ -310,7 +310,7 @@ internal sealed partial class LythonRuntime
             _hash = IncrementalHash.CreateHash(HashAlgorithmName);
             try
             {
-                _hash.AppendData(input);
+                AppendData(input, context, allocationSpan);
                 context.State.TrackHash(_hash);
                 storage.Commit(ObjectOverhead);
             }
@@ -353,26 +353,53 @@ internal sealed partial class LythonRuntime
 
         private object Update(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            _ = context;
             if (arguments.Length != 1 || arguments[0] is not PyBytes bytes)
             {
                 throw new LythonRuntimeException("TypeError", "hash.update(data) requires a bytes-like object", span);
             }
 
-            _hash.AppendData(bytes.Bytes);
+            AppendData(bytes.Bytes, context, span);
             return PyNone.Instance;
+        }
+
+        private void AppendData(ReadOnlySpan<byte> input, ExecutionContext context, LythonSourceSpan? span)
+        {
+            while (!input.IsEmpty)
+            {
+                context.CheckExecution(span);
+                var count = Math.Min(65536, input.Length);
+                _hash.AppendData(input[..count]);
+                input = input[count..];
+            }
+            context.CheckExecution(span);
         }
 
         private object Digest(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            _ = arguments;
-            return CreateBytes(ComputeHash(), context, span);
+            var size = DigestSize;
+            var governor = context.MemoryGovernor;
+            using var storage = governor.ReserveTemporary(PyBytes.EstimateApproximateBytes(size), span);
+            context.CheckExecution(span);
+            var bytes = new byte[size];
+            WriteDigest(bytes);
+            return new PyBytes(bytes, governor, span, storage);
         }
 
         private object HexDigest(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            _ = arguments;
-            return CreateString(Convert.ToHexString(ComputeHash()).ToLowerInvariant(), context, span);
+            var size = DigestSize;
+            var length = 2 * size;
+            var governor = context.MemoryGovernor;
+            var bytes = PyString.EstimateApproximateBytes(length);
+            using var storage = governor.ReserveTemporary(bytes, span);
+            context.CheckExecution(span);
+            Span<byte> digest = stackalloc byte[size];
+            WriteDigest(digest);
+            var result = PyString.CreateReservedUtf8(length, governor);
+            if (!Convert.TryToHexStringLower(digest, result.UnpublishedUtf8, out var written) || written != length)
+                throw new InvalidOperationException("Hash digest formatting did not fill its expected length.");
+            storage.Commit(bytes);
+            return result;
         }
 
         private object Copy(object[] arguments, LythonSourceSpan span, ExecutionContext context)
@@ -391,7 +418,11 @@ internal sealed partial class LythonRuntime
             catch { clone.Dispose(); throw; }
         }
 
-        private byte[] ComputeHash() => _hash.GetCurrentHash();
+        private void WriteDigest(Span<byte> destination)
+        {
+            if (_hash.GetCurrentHash(destination) != destination.Length)
+                throw new InvalidOperationException("Hash digest did not fill its expected length.");
+        }
 
         private HashAlgorithmName HashAlgorithmName => _algorithm switch
         {
@@ -413,15 +444,7 @@ internal sealed partial class LythonRuntime
             _ => throw new InvalidOperationException("Unknown hash algorithm."),
         };
 
-        private int DigestSize => _algorithm switch
-        {
-            HashlibAlgorithm.Md5 => 16,
-            HashlibAlgorithm.Sha1 => 20,
-            HashlibAlgorithm.Sha256 => 32,
-            HashlibAlgorithm.Sha384 => 48,
-            HashlibAlgorithm.Sha512 => 64,
-            _ => throw new InvalidOperationException("Unknown hash algorithm."),
-        };
+        private int DigestSize => _hash.HashLengthInBytes;
 
         private int BlockSize => _algorithm is HashlibAlgorithm.Sha384 or HashlibAlgorithm.Sha512 ? 128 : 64;
     }

@@ -383,10 +383,14 @@ internal sealed partial class LythonRuntime
         public object ReturnValue { get; private set; } = PyNone.Instance;
         public PyIterationResult Advance(object sent, LythonRuntimeException? injected)
             => AdvanceAsync(sent, injected, false).GetAwaiter().GetResult();
+
+        private ValueTask<(bool Found, object Value)> ResolveMember(string name, bool asynchronous)
+            => asynchronous ? TryResolveRuntimeMemberAsync(iterator, name, context, span)
+                : new(PyMemberAccess.TryResolve(iterator, name, context, span, out var value)
+                    ? (true, value) : (false, (object)PyNone.Instance));
+
         public async ValueTask<PyIterationResult> AdvanceAsync(object sent, LythonRuntimeException? injected, bool asynchronous)
         {
-            async ValueTask<object> Call(ICallable callable, CallArgumentValue[] arguments)
-                => asynchronous ? await callable.InvokeAsync(arguments, span, context).ConfigureAwait(false) : callable.Invoke(arguments, span, context);
             try
             {
                 object value;
@@ -394,22 +398,32 @@ internal sealed partial class LythonRuntime
                 {
                     if (injected.ExceptionType == "GeneratorExit")
                     {
-                        if (PyMemberAccess.TryResolve(iterator, "close", context, span, out var close) && close is ICallable closing)
-                            _ = await Call(closing, []).ConfigureAwait(false);
+                        var close = await ResolveMember("close", asynchronous).ConfigureAwait(false);
+                        if (close.Found)
+                            _ = asynchronous
+                                ? await CallableInvocation.InvokeAsync(close.Value, [], span, context).ConfigureAwait(false)
+                                : CallableInvocation.Invoke(close.Value, [], span, context);
                         throw injected;
                     }
-                    if (!PyMemberAccess.TryResolve(iterator, "throw", context, span, out var handler) || handler is not ICallable throwing) throw injected;
+                    var handler = await ResolveMember("throw", asynchronous).ConfigureAwait(false);
+                    if (!handler.Found) throw injected;
+                    if (handler.Value is not ICallable throwing) throw NotCallableError(handler.Value, context, span);
                     var forwarded = CreatePythonExceptionInstance(injected);
                     forwarded.Adopt(context, span);
-                    value = await Call(throwing, [CallArgumentValue.Positional(forwarded)]).ConfigureAwait(false);
+                    value = asynchronous
+                        ? await CallableInvocation.InvokeUnaryAsync(throwing, forwarded, span, context).ConfigureAwait(false)
+                        : CallableInvocation.InvokeUnary(throwing, forwarded, span, context);
                 }
                 else if (sent is PyNone)
                     value = asynchronous ? await NextAsync([iterator], span, context).ConfigureAwait(false) : Next([iterator], span, context);
                 else
                 {
-                    if (!PyMemberAccess.TryResolve(iterator, "send", context, span, out var send) || send is not ICallable sending)
+                    var send = await ResolveMember("send", asynchronous).ConfigureAwait(false);
+                    if (!send.Found)
                         throw new LythonRuntimeException("AttributeError", "iterator has no attribute 'send'", span);
-                    value = await Call(sending, [CallArgumentValue.Positional(sent)]).ConfigureAwait(false);
+                    value = asynchronous
+                        ? await CallableInvocation.InvokeUnaryAsync(send.Value, sent, span, context).ConfigureAwait(false)
+                        : CallableInvocation.InvokeUnary(send.Value, sent, span, context);
                 }
                 return PyIterationResult.Yield(value);
             }

@@ -85,9 +85,10 @@ Check the same source and fixtures with an installed CPython:
 python tools/verify-representative-scripts.py --output-dir <new-receipt-directory>
 ```
 
-The driver preserves inputs, outputs, source/fixture/output hashes and Python
-identity. It normalizes standard-output text line endings while comparing all
-published file bytes exactly. Its per-child deadline is 10 seconds. This is a
-correctness check. The comparison harness stages identical file fixtures and
+The driver preserves run files, source/fixture/output hashes and Python identity.
+It checks input-only files for changes and compares all declared output bytes,
+including in-place outputs. It normalizes standard-output text line endings.
+This correctness check gives each child a 10-second deadline. The comparison
+harness stages identical file fixtures and
 validates complete output bytes in both workers; its measured boundaries and
 remaining timing qualification are described in [COMPARISON.md](../COMPARISON.md).

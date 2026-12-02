@@ -328,4 +328,81 @@ public sealed class GeneratorCleanupCompositionTests
             Assert.Equal(expected, result.StandardOutput);
         }
     }
+
+    [Fact]
+    public async Task YieldFromAwaitsDelegateMethodDescriptorBinding()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            from pathlib import Path
+
+            def outer(source):
+                yield from source
+
+            class Source:
+                def __iter__(self): return self
+                def __next__(self): return 'initial'
+
+                @property
+                def send(self):
+                    marker = Path('/data.txt').read_text()
+                    return lambda value: marker + str(value)
+
+                @property
+                def throw(self):
+                    marker = Path('/data.txt').read_text()
+                    return lambda error: marker + str(error)
+
+                @property
+                def close(self):
+                    marker = Path('/data.txt').read_text()
+                    return lambda: print(marker + 'closed')
+
+            g = outer(Source())
+            print(next(g), g.send(2), g.throw(ValueError('injected')))
+            g.close()
+            """);
+        Assert.True(compiled.IsValid, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+        const string expected = "initial !2 !injected\n!closed\n";
+        var immediate = new MockLythonHost();
+        immediate.SeedFile("/data.txt", "!");
+        using var sync = compiled.Run(immediate);
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal(expected, sync.StandardOutput);
+
+        var delayed = new DelayedLythonHost();
+        delayed.SeedFile("/data.txt", "!");
+        using var asynchronous = await compiled.RunAsync(delayed);
+        Assert.True(asynchronous.Success, asynchronous.Failure?.Message);
+        Assert.Equal(expected, asynchronous.StandardOutput);
+        Assert.True(delayed.CompletedAsynchronously >= 3);
+    }
+
+    [Fact]
+    public async Task YieldFromDistinguishesNoncallableAndMissingMethods()
+    {
+        await AssertOutput("""
+            def outer(source):
+                yield from source
+
+            class Missing:
+                def __iter__(self): return self
+                def __next__(self): return 1
+
+            class Disabled(Missing):
+                send = None
+                throw = None
+                close = None
+
+            for source in [Disabled, Missing]:
+                for operation in [lambda g: g.send(2), lambda g: g.throw(ValueError('injected')), lambda g: g.close()]:
+                    g = outer(source())
+                    next(g)
+                    try:
+                        print(operation(g))
+                    except TypeError as error:
+                        print(str(error))
+                    except (AttributeError, ValueError) as error:
+                        print(type(error).__name__)
+            """, "'NoneType' object is not callable\n'NoneType' object is not callable\n'NoneType' object is not callable\nAttributeError\nValueError\nNone\n");
+    }
 }

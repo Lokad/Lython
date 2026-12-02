@@ -310,7 +310,9 @@ internal static partial class StaticAbstractInterpreter
         List<LythonDiagnostic> diagnostics,
         AbstractState bindings)
     {
-        if (call.Target is IdentifierExpressionSyntax identifier)
+        var target = call.Target;
+        while (target is ParenthesizedExpressionSyntax grouped) target = grouped.Inner;
+        if (target is IdentifierExpressionSyntax identifier)
         {
             if (targetValue.Kind == AbstractValueKind.Function && StaticBindingEngine.TryGetFunctionCallShapeFailure(targetValue.RequireFunctionSummary(), arguments, out var functionReason, out var functionOffendingExpression))
             {
@@ -325,7 +327,7 @@ internal static partial class StaticAbstractInterpreter
             }
         }
 
-        if (call.Target is MemberExpressionSyntax { Target: var receiverExpression, MemberName: var methodName } && StaticAbstractValueResolver.TryResolve(receiverExpression, bindings, out var receiver) && receiver.Kind == AbstractValueKind.UserInstance && StaticBindingEngine.TryGetUserInstanceMethodCallShapeFailure(receiver, methodName, arguments, out var methodReason, out var methodOffendingExpression))
+        if (target is MemberExpressionSyntax { Target: var receiverExpression, MemberName: var methodName } && StaticAbstractValueResolver.TryResolve(receiverExpression, bindings, out var receiver) && receiver.Kind == AbstractValueKind.UserInstance && StaticBindingEngine.TryGetUserInstanceMethodCallShapeFailure(receiver, methodName, arguments, out var methodReason, out var methodOffendingExpression))
         {
             AddDiagnostic(diagnostics, "LA3150", $"Method '{methodName}' call does not match its parameter list: {methodReason}.", methodOffendingExpression?.Span ?? call.Span);
             return true;

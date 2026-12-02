@@ -3152,6 +3152,36 @@ row.render("!", suffix="?")
         Assert.True(compiled.Diagnostics.Count(d => d.Code == "LA3150") >= 2);
     }
 
+    [Theory]
+    [InlineData("((helper))(1)", "LA3148")]
+    [InlineData("(Row)(1)", "LA3149")]
+    [InlineData("(row.render)(1)", "LA3150")]
+    [InlineData("((helper))(value=1)\n(Row)(value=1)\n(row.render)(value=1)", null)]
+    public void UserDefinedCallShapes_RespectGrouping(string calls, string? expectedCode)
+    {
+        const string definitions = """
+from dataclasses import dataclass
+
+def helper(*, value):
+    return value
+
+@dataclass(kw_only=True)
+class Row:
+    value: int
+
+    def render(self, *, value):
+        return value
+
+row = Row(value=1)
+""";
+        using var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(definitions + "\n" + calls);
+
+        if (expectedCode is null)
+            Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(d => d.Message)));
+        else
+            Assert.Contains(compiled.Diagnostics, d => d.Code == expectedCode);
+    }
+
     [Fact]
     public void ConstantBranches_DoNotAnalyzeUnreachableStaticErrors()
     {
