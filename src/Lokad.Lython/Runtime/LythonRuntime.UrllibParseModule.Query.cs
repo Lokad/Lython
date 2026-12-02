@@ -95,8 +95,6 @@ internal sealed partial class LythonRuntime
             }
             var doseq = await TruthAsync(args[1], span, context, asynchronous).ConfigureAwait(false);
             var builder = new GovernedByteBuilder(context.MemoryGovernor, span);
-            long scalars = 0;
-            long count = 0;
             try
             {
                 await foreach (var pair in QuerySequenceAsync(query, span, context, asynchronous).ConfigureAwait(false))
@@ -126,19 +124,15 @@ internal sealed partial class LythonRuntime
                         var quotedValue = await QuoteQueryPartAsync(item, args, span, context, asynchronous).ConfigureAwait(false);
                         if (quotedKey is not PyString k || quotedValue is not PyString v)
                             throw RuntimeErrors.Type("quote_via must return strings", span);
-                        var addition = (long)k.Length + v.Length + 1 + (count == 0 ? 0 : 1);
-                        if (count != 0) builder.Append((byte)'&');
+                        if (builder.Length != 0) builder.Append((byte)'&');
                         builder.Append(k);
                         builder.Append((byte)'=');
                         builder.Append(v);
-                        scalars += addition;
-                        count++;
                         GC.KeepAlive(k);
                         GC.KeepAlive(v);
                     }
                 }
-                var result = builder.ToPyStringAndRelease();
-                return result;
+                return builder.ToPyStringAndRelease();
             }
             finally { builder.Release(); GC.KeepAlive(query); GC.KeepAlive(args); }
         }

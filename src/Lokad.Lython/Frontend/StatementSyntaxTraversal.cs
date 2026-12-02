@@ -6,6 +6,13 @@ internal static class StatementSyntaxTraversal
     public static DirectExpressions EnumerateDirectExpressions(StatementSyntax statement) => new(statement);
     public static ChildBodies EnumerateChildBodies(StatementSyntax statement) => new(statement);
 
+    internal static StringLiteralExpressionSyntax? GetLeadingDocstring(StatementSyntax firstStatement)
+    {
+        if (firstStatement is not ExpressionStatementSyntax { Expression: var expression }) return null;
+        while (expression is ParenthesizedExpressionSyntax grouped) expression = grouped.Inner;
+        return expression as StringLiteralExpressionSyntax;
+    }
+
     internal static void VisitPatternExpressions<T>(PatternSyntax pattern, T state,
         Action<T, ExpressionSyntax> visit, CancellationToken cancellationToken)
     {

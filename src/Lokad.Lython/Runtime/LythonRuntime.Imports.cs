@@ -26,14 +26,6 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    private static void ExecuteImport(ImportStatementSyntax statement, ExecutionContext context)
-        => ExecuteImportCore(
-                statement,
-                context,
-                name => ValueTask.FromResult(ResolveImportedModule(name, context, statement.Span)), false)
-            .GetAwaiter()
-            .GetResult();
-
     private static object ResolveImportedModule(string moduleName, ExecutionContext context, LythonSourceSpan span)
     {
         CheckBuiltinModuleGrant(moduleName, context, span);
@@ -80,12 +72,9 @@ internal sealed partial class LythonRuntime
     }
 
     private static object ResolveImportedModuleHierarchy(string moduleName, ExecutionContext context, LythonSourceSpan span)
-        => ResolveImportedModuleHierarchyCore(
-                moduleName,
-                span,
-                name => ValueTask.FromResult(ResolveImportedModule(name, context, span)))
-            .GetAwaiter()
-            .GetResult();
+        => moduleName.Contains('.')
+            ? ResolveDottedImportedModuleAsync(moduleName, context, span, false).GetAwaiter().GetResult()
+            : ResolveImportedModule(moduleName, context, span);
 
     private static async ValueTask<object> ResolveImportedModuleAsync(string moduleName, ExecutionContext context, LythonSourceSpan span)
     {
@@ -139,15 +128,13 @@ internal sealed partial class LythonRuntime
         }
     }
 
-    private static async ValueTask<object> ResolveImportedModuleHierarchyAsync(
+    private static ValueTask<object> ResolveImportedModuleHierarchyAsync(
         string moduleName,
         ExecutionContext context,
         LythonSourceSpan span)
-        => await ResolveImportedModuleHierarchyCore(
-                moduleName,
-                span,
-                name => ResolveImportedModuleAsync(name, context, span))
-            .ConfigureAwait(false);
+        => moduleName.Contains('.')
+            ? ResolveDottedImportedModuleAsync(moduleName, context, span, true)
+            : ResolveImportedModuleAsync(moduleName, context, span);
 
     private static void AttachImportedChild(object parent, string childName, object child, LythonSourceSpan span)
     {
@@ -170,67 +157,43 @@ internal sealed partial class LythonRuntime
     }
 
     private static async ValueTask ExecuteImportAsync(ImportStatementSyntax statement, ExecutionContext context)
-        => await ExecuteImportCore(
-                statement,
-                context,
-                name => ResolveImportedModuleAsync(name, context, statement.Span), true)
-            .ConfigureAwait(false);
-
-    private static async ValueTask ExecuteImportCore(
-        ImportStatementSyntax statement,
-        ExecutionContext context,
-        Func<string, ValueTask<object>> resolveModule, bool asynchronous)
     {
         if (string.Equals(statement.ModuleName, "__future__", StringComparison.Ordinal) &&
             statement.ImportedMembers is not null && ImportsOnlyFutureAnnotations(statement.ImportedMembers))
             // The frontend has already applied this directive to the source annotations.
             return;
 
-        var module = await ResolveImportedModuleHierarchyCore(statement.ModuleName, statement.Span, resolveModule).ConfigureAwait(false);
+        var module = await ResolveImportedModuleHierarchyAsync(statement.ModuleName, context, statement.Span).ConfigureAwait(false);
 
         if (statement.ImportedMembers is null)
         {
             var boundModule = string.Equals(statement.BoundModuleName, statement.ModuleName, StringComparison.Ordinal)
                 ? module
-                : await resolveModule(statement.BoundModuleName).ConfigureAwait(false);
+                : await ResolveImportedModuleAsync(statement.BoundModuleName, context, statement.Span).ConfigureAwait(false);
             StoreName(statement.BindingName, boundModule, context, statement.Span);
             return;
         }
 
         if (ImportSyntaxFacts.IsStarImport(statement.ImportedMembers))
         {
-            if (!asynchronous) ExecuteStarImport(module, context, statement.Span);
-            else
-                await foreach (var name in StarImportNamesAsync(module, context, statement.Span, true).ConfigureAwait(false))
-                {
-                    var member = await TryResolveRuntimeMemberAsync(module, name, context, statement.Span).ConfigureAwait(false);
-                    if (!member.Found) throw PyMemberAccess.CreateMissingMemberError(module, name, statement.Span, context);
-                    StoreName(name, member.Value, context, statement.Span);
-                }
+            await foreach (var name in StarImportNamesAsync(module, context, statement.Span, true).ConfigureAwait(false))
+            {
+                var member = await TryResolveRuntimeMemberAsync(module, name, context, statement.Span).ConfigureAwait(false);
+                if (!member.Found) throw PyMemberAccess.CreateMissingMemberError(module, name, statement.Span, context);
+                StoreName(name, member.Value, context, statement.Span);
+            }
             return;
         }
 
         foreach (var importedMember in statement.ImportedMembers)
         {
-            if (!TryResolveImportedMember(module, importedMember.Name, context, statement.Span, out var value))
+            var member = await TryResolveRuntimeMemberAsync(module, importedMember.Name, context, statement.Span).ConfigureAwait(false);
+            if (!member.Found)
             {
                 throw RuntimeErrors.CannotImportMember(statement.ModuleName, importedMember.Name, statement.Span);
             }
 
-            StoreName(importedMember.BindingName, value, context, statement.Span);
-        }
-    }
-
-    private static void ExecuteStarImport(object module, ExecutionContext context, LythonSourceSpan span)
-    {
-        foreach (var name in StarImportNames(module, context, span))
-        {
-            if (!TryResolveImportedMember(module, name, context, span, out var value))
-            {
-                throw PyMemberAccess.CreateMissingMemberError(module, name, span, context);
-            }
-
-            StoreName(name, value, context, span);
+            StoreName(importedMember.BindingName, member.Value, context, statement.Span);
         }
     }
 
@@ -279,14 +242,6 @@ internal sealed partial class LythonRuntime
 
     private static string RequireStarName(object value, LythonSourceSpan span)
         => value is PyString name ? name.AsString() : throw RuntimeErrors.Type("star import names must be strings", span);
-
-    private static bool TryResolveImportedMember(
-        object module,
-        string name,
-        ExecutionContext context,
-        LythonSourceSpan span,
-        [MaybeNullWhen(false)] out object value)
-        => TryResolveRuntimeMember(module, name, context, span, out value);
 
     private static string ResolveLocalModulePath(string moduleName, ExecutionContext context)
     {
@@ -436,10 +391,11 @@ internal sealed partial class LythonRuntime
     private static IReadOnlyList<string> EnumerateDiscoverableBuiltinModuleNames(ExecutionContext context)
         => BuiltinModuleCatalog.GetDiscoverableNames(context);
 
-    private static async ValueTask<object> ResolveImportedModuleHierarchyCore(
+    private static async ValueTask<object> ResolveDottedImportedModuleAsync(
         string moduleName,
+        ExecutionContext context,
         LythonSourceSpan span,
-        Func<string, ValueTask<object>> resolveModule)
+        bool asynchronous)
     {
         var parts = moduleName.Split('.');
         object? parent = null;
@@ -447,7 +403,9 @@ internal sealed partial class LythonRuntime
         for (var i = 0; i < parts.Length; i++)
         {
             var qualifiedName = string.Join('.', parts, 0, i + 1);
-            resolved = await resolveModule(qualifiedName).ConfigureAwait(false);
+            resolved = asynchronous
+                ? await ResolveImportedModuleAsync(qualifiedName, context, span).ConfigureAwait(false)
+                : ResolveImportedModule(qualifiedName, context, span);
             if (parent is not null)
             {
                 AttachImportedChild(parent, parts[i], resolved, span);

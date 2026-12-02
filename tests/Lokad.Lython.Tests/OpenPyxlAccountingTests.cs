@@ -50,11 +50,51 @@ public sealed class OpenPyxlAccountingTests
         return (byte[]?)method.Invoke(session, [path]);
     }
 
-    private static void InvokeFinish(object session, bool preserve)
+    private static LythonRuntime.OpenPyxlPackageSnapshot? InvokeFinish(object session, bool preserve)
     {
         var method = session.GetType().GetMethod("Finish", BindingFlags.Public | BindingFlags.Instance)
             ?? throw new InvalidOperationException("Finish not found.");
-        method.Invoke(session, [preserve]);
+        return (LythonRuntime.OpenPyxlPackageSnapshot?)method.Invoke(session, [preserve]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InflatedPartKeepsOneAdmissionThroughCacheAndOptionalSnapshot(bool preserve)
+    {
+        const string part = "part.bin";
+        using var stream = new MemoryStream(BuildArchive((part, new string('x', 8192))), writable: false);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        var observed = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions { MemoryBudget = observed });
+        var baseline = budget.ReservedBytes;
+        var span = new LythonSourceSpan(0, 0, 0, 0);
+        using var session = (IDisposable)NewLoadSession(archive, context, span);
+        var admissions = 0;
+        var refunds = 0;
+        observed.AfterGrowth = _ => admissions++;
+        observed.AfterShrink = _ => refunds++;
+
+        var payload = Assert.IsType<byte[]>(InvokeGetPartBytes(session, part));
+        Assert.Equal(8192, payload.Length);
+        Assert.Same(payload, InvokeGetPartBytes(session, part));
+        Assert.Equal(1, admissions);
+        Assert.Equal(0, refunds);
+        var retained = budget.ReservedBytes;
+        Assert.True(retained - baseline >= payload.Length);
+
+        var snapshot = InvokeFinish(session, preserve);
+        if (preserve)
+            Assert.Same(payload, snapshot!.Value.Parts[part]);
+        else
+            Assert.Null(snapshot);
+        session.Dispose();
+        Assert.Equal(preserve ? retained : baseline, budget.ReservedBytes);
+        Assert.Equal(preserve ? 0 : 1, refunds);
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     [Fact]

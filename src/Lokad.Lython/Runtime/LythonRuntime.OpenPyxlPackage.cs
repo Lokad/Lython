@@ -515,16 +515,8 @@ internal sealed partial class LythonRuntime
             }
         }
 
-        private static byte[] ReadBoundedEntryBytes(ZipArchiveEntry entry, ExecutionContext context, LythonSourceSpan span)
+        private static byte[] ReadBoundedEntryBytes(ZipArchiveEntry entry, int length, ExecutionContext context, LythonSourceSpan span)
         {
-            var declared = entry.Length;
-            if (declared < 0 || declared > int.MaxValue)
-            {
-                throw InvalidFileException("Invalid .xlsx workbook: unsupported entry size.", span);
-            }
-
-            var length = (int)declared;
-            using var reservation = context.MemoryGovernor.ReserveTemporary(32L + length, span);
             var result = new byte[length];
             using var stream = entry.Open();
             var offset = 0;
@@ -587,7 +579,6 @@ internal sealed partial class LythonRuntime
             private readonly ExecutionContext _context;
             private readonly LythonSourceSpan _span;
             private readonly Dictionary<string, byte[]> _bytes = new(StringComparer.Ordinal);
-            private readonly Dictionary<string, long> _charges = new(StringComparer.Ordinal);
             private readonly HashSet<string> _transferred = new(StringComparer.Ordinal);
             private long _domCharge;
             private long _tableCharge;
@@ -622,12 +613,17 @@ internal sealed partial class LythonRuntime
                     return null;
                 }
 
-                var payload = ReadBoundedEntryBytes(entry, _context, _span);
-                var charge = SnapshotBaseBytesPerEntry + payload.Length;
-                _context.MemoryGovernor.Reserve(charge, _span);
-                _context.MemoryGovernor.Commit(charge);
-                _bytes[path] = payload;
-                _charges[path] = charge;
+                var declared = entry.Length;
+                if (declared < 0 || declared > Array.MaxLength)
+                    throw InvalidFileException("Invalid .xlsx workbook: unsupported entry size.", _span);
+                // The same admission covers decompression and the surviving cached part.
+                var charge = SnapshotBaseBytesPerEntry + declared;
+                using var storage = _context.MemoryGovernor.ReserveTemporary(charge, _span);
+                _context.CheckExecution(_span);
+                var payload = ReadBoundedEntryBytes(entry, (int)declared, _context, _span);
+                _context.CheckExecution(_span);
+                _bytes.Add(path, payload);
+                storage.Commit(charge);
                 return payload;
             }
 
@@ -676,11 +672,7 @@ internal sealed partial class LythonRuntime
             /// </summary>
             public void Dispose()
             {
-                foreach (var pair in _charges)
-                {
-                    _context.MemoryGovernor.Release(pair.Value);
-                }
-
+                ReleasePartBytes(transfer: false);
                 if (_domCharge > 0)
                 {
                     // Parsed documents never transfer; their lifetime ends here.
@@ -694,10 +686,6 @@ internal sealed partial class LythonRuntime
                     _context.MemoryGovernor.Release(_tableCharge);
                     _tableCharge = 0;
                 }
-
-                _bytes.Clear();
-                _charges.Clear();
-                _transferred.Clear();
             }
 
             public OpenPyxlPackageSnapshot? Finish(bool preserve)
@@ -728,13 +716,7 @@ internal sealed partial class LythonRuntime
                     }
                 }
 
-                foreach (var pair in _charges)
-                {
-                    if (!_transferred.Contains(pair.Key))
-                    {
-                        _context.MemoryGovernor.Release(pair.Value);
-                    }
-                }
+                ReleasePartBytes(transfer: preserve);
 
                 if (_domCharge > 0)
                 {
@@ -750,10 +732,17 @@ internal sealed partial class LythonRuntime
                     _tableCharge = 0;
                 }
 
-                _bytes.Clear();
-                _charges.Clear();
-                _transferred.Clear();
                 return preserved is null ? null : new OpenPyxlPackageSnapshot(preserved, _context.MemoryGovernor);
+            }
+
+            private void ReleasePartBytes(bool transfer)
+            {
+                long released = 0;
+                foreach (var (path, bytes) in _bytes)
+                    if (!transfer || !_transferred.Contains(path)) released += SnapshotBaseBytesPerEntry + bytes.Length;
+                _bytes.Clear();
+                _transferred.Clear();
+                _context.MemoryGovernor.Release(released);
             }
         }
 

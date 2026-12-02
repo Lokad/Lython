@@ -267,7 +267,6 @@ internal sealed partial class LythonRuntime
         if (importBinding.ModuleName == "__future__" && importBinding.ImportedMembers is not null &&
             ImportsOnlyFutureAnnotations(importBinding.ImportedMembers))
         {
-            ExecuteImport(importBinding, context);
             return;
         }
         if (importBinding.ImportedMembers is null)
@@ -285,7 +284,7 @@ internal sealed partial class LythonRuntime
         {
             foreach (var name in StarImportNames(importedModule, context, importBinding.Span))
             {
-                if (!TryResolveImportedMember(importedModule, name, context, importBinding.Span, out var value))
+                if (!TryResolveRuntimeMember(importedModule, name, context, importBinding.Span, out var value))
                 {
                     throw PyMemberAccess.CreateMissingMemberError(importedModule, name, importBinding.Span, context);
                 }
@@ -298,7 +297,7 @@ internal sealed partial class LythonRuntime
 
         foreach (var importedMember in importBinding.ImportedMembers)
         {
-            if (!TryResolveImportedMember(importedModule, importedMember.Name, context, importBinding.Span, out var value))
+            if (!TryResolveRuntimeMember(importedModule, importedMember.Name, context, importBinding.Span, out var value))
             {
                 throw RuntimeErrors.CannotImportMember(importBinding.ModuleName, importedMember.Name, importBinding.Span);
             }

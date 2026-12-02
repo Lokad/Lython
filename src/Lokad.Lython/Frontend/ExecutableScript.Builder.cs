@@ -221,7 +221,7 @@ internal sealed partial class ExecutableScript
 
             var callable = _parameterLayout is not null && generatorExpression is null;
             var docstring = (callable || _classBody) && statements.Count > 0 &&
-                statements[0] is ExpressionStatementSyntax { Expression: StringLiteralExpressionSyntax literal }
+                StatementSyntaxTraversal.GetLeadingDocstring(statements[0]) is { } literal
                 ? PyString.FromString(literal.Value) : null;
             var entryBlock = CreateBlock();
             int? exitBlock;

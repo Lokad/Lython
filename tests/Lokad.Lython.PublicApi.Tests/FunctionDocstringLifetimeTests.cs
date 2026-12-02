@@ -7,6 +7,7 @@ public sealed class FunctionDocstringLifetimeTests
     public static TheoryData<string> Definitions => new()
     {
         "def f():\n 'café😀'\n return 7\nassert f()==7",
+        "def f():\n (('café' '😀'))\n return 7\nassert f()==7",
         "def f(value:int=7)->int:\n 'café😀'\n return value\nassert f()==7",
         "def f[T](value:T=7)->T:\n 'café😀'\n return value\nassert f()==7",
         "def f():\n 'café😀'\n yield 7\nassert next(f())==7",
@@ -36,6 +37,24 @@ public sealed class FunctionDocstringLifetimeTests
         }
         script.Dispose();
         Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData("(('text' ' docs'))", "text docs")]
+    [InlineData("(f'text docs')", "None")]
+    [InlineData("(b'text docs')", "None")]
+    [InlineData("pass\n    'text docs'", "None")]
+    public async Task OnlyLeadingPlainTextProvidesClassDocstrings(string body, string expected)
+    {
+        using var compiled = new LythonEngine().Compile("class Example:\n    " + body + "\nprint(Example.__doc__)");
+        Assert.True(compiled.IsValid, string.Join(" | ", compiled.Diagnostics.Select(d => d.Message)));
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var host = new MockLythonHost();
+            using var result = asynchronous ? await compiled.RunAsync(host) : compiled.Run(host);
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(expected + "\n", result.StandardOutput);
+        }
     }
 
     [Theory]

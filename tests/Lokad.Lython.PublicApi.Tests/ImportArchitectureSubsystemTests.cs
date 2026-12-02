@@ -5,6 +5,42 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class ImportArchitectureSubsystemTests
 {
     [Fact]
+    public async Task NamedImportFromRegistryAwaitsDescriptorBinding()
+    {
+        using var script = new LythonEngine().Compile("""
+            from __future__ import annotations
+            import sys
+
+            class Exports:
+                @property
+                def loads(self):
+                    with open('/marker.txt') as marker:
+                        return marker.read()
+
+            sys.modules['json'] = Exports()
+            from json import loads as payload
+
+            def typed(value: Missing): pass
+            return [payload, typed.__annotations__['value']]
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics.Select(d => d.Message)));
+        var expected = new List<object?> { "ready", "Missing" };
+
+        var immediate = new MockLythonHost();
+        immediate.SeedFile("/marker.txt", "ready");
+        using var sync = script.Run(immediate);
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal(expected, sync.ReturnValue);
+
+        var delayed = new DelayedLythonHost();
+        delayed.SeedFile("/marker.txt", "ready");
+        using var asynchronous = await script.RunAsync(delayed);
+        Assert.True(asynchronous.Success, asynchronous.Failure?.Message);
+        Assert.Equal(expected, asynchronous.ReturnValue);
+        Assert.True(delayed.CompletedAsynchronously > 0);
+    }
+
+    [Fact]
     public void ScriptAndModulesExposePythonNameMetadata()
     {
         var host = new CountingHost();

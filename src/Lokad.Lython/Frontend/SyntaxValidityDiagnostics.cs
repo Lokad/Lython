@@ -31,15 +31,10 @@ internal static class SyntaxValidityDiagnostics
         {
             PythonTokenization.CheckCancellation(cancellationToken, i);
             var statement = statements[i];
-            if (i == 0 && statement is ExpressionStatementSyntax leading)
+            if (i == 0 && StatementSyntaxTraversal.GetLeadingDocstring(statement) is not null)
             {
-                var expression = leading.Expression;
-                while (expression is ParenthesizedExpressionSyntax grouped) expression = grouped.Inner;
-                if (expression is StringLiteralExpressionSyntax)
-                {
-                    prefixEnd = 1;
-                    continue;
-                }
+                prefixEnd = 1;
+                continue;
             }
             if (statement is ImportStatementSyntax { ModuleName: "__future__", ImportedMembers: { } members })
             {
