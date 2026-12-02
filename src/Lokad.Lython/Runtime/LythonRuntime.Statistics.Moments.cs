@@ -11,13 +11,10 @@ internal sealed partial class LythonRuntime
             LythonSourceSpan span, ExecutionContext context, bool sample, bool squareRoot, bool asynchronous)
         {
             using var input = context.MemoryGovernor.ReserveTemporary(0, span);
-            if (arguments.Length > 0 && arguments[0] is IReadOnlyCollection<object> sized && sized.Count == 0)
+            if (arguments[0] is IReadOnlyCollection<object> sized && sized.Count == 0)
                 throw StatisticsError(sample ? $"{owner}(data) requires at least two data points."
                     : $"{owner} requires at least one data point.", span);
-            var source = arguments.Length <= 1 ? arguments : [arguments[0]];
-            var values = asynchronous
-                ? await GetNumericObjectsAsync(source, owner, span, context, input).ConfigureAwait(false)
-                : GetNumericObjects(source, owner, span, context, input);
+            var values = await GetNumericObjectsAsync(arguments[0], owner, span, context, input, asynchronous).ConfigureAwait(false);
             if (sample && values.Count < 2)
                 throw StatisticsError($"{owner}(data) requires at least two data points.", span);
             return ComputeDispersion(values, arguments.Length > 1 ? arguments[1] : PyNone.Instance,

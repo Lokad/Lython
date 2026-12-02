@@ -2,7 +2,7 @@ using Lokad.Lython.Runtime.Text;
 
 namespace Lokad.Lython.Runtime;
 
-internal sealed class PyStaticMethod : IPyRenderableValue, IPyBindableCallable, IClassOwnedMember
+internal sealed class PyStaticMethod : IPyRenderableValue, IPyBindableCallable, IClassOwnedMember, IPyDynamicAttributes
 {
     private readonly LythonRuntime.ICallable _callable;
 
@@ -30,6 +30,12 @@ internal sealed class PyStaticMethod : IPyRenderableValue, IPyBindableCallable, 
     public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
         => _callable.InvokeAsync(arguments, span, context);
 
+    public bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)
+    {
+        value = name is "__func__" or "__wrapped__" ? _callable : null;
+        return value is not null;
+    }
+
     // Like CPython, the wrapper names its wrapped callable (partial renders the
     // same way); only the callable repr varies, never an address here.
     public PyString RenderPython(PyRenderingContext context) => PyString.FromString($"<staticmethod({PyRendering.ToPythonString(_callable, context)})>");
@@ -37,7 +43,7 @@ internal sealed class PyStaticMethod : IPyRenderableValue, IPyBindableCallable, 
     public PyString RenderInterpolated(PyRenderingContext context) => RenderPython(context);
 }
 
-internal sealed class PyClassMethod : IPyRenderableValue, IPyBindableCallable, IClassOwnedMember
+internal sealed class PyClassMethod : IPyRenderableValue, IPyDescriptor, IClassOwnedMember, IPyDynamicAttributes
 {
     private readonly LythonRuntime.ICallable _callable;
 
@@ -46,15 +52,7 @@ internal sealed class PyClassMethod : IPyRenderableValue, IPyBindableCallable, I
         _callable = callable;
     }
 
-    public object Bind(object self)
-    {
-        return self switch
-        {
-            PyInstance instance => new PyBoundMethod(instance.Type, _callable),
-            PyType type => new PyBoundMethod(type, _callable),
-            _ => new PyBoundMethod(self, _callable)
-        };
-    }
+    internal object Bind(object self) => new PyBoundMethod(self is PyInstance instance ? instance.Type : self, _callable);
 
     public void BindOwner(PyType owner)
     {
@@ -73,11 +71,11 @@ internal sealed class PyClassMethod : IPyRenderableValue, IPyBindableCallable, I
         };
     }
 
-    public object Invoke(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
-        => _callable.Invoke(arguments, span, context);
-
-    public ValueTask<object> InvokeAsync(CallArgumentValue[] arguments, LythonSourceSpan span, LythonRuntime.ExecutionContext context)
-        => _callable.InvokeAsync(arguments, span, context);
+    public bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)
+    {
+        value = name is "__func__" or "__wrapped__" ? _callable : null;
+        return value is not null;
+    }
 
     // Like CPython, the wrapper names its wrapped callable (partial renders the
     // same way); only the callable repr varies, never an address here.

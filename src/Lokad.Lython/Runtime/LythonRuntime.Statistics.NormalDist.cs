@@ -57,9 +57,7 @@ internal sealed partial class LythonRuntime
             LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = asynchronous
-                ? await GetNumericObjectsAsync(arguments, "statistics.NormalDist.from_samples", span, context, scratch).ConfigureAwait(false)
-                : GetNumericObjects(arguments, "statistics.NormalDist.from_samples", span, context, scratch);
+            var values = await GetNumericObjectsAsync(arguments[0], "statistics.NormalDist.from_samples", span, context, scratch, asynchronous).ConfigureAwait(false);
             if (values.Count < 2)
                 throw StatisticsError("statistics.NormalDist.from_samples(data) requires at least two data points.", span);
             var stdev = (double)ComputeDispersion(values, PyNone.Instance, true, true, true, context, span, out var mean);

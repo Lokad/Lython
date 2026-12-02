@@ -200,6 +200,29 @@ sorted(1)
     }
 
     [Fact]
+    public async Task SequenceConstructorsUseTheProjectedIterableForIndexFacts()
+    {
+        var engine = new LythonEngine();
+        using var valid = engine.Compile("""
+            args = ('abc',)
+            values = list(*args)
+            letters = tuple(*args)
+            print(values[2], letters[2])
+            """);
+        Assert.True(valid.IsValid, string.Join(" | ", valid.Diagnostics.Select(d => d.Message)));
+        using var sync = valid.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("c c\n", sync.StandardOutput);
+        using var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        using var invalid = engine.Compile("args = ('abc',)\nvalues = list(*args)\nprint(values[3])");
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA3117");
+    }
+
+    [Fact]
     public void ListSortUsesKeywordOnlyShape()
     {
         var engine = new LythonEngine(Utf8RegexProvider.Instance);

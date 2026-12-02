@@ -214,9 +214,9 @@ def load_manifest(path):
     for case in rows:
         if (not 1 <= len(case['id'].encode('utf-16-le', errors='strict')) // 2 <= 128
                 or type(case['size']) is not int or not 0 <= case['size'] <= 2_147_483_647
-                or not 1 <= len(case['source'].encode('utf-16-le', errors='strict')) // 2 <= 1_000_000):
+                or not 1 <= len(case['source'].encode('utf-16-le', errors='strict')) // 2 <= MAX_FRAME_BYTES):
             raise ValueError('Catalog case exceeds declared bounds')
-        if len(case['expectedOutput'].encode('utf-8', errors='strict')) > MAX_OUTPUT_BYTES:
+        if len(case['expectedOutput'].encode('utf-8', errors='strict')) > MAX_FRAME_BYTES:
             raise ValueError('Expected output exceeds declared bounds')
         fixture = strict_json(case['fixtureJson'], 64)
         if (type(fixture['size']) is not int or fixture['size'] != case['size']

@@ -392,8 +392,10 @@ deadlines and collect correctness or timing evidence.
 
 Protocol version 2 uses a four-byte big-endian byte length followed by strict
 UTF-8 JSON, capped at 4 MiB per frame. Catalog files are capped at 64 MiB and
-256 cases. Startup validates every source/fixture/golden digest and emits a Ready
-frame with the catalog hash and actual runtime/binary/clock identities. Requests
+256 cases. Each source is limited to 4,194,304 UTF-16 code units and each stdout
+golden to 4 MiB of UTF-8. Startup validates every source, fixture and golden
+digest and emits a Ready frame with the catalog hash and actual runtime, binary
+and clock identities. Requests
 have increasing positive 32-bit IDs, a protocol version and an operation:
 
 - `verify`: case ID and all three hashes; compile once and check complete output

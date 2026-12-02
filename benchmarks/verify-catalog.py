@@ -13,6 +13,9 @@ import sys
 import sysconfig
 import uuid
 
+MAX_CATALOG_BYTES = 64 * 1024 * 1024
+MAX_CASE_TEXT = 4 * 1024 * 1024
+
 
 def digest(value):
     return hashlib.sha256(value.encode("utf-8", errors="strict")).hexdigest()
@@ -33,8 +36,8 @@ def verify(case):
         for field in ("sourceSha256", "fixtureSha256", "expectedOutputSha256"):
             if receipt[field] != case[field]:
                 raise ValueError("Catalog digest mismatch: " + field)
-        if len(source) > 1_000_000 or len(expected.encode("utf-8")) > 16 * 1024 * 1024:
-            raise ValueError("Catalog exceeds ordinary source/output caps")
+        if not 1 <= len(source.encode("utf-16-le")) // 2 <= MAX_CASE_TEXT or len(expected.encode("utf-8")) > MAX_CASE_TEXT:
+            raise ValueError("Catalog case exceeds declared source or output bounds")
         code = compile(source, case["id"] + ".py", "exec")
         for repetition in range(2):
             stdout = io.StringIO()
@@ -64,7 +67,10 @@ def main():
         parser.error("Launch with -I -S and ordinary enabled cyclic GC")
     if args.out.exists() or args.out.is_symlink():
         parser.error("Choose a new --out path; existing inputs and receipts are preserved")
-    catalog_bytes = args.catalog.read_bytes()
+    with args.catalog.open("rb") as stream:
+        catalog_bytes = stream.read(MAX_CATALOG_BYTES + 1)
+    if not 0 < len(catalog_bytes) <= MAX_CATALOG_BYTES:
+        parser.error("Invalid comparison catalog size")
     catalog = json.loads(catalog_bytes.decode("utf-8", errors="strict"))
     if catalog["schemaVersion"] != 1 or catalog["catalogVersion"] != 1:
         parser.error("Unsupported catalog schema/version")

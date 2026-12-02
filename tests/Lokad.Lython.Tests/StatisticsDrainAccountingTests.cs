@@ -104,13 +104,13 @@ public sealed class StatisticsDrainAccountingTests
         Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
         Assert.Equal(committedBefore, context.MemoryGovernor.CurrentCommittedBytes);
     }
-    private static List<object> InvokeObjectsDrain(object[] arguments, LythonRuntime.ExecutionContext context, LythonSourceSpan span, MemoryGovernor.TemporaryMemoryReservation scratch)
+    private static List<object> InvokeObjectsDrain(object data, LythonRuntime.ExecutionContext context, LythonSourceSpan span, MemoryGovernor.TemporaryMemoryReservation scratch)
     {
         var moduleType = typeof(LythonRuntime).GetNestedType("StatisticsModule", BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("StatisticsModule not found.");
         var drain = moduleType.GetMethod("GetNumericObjects", BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("GetNumericObjects not found.");
-        return Assert.IsType<List<object>>(drain.Invoke(null, [arguments, "statistics.test", span, context, scratch]));
+        return Assert.IsType<List<object>>(drain.Invoke(null, [data, "statistics.test", span, context, scratch]));
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class StatisticsDrainAccountingTests
         List<object> values;
         using (var scratch = context.MemoryGovernor.ReserveTemporary(0, span))
         {
-            values = InvokeObjectsDrain([data], context, span, scratch);
+            values = InvokeObjectsDrain(data, context, span, scratch);
             Assert.Equal(1000, values.Count);
             Assert.True(context.MemoryGovernor.CurrentReservedBytes >= 8000);
             Assert.Equal(committedBefore, context.MemoryGovernor.CurrentCommittedBytes);
@@ -250,7 +250,7 @@ public sealed class StatisticsDrainAccountingTests
             {
                 var error = Assert.Throws<TargetInvocationException>(() =>
                 {
-                    if (objects) InvokeObjectsDrain([data], context, span, scratch);
+                    if (objects) InvokeObjectsDrain(data, context, span, scratch);
                     else InvokeDrain(data, context, span, scratch);
                 });
                 Assert.Equal("MemoryError", Assert.IsType<LythonRuntimeException>(error.InnerException).ExceptionType);

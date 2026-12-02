@@ -573,7 +573,7 @@ internal sealed partial class LythonRuntime
             // BigInteger/Decimal/bool identity like CPython. Even selections average
             // the two middles with (a+b)/2 value semantics per type.
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = GetNumericObjects(arguments, "statistics.median", span, context, scratch);
+            var values = GetNumericObjects(arguments[0], "statistics.median", span, context, scratch);
             ExecutionSort.Sort(values, context, span, (left, right) => Compare(left, right, span));
             var middle = values.Count / 2;
             if (values.Count % 2 == 1)
@@ -587,7 +587,7 @@ internal sealed partial class LythonRuntime
         private static async ValueTask<object> MedianAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = await GetNumericObjectsAsync(arguments, "statistics.median", span, context, scratch).ConfigureAwait(false);
+            var values = await GetNumericObjectsAsync(arguments[0], "statistics.median", span, context, scratch, true).ConfigureAwait(false);
             ExecutionSort.Sort(values, context, span, (left, right) => Compare(left, right, span));
             var middle = values.Count / 2;
             if (values.Count % 2 == 1)
@@ -667,7 +667,7 @@ internal sealed partial class LythonRuntime
             // N07: the drain lives for the selection (including guest sort
             // callbacks) and releases on every exit path.
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = GetNumericObjects(arguments, "statistics.median_low", span, context, scratch);
+            var values = GetNumericObjects(arguments[0], "statistics.median_low", span, context, scratch);
             ExecutionSort.Sort(values, context, span, (left, right) => Compare(left, right, span));
             return values[(values.Count - 1) / 2];
         }
@@ -675,7 +675,7 @@ internal sealed partial class LythonRuntime
         private static async ValueTask<object> MedianLowAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = await GetNumericObjectsAsync(arguments, "statistics.median_low", span, context, scratch).ConfigureAwait(false);
+            var values = await GetNumericObjectsAsync(arguments[0], "statistics.median_low", span, context, scratch, true).ConfigureAwait(false);
             ExecutionSort.Sort(values, context, span, (left, right) => Compare(left, right, span));
             return values[(values.Count - 1) / 2];
         }
@@ -684,7 +684,7 @@ internal sealed partial class LythonRuntime
         {
             // N07: same caller-scoped lifetime as MedianLow.
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = GetNumericObjects(arguments, "statistics.median_high", span, context, scratch);
+            var values = GetNumericObjects(arguments[0], "statistics.median_high", span, context, scratch);
             ExecutionSort.Sort(values, context, span, (left, right) => Compare(left, right, span));
             return values[values.Count / 2];
         }
@@ -692,7 +692,7 @@ internal sealed partial class LythonRuntime
         private static async ValueTask<object> MedianHighAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
-            var values = await GetNumericObjectsAsync(arguments, "statistics.median_high", span, context, scratch).ConfigureAwait(false);
+            var values = await GetNumericObjectsAsync(arguments[0], "statistics.median_high", span, context, scratch, true).ConfigureAwait(false);
             ExecutionSort.Sort(values, context, span, (left, right) => Compare(left, right, span));
             return values[values.Count / 2];
         }
@@ -977,15 +977,12 @@ internal sealed partial class LythonRuntime
             using var scratch = context.MemoryGovernor.ReserveTemporary(0, span);
             // Sized-empty keeps the historical text (the shared objects drain
             // below reports it with a different qualifier).
-            if (arguments.Length > 0 && arguments[0] is IReadOnlyCollection<object> sized && sized.Count == 0)
+            if (arguments[0] is IReadOnlyCollection<object> sized && sized.Count == 0)
             {
                 throw StatisticsError("statistics.quantiles requires at least one data point.", span);
             }
 
-            var source = arguments.Length <= 1 ? arguments : new[] { arguments[0] };
-            var originals = asynchronous
-                ? await GetNumericObjectsAsync(source, owner, span, context, scratch).ConfigureAwait(false)
-                : GetNumericObjects(source, owner, span, context, scratch);
+            var originals = await GetNumericObjectsAsync(arguments[0], owner, span, context, scratch, asynchronous).ConfigureAwait(false);
             var n = arguments.Length >= 2 && arguments[1] is not PyNone
                 ? ExpectPositivePartitionCount(arguments[1], "statistics.quantiles(..., n=...)", span)
                 : 4;
@@ -1387,24 +1384,15 @@ internal sealed partial class LythonRuntime
             return (int)integer;
         }
 
-        private static List<object> GetNumericObjects(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
-            => GetNumericObjectsCoreAsync(arguments, owner, span, context, scratch, false).GetAwaiter().GetResult();
+        private static List<object> GetNumericObjects(object source, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
+            => GetNumericObjectsAsync(source, owner, span, context, scratch, false).GetAwaiter().GetResult();
 
-        private static ValueTask<List<object>> GetNumericObjectsAsync(object[] arguments, string owner, LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch)
-            => GetNumericObjectsCoreAsync(arguments, owner, span, context, scratch, true);
-
-        private static async ValueTask<List<object>> GetNumericObjectsCoreAsync(object[] arguments, string owner,
+        private static async ValueTask<List<object>> GetNumericObjectsAsync(object source, string owner,
             LythonSourceSpan span, ExecutionContext context, MemoryGovernor.TemporaryMemoryReservation scratch, bool asynchronous)
         {
-            if (arguments.Length != 1)
-            {
-                throw new LythonRuntimeException("TypeError", $"{owner}(data) expects one iterable argument.", span);
-            }
-
             // The caller's scratch owns the list's reference slots. Payloads
             // stay with their existing owners.
-            var source = arguments[0];
-            var values = CreateNumericBuffer<object>(source is IReadOnlyCollection<object> sized ? sized.Count : 0, scratch, span);
+            var values = CreateNumericBuffer<object>(source is IReadOnlyCollection<object> sized ? sized.Count : 0, scratch, span, context);
 
             using (var cursor = asynchronous ? PyIteration.Cursor.CreateForAsyncPull(source, span, context)
                 : PyIteration.Cursor.Create(source, span, context))

@@ -5,6 +5,36 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class ParserCompatibilityTests
 {
     [Theory]
+    [InlineData("f(x for x in [1], 2)")]
+    [InlineData("f(x for x in [1],)")]
+    [InlineData("f(2, x for x in [1])")]
+    public void BareGeneratorMustBeTheOnlyCallArgument(string source)
+    {
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA1100" &&
+            d.Message == "Generator expression must be parenthesized.");
+    }
+
+    [Fact]
+    public async Task SoleBareAndExplicitlyGroupedGeneratorsRemainCallArguments()
+    {
+        using var compiled = new LythonEngine().Compile("""
+            def collect(values, extra=0): return list(values), extra
+            print(collect(x for x in [1]))
+            print(collect((x for x in [1]), 2))
+            print(collect((x for x in [1]),))
+            """);
+        Assert.True(compiled.IsValid);
+        using var sync = compiled.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("([1], 0)\n([1], 2)\n([1], 0)\n", sync.StandardOutput);
+        using var asyncResult = await compiled.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+    }
+
+    [Theory]
     [InlineData("def f(*, **options): pass", "Named parameters must follow bare '*'.")]
     [InlineData("f = lambda *, **options: 0", "Named parameters must follow bare '*'.")]
     [InlineData("def f(**options, extra): pass", "Parameters cannot follow a variadic keyword parameter.")]

@@ -5,6 +5,64 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class SubprocessOwnershipTests
 {
     [Fact]
+    public async Task PopenReleasesItsBufferedInputAfterTheHostBorrowEnds()
+    {
+        const int payloadLength = 65536;
+        var budget = new LythonMemoryBudget(524288);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        long duringBorrow = 0;
+        long afterBorrow = 0;
+        var host = new MockLythonHost();
+        host.UseSubprocessHandler(async (request, token) =>
+        {
+            if (request.Args[0] == "consume")
+            {
+                duringBorrow = budget.ReservedBytes;
+                entered.TrySetResult();
+                await release.Task;
+                Assert.Equal(duringBorrow, budget.ReservedBytes);
+                Assert.Equal(payloadLength, request.StandardInputUtf8.Length);
+                Assert.Equal((byte)'x', request.StandardInputUtf8.Span[^1]);
+            }
+            else
+            {
+                afterBorrow = budget.ReservedBytes;
+            }
+
+            return await LythonSubprocessCompletion.CompleteBufferedAsync(request, 0, ReadOnlyMemory<byte>.Empty,
+                ReadOnlyMemory<byte>.Empty, static (_, _) => ValueTask.CompletedTask, static (_, _) => ValueTask.CompletedTask, token);
+        });
+        using var script = new LythonEngine().Compile($"""
+            import subprocess
+            proc = subprocess.Popen(['consume'], stdin=subprocess.PIPE)
+            pipe = proc.stdin
+            pipe.write(b'x' * {payloadLength})
+            assert proc.wait() == 0
+            assert proc.wait() == 0
+            assert pipe.closed
+            subprocess.run(['observe'])
+            """);
+        var pending = script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget });
+        try
+        {
+            Assert.Same(entered.Task, await Task.WhenAny(entered.Task, pending).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(pending.IsCompleted);
+            Assert.True(duringBorrow >= payloadLength);
+        }
+        finally
+        {
+            release.TrySetResult();
+            using var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(result.Success, result.Failure?.Message);
+        }
+        Assert.True(afterBorrow > 0);
+        Assert.True(duringBorrow - afterBorrow >= payloadLength / 2,
+            $"Expected the input buffer charge to end after the callback. Borrowed: {duringBorrow}; later: {afterBorrow}.");
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Fact]
     public async Task ReturnedCaptureSurvivesHostCompletionDisposalAndSequentialReuse()
     {
         var budget = new LythonMemoryBudget(262144);

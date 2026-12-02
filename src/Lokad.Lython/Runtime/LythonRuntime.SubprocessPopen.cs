@@ -450,10 +450,15 @@ internal sealed partial class LythonRuntime
             _completionStarted = true;
             try
             {
-                var request = BuildCompletionRequest(timeoutRequest, span, completionPath);
-                _context.CheckExecution(span);
-                var result = _context.RunSubprocess(request, span);
-                _context.State.TrackSubprocessCompletion(result);
+                LythonSubprocessResult result;
+                try
+                {
+                    var request = BuildCompletionRequest(timeoutRequest, span, completionPath);
+                    _context.CheckExecution(span);
+                    result = _context.RunSubprocess(request, span);
+                    _context.State.TrackSubprocessCompletion(result);
+                }
+                finally { _stdin?.ReleaseBufferedInput(); }
                 DecodeCompletion(result, span ?? PopenSyntheticSpan);
                 _result = result;
                 return result;
@@ -497,10 +502,16 @@ internal sealed partial class LythonRuntime
             _completionStarted = true;
             try
             {
-                var request = await BuildCompletionRequestAsync(timeoutRequest, span, completionPath).ConfigureAwait(false);
-                _context.CheckExecution(span);
-                var result = await _context.RunSubprocessAsync(request, span).ConfigureAwait(false);
-                _context.State.TrackSubprocessCompletion(result);
+                LythonSubprocessResult result;
+                try
+                {
+                    var request = await BuildCompletionRequestAsync(timeoutRequest, span, completionPath).ConfigureAwait(false);
+                    _context.CheckExecution(span);
+                    result = await _context.RunSubprocessAsync(request, span).ConfigureAwait(false);
+                    _context.State.TrackSubprocessCompletion(result);
+                }
+                // The input borrow ends when the host returns, including awaited cleanup.
+                finally { _stdin?.ReleaseBufferedInput(); }
                 DecodeCompletion(result, span ?? PopenSyntheticSpan);
                 _result = result;
                 return result;
@@ -530,7 +541,7 @@ internal sealed partial class LythonRuntime
             ReadOnlyMemory<byte> input;
             if (_pipelineInput is null)
             {
-                input = _stdin?.SnapshotAndClose(span) ?? ReadOnlyMemory<byte>.Empty;
+                input = _stdin?.BorrowAndClose() ?? ReadOnlyMemory<byte>.Empty;
             }
             else
             {
@@ -553,7 +564,7 @@ internal sealed partial class LythonRuntime
             ReadOnlyMemory<byte> input;
             if (_pipelineInput is null)
             {
-                input = _stdin?.SnapshotAndClose(span) ?? ReadOnlyMemory<byte>.Empty;
+                input = _stdin?.BorrowAndClose() ?? ReadOnlyMemory<byte>.Empty;
             }
             else
             {

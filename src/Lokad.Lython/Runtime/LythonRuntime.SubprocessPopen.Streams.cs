@@ -58,15 +58,13 @@ internal sealed partial class LythonRuntime
             throw RuntimeErrors.Type($"Popen.stdin.write() expects {(_owner.IsText ? "str" : "bytes")} in this content mode.", span);
         }
 
-        public ReadOnlyMemory<byte> SnapshotAndClose(LythonSourceSpan? span)
+        public ReadOnlyMemory<byte> BorrowAndClose()
         {
-            if (!IsClosed)
-            {
-                IsClosed = true;
-            }
-
+            Close();
             return _buffer.WrittenMemory;
         }
+
+        public void ReleaseBufferedInput() => _buffer.Release();
 
         public void Close() => IsClosed = true;
 

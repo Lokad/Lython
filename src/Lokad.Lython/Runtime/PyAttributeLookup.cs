@@ -431,7 +431,7 @@ internal static class PyAttributeLookup
             if (!context.TryGetBuiltin("object", out var subclassBase) ||
                 subclassBase is not PyType subclassObject ||
                 !subclassObject.TryLookupInMro(memberName, 0, out var subclassRaw, out _) ||
-                subclassRaw is not IPyBindableCallable subclassBindable ||
+                subclassRaw is not PyClassMethod subclassMethod ||
                 !LythonRuntime.TryGetBoundSubclassTarget(target, context, out var typeValue) ||
                 typeValue is null)
             {
@@ -439,7 +439,7 @@ internal static class PyAttributeLookup
                 return false;
             }
 
-            value = subclassBindable.Bind(typeValue);
+            value = subclassMethod.Bind(typeValue);
             return true;
         }
 
@@ -661,8 +661,7 @@ internal static class PyAttributeLookup
             return false;
         }
         // Unlike setter/deleter method lookup, Python calls this slot raw.
-        // Classmethod wrappers are bindable but cannot be raw getter callables.
-        if (raw is PyClassMethod || raw is not LythonRuntime.ICallable resolved)
+        if (raw is not LythonRuntime.ICallable resolved)
             throw LythonRuntime.NotCallableError(raw, context, span);
         callable = resolved;
         return true;

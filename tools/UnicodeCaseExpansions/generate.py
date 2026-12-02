@@ -121,18 +121,20 @@ public sealed class FullCaseExpansionExecutionTests
         const string source = SOURCE;
         const string expected = EXPECTED;
         var budget = new LythonMemoryBudget(2 * 1024 * 1024);
-        using var script = new LythonEngine(Utf8RegexProvider.Instance).Compile(source, budget);
-        Assert.True(script.IsValid);
-        var baseline = budget.ReservedBytes;
-        foreach (var asynchronous in new[] { false, true })
+        using (var script = new LythonEngine().Compile(source, budget))
         {
-            using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
-            Assert.True(result.Success, result.Failure?.Message);
-            Assert.Equal(expected, result.StandardOutput);
-            result.Dispose();
-            Assert.Equal(baseline, budget.ReservedBytes);
+            Assert.True(script.IsValid);
+            var baseline = budget.ReservedBytes;
+            foreach (var asynchronous in new[] { false, true })
+            {
+                using (var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost()))
+                {
+                    Assert.True(result.Success, result.Failure?.Message);
+                    Assert.Equal(expected, result.StandardOutput);
+                }
+                Assert.Equal(baseline, budget.ReservedBytes);
+            }
         }
-        script.Dispose();
         Assert.Equal(0, budget.ReservedBytes);
     }
 }

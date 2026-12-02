@@ -237,37 +237,43 @@ internal static partial class StaticBindingEngine
             return false;
         }
 
+        return TryGetIterableElementAbstractValue(iterableValue, expression.Span, bindings.AnalysisContext, out itemValue);
+    }
+
+    internal static bool TryGetIterableElementAbstractValue(AbstractValue iterableValue, LythonSourceSpan span,
+        StaticAnalysisContext? context, out AbstractValue itemValue)
+    {
         switch (iterableValue.Kind)
         {
             case AbstractValueKind.String:
             case AbstractValueKind.StringType:
-                itemValue = AbstractValue.StringType(expression.Span);
+                itemValue = AbstractValue.StringType(span);
                 return true;
 
             case AbstractValueKind.Bytes:
             case AbstractValueKind.BytesType:
-                itemValue = AbstractValue.IntegerType(expression.Span);
+                itemValue = AbstractValue.IntegerType(span);
                 return true;
 
             case AbstractValueKind.ListType:
             case AbstractValueKind.SetType:
-                itemValue = (iterableValue.RequireNestedValue()).WithSpan(expression.Span);
+                itemValue = (iterableValue.RequireNestedValue()).WithSpan(span);
                 return true;
 
             case AbstractValueKind.List:
             case AbstractValueKind.Tuple:
             case AbstractValueKind.Set:
-                itemValue = JoinSequenceItems(iterableValue.RequireSequenceItems(), expression.Span, bindings.AnalysisContext);
+                itemValue = JoinSequenceItems(iterableValue.RequireSequenceItems(), span, context);
                 return true;
 
             case AbstractValueKind.Dict:
-                itemValue = JoinDictKeys(iterableValue.RequireDictionaryItems(), expression.Span, bindings.AnalysisContext);
+                itemValue = JoinDictKeys(iterableValue.RequireDictionaryItems(), span, context);
                 return true;
 
             case AbstractValueKind.TextFileHandle:
                 if (iterableValue.RequireTextFileMode() == AbstractTextFileMode.Read)
                 {
-                    itemValue = AbstractValue.StringType(expression.Span);
+                    itemValue = AbstractValue.StringType(span);
                     return true;
                 }
 
@@ -276,20 +282,20 @@ internal static partial class StaticBindingEngine
 
             case AbstractValueKind.BinaryFileHandle:
             case AbstractValueKind.BytesIO:
-                itemValue = AbstractValue.BytesType(expression.Span);
+                itemValue = AbstractValue.BytesType(span);
                 return true;
 
             case AbstractValueKind.StringIO:
-                itemValue = AbstractValue.StringType(expression.Span);
+                itemValue = AbstractValue.StringType(span);
                 return true;
 
             case AbstractValueKind.CsvReader:
                 // Numeric quoting can mix floats with quoted or empty strings.
-                itemValue = AbstractValue.ListOf(AbstractValue.Unknown(expression.Span), expression.Span);
+                itemValue = AbstractValue.ListOf(AbstractValue.Unknown(span), span);
                 return true;
 
             case AbstractValueKind.CsvDictReader:
-                itemValue = AbstractValue.Unknown(expression.Span);
+                itemValue = AbstractValue.Unknown(span);
                 return true;
 
             default:
@@ -309,6 +315,12 @@ internal static partial class StaticBindingEngine
             return false;
         }
 
+        return TryGetOrderedUnpackingItems(value, expression.Span, bindings.AnalysisContext, out items);
+    }
+
+    internal static bool TryGetOrderedUnpackingItems(AbstractValue value, LythonSourceSpan span,
+        StaticAnalysisContext? context, out IReadOnlyList<AbstractValue> items)
+    {
         switch (value.Kind)
         {
             case AbstractValueKind.List:
@@ -320,7 +332,7 @@ internal static partial class StaticBindingEngine
                 {
                     var text = value.RequireText();
                     var chars = new List<AbstractValue>(text.Length);
-                    StaticAbstractFacts.AppendTextItems(chars, text, expression.Span, bindings.AnalysisContext);
+                    StaticAbstractFacts.AppendTextItems(chars, text, span, context);
                     items = chars;
                     return true;
                 }
@@ -331,7 +343,7 @@ internal static partial class StaticBindingEngine
                     var integers = new List<AbstractValue>(bytes.Length);
                     foreach (var item in bytes)
                     {
-                        integers.Add(AbstractValue.Integer(item, expression.Span));
+                        integers.Add(AbstractValue.Integer(item, span));
                     }
 
                     items = integers;

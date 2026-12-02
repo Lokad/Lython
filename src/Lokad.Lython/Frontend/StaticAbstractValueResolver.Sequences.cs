@@ -25,13 +25,13 @@ internal static partial class StaticAbstractValueResolver
         }
 
         if (arguments.PositionalCount + arguments.Keywords.Count != 1 ||
-            !arguments.TryGetValue(0, "iterable", out var iterableExpression))
+            !arguments.TryResolveValue(0, "iterable", bindings, out var iterableExpression, out var iterable))
         {
             value = default;
             return false;
         }
 
-        if (StaticBindingEngine.TryGetOrderedUnpackingItems(iterableExpression, bindings, out var items))
+        if (StaticBindingEngine.TryGetOrderedUnpackingItems(iterable, iterableExpression.Span, bindings.AnalysisContext, out var items))
         {
             var sequenceItems = items.Select(item => item.WithSpan(call.Span)).ToArray();
             value = constructorName == "list"
@@ -41,7 +41,7 @@ internal static partial class StaticAbstractValueResolver
         }
 
         if (constructorName == "list" &&
-            StaticBindingEngine.TryGetIterableElementAbstractValue(iterableExpression, bindings, out var itemValue))
+            StaticBindingEngine.TryGetIterableElementAbstractValue(iterable, iterableExpression.Span, bindings.AnalysisContext, out var itemValue))
         {
             value = AbstractValue.ListOf(itemValue.WithSpan(call.Span), call.Span);
             return true;

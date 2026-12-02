@@ -133,6 +133,35 @@ public sealed class BoundMethodLifetimeTests
             return True
             """);
 
+    [Fact]
+    public async Task RawClassAndStaticMethodExposeAliasesAndOnlyStaticMethodIsCallable()
+        => await Both("""
+            def identity(value):
+                return value
+
+            class_method = classmethod(identity)
+            static_method = staticmethod(identity)
+            assert class_method.__func__ is identity and class_method.__wrapped__ is identity
+            assert static_method.__func__ is identity and static_method.__wrapped__ is identity
+            assert not callable(class_method) and callable(static_method)
+            assert static_method(7) == 7
+            try:
+                class_method(7)
+            except TypeError:
+                pass
+            else:
+                assert False
+
+            class Owner:
+                as_class = class_method
+                as_static = static_method
+
+            assert callable(Owner.as_class) and Owner.as_class() is Owner
+            assert Owner().as_class() is Owner
+            assert Owner.as_static is identity and Owner().as_static is identity
+            return True
+            """);
+
     private static async Task Both(string source)
     {
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);

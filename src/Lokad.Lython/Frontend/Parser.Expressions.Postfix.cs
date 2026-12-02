@@ -128,6 +128,11 @@ internal sealed partial class Parser
                         argument,
                         clauses,
                         Merge(argument.Span, clauses[^1].Span));
+                    if (parsedArguments.Count != 0 || CurrentToken == Token.Comma)
+                    {
+                        AddDiagnostic("LA1100", "Generator expression must be parenthesized.", argument.Span);
+                        return null;
+                    }
                 }
                 SkipGroupedExpressionTrivia();
 
