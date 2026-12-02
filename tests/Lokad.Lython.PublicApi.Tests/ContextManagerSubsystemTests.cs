@@ -45,6 +45,34 @@ except ValueError:
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ExceptionalExitReceivesTheCanonicalModuleExceptionType(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import csv
+            import sys
+
+            class Manager:
+                def __enter__(self): return self
+                def __exit__(self, exception_type, error, traceback):
+                    active_type, active_error, active_traceback = sys.exc_info()
+                    print(exception_type is csv.Error, exception_type is type(error), exception_type is active_type)
+                    print(error is original, error is active_error)
+                    return True
+
+            original = csv.Error('message')
+            with Manager():
+                raise original
+            print(sys.exc_info()[1] is None)
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics.Select(d => d.Message)));
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("True True True\nTrue True\nTrue\n", result.StandardOutput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task MissingProtocolsFailBeforeEntryOrBody(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

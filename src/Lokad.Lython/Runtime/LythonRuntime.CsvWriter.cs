@@ -89,6 +89,9 @@ internal sealed partial class LythonRuntime
                 context.CheckExecution(span);
                 if (writer.WriteTarget is ExecutionContext.TextFileHandle textFile)
                     return await InvokeFileWriteUtf8Async(textFile, builder.WrittenMemory, span, context, asynchronous).ConfigureAwait(false);
+                // This exact writer rejects every str after validating its state. Keep the row private.
+                if (writer.WriteTarget is ExecutionContext.BinaryFileHandle binaryFile)
+                    return InvokeFileWrite(binaryFile, PyString.Empty, span, context);
                 var rendered = builder.ToPyStringAndRelease();
                 if (writer.WriteTarget is null)
                 {
@@ -97,8 +100,6 @@ internal sealed partial class LythonRuntime
                     return new BigInteger(rendered.Length);
                 }
                 context.CheckExecution(span);
-                if (writer.WriteTarget is ExecutionContext.BinaryFileHandle)
-                    return InvokeFileWrite(writer.WriteTarget, rendered, span, context);
                 return asynchronous
                     ? await InvokeCallableTargetAsync(writer.WriteTarget, span, span, context,
                         () => ValueTask.FromResult<CallArgumentValue[]>([CallArgumentValue.Positional(rendered)])).ConfigureAwait(false)

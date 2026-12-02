@@ -108,10 +108,20 @@ internal sealed partial class LythonRuntime
             try { ReleaseNative(); }
             finally
             {
-                _cursor = null;
-                _pending.Release(); _output.Release();
-                ReleaseReadWindow();
+                try { ReleaseReadCursor(); }
+                finally
+                {
+                    _pending.Release(); _output.Release();
+                    ReleaseReadWindow();
+                }
             }
+        }
+
+        private void ReleaseReadCursor()
+        {
+            var cursor = _cursor;
+            _cursor = null;
+            cursor?.ReleaseInput();
         }
 
         private void ReleaseReadWindow()

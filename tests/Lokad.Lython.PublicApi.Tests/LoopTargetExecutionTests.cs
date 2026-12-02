@@ -11,6 +11,9 @@ public sealed class LoopTargetExecutionTests
         { "def outer():\n x=0\n def run():\n  nonlocal x\n  for x,y in [(1,2),(3,4)]: pass\n  return y\n return run(),x\nprint(outer())", "(4, 3)\n" },
         { "events=[]\nfor x,y in [(1,2),(3,4)]:\n try:\n  if x==1: continue\n  break\n finally: events.append(x)\nprint(events,x,y)", "[1, 3] 3 4\n" },
         { "box=[0,0]\nfor index,box[index] in [(1,9)]: pass\nprint(index,box)", "1 [0, 9]\n" },
+        { "items=['old']\nfor items[0] in [3]: print(items[0]+1)", "4\n" },
+        { "def run(source):\n items=['old']\n alias=items\n for items[0] in source: print(alias[0]+1)\nrun([3])", "4\n" },
+        { "items=['old']\nalias=items\nprint([alias[0]+1 for index,items[index] in [(0,3)]])\nprint(alias[0]+1)", "[4]\n4\n" },
         { "class Box: pass\nbox=Box()\nfor a,*box.rest in [[1,2,3]]: pass\nprint(a,box.rest)", "1 [2, 3]\n" },
         { "x='global'\ndef run():\n global x\n return [x for x,y in [(1,2)]]\nprint(run(),x)", "[1] global\n" },
         { "def outer():\n x='enclosing'\n def run():\n  nonlocal x\n  return [x for x,y in [(1,2)]]\n return run(),x\nprint(outer())", "([1], 'enclosing')\n" },
@@ -40,6 +43,14 @@ public sealed class LoopTargetExecutionTests
             }
             Assert.Equal(baseline, budget.ReservedBytes);
         }
+    }
+
+    [Fact]
+    public void NameOnlyLoopTargetKeepsKnownCollectionFacts()
+    {
+        using var compiled = new LythonEngine().Compile("items=['old']\nfor value in [3]: print(items[0]+value)");
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA3141");
     }
 
     [Theory]

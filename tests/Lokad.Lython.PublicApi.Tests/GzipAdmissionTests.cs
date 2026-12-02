@@ -1,9 +1,73 @@
+using System.Numerics;
 using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class GzipAdmissionTests
 {
+    [Theory]
+    [InlineData(false, false), InlineData(true, false)]
+    [InlineData(false, true), InlineData(true, true)]
+    public async Task PrivateNativeInputReleasesBetweenGzipMembers(bool asynchronous, bool custom)
+    {
+        const int members = 16;
+        var member = Convert.FromHexString("1F8B08040000000002FFCB48CDC9C9070086A6103605000000");
+        var extra = new byte[32 * 1024];
+        using var archive = new MemoryStream();
+        for (var index = 0; index < members; index++)
+        {
+            archive.Write(member.AsSpan(0, 10));
+            archive.WriteByte(0);
+            archive.WriteByte(128);
+            archive.Write(extra);
+            archive.Write(member.AsSpan(10));
+        }
+        var input = archive.ToArray();
+        var immediate = new MockLythonHost();
+        var delayed = new DelayedLythonHost();
+        if (asynchronous) delayed.SeedBytes("/input.gz", input);
+        else immediate.SeedBytes("/input.gz", input);
+        const string native = """
+            import gzip
+            with gzip.GzipFile('input.gz') as reader:
+                return len(reader.read())
+            """;
+        const string retained = """
+            import gzip
+            class Source:
+                def __init__(self, file):
+                    self.file = file
+                    self.retained = []
+                def read(self, size):
+                    chunk = self.file.read(size)
+                    self.retained.append(chunk)
+                    return chunk
+            with open('input.gz', 'rb') as file:
+                source = Source(file)
+                with gzip.GzipFile(fileobj=source) as reader:
+                    return len(reader.read())
+            """;
+        using var script = new LythonEngine().Compile(custom ? retained : native);
+        var budget = new LythonMemoryBudget(512 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(delayed, options) : script.Run(immediate, options))
+        {
+            if (custom)
+            {
+                Assert.False(result.Success);
+                Assert.Equal(LythonFailureReason.SharedMemoryAllowance, result.FailureAttribution?.Reason);
+            }
+            else
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                Assert.Equal(new BigInteger(members * 5), result.ReturnValue);
+            }
+        }
+        if (asynchronous) Assert.True(delayed.CompletedAsynchronously > 0);
+        Assert.Equal(1, asynchronous ? delayed.ClosedFileCount : immediate.ClosedFileCount);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
     [Theory]
     [InlineData(false), InlineData(true)]
     public async Task ValidatedEofReleasesInflateWindowBeforeTheReaderCloses(bool asynchronous)

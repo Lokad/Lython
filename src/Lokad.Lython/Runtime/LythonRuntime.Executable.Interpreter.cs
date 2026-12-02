@@ -573,10 +573,8 @@ internal sealed partial class LythonRuntime
                     if (_pendingAbrupt is PendingException { Exception: var exception } pendingException &&
                         (pendingException.CleanupId ?? -1) == instruction.CleanupId)
                     {
-                        if (exitingManager.Exit(
-                                ResolvePythonExceptionType(exception, this),
-                                CreatePythonExceptionInstance(exception),
-                                PyNone.Instance))
+                        var value = CreatePythonExceptionInstance(exception);
+                        if (exitingManager.Exit(ResolvePythonExceptionType(value, this), value, PyNone.Instance))
                         {
                             RestoreSuppressedCompletion();
                         }

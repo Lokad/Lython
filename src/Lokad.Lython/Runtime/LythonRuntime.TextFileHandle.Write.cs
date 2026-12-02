@@ -71,7 +71,7 @@ internal sealed partial class LythonRuntime
 
             private void Stage(ReadOnlySpan<byte> source, int byteCount)
             {
-                var destination = _buffer.GetWriteWindow(byteCount).Span;
+                var destination = _buffer.GetWriteWindow(byteCount, _services.CancellationToken).Span;
                 _services.CheckExecution(null);
                 WriteEncodedText(source, destination, EffectiveEncoding, _errors, _newline, _services, null);
                 _buffer.Advance(byteCount);
@@ -82,7 +82,7 @@ internal sealed partial class LythonRuntime
                 // Admit all working capacity before this write's first I/O.
                 // Subsequent chunks reuse this funded backing; there is no
                 // cumulative allocation count or late core-buffer admission.
-                _ = _buffer.GetWriteWindow(BufferBatchBytes - _buffer.Length);
+                _ = _buffer.GetWriteWindow(BufferBatchBytes - _buffer.Length, _services.CancellationToken);
                 _services.CheckExecution(null);
                 _hasWrittenText = true;
                 var published = false;

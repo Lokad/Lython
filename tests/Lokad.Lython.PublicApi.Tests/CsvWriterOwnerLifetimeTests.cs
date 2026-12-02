@@ -5,6 +5,68 @@ namespace Lokad.Lython.PublicApi.Tests;
 
 public sealed class CsvWriterOwnerLifetimeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedBinaryRowsReleaseThePrivateRendering(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import csv
+            calls = 0
+            text = 'é' * 8192
+            class Field:
+                def __str__(self):
+                    global calls
+                    calls += 1
+                    return text
+            row = [Field()]
+            def bind_writer(target):
+                return csv.writer(target)
+            with open('/out.bin', 'wb') as file:
+                writer = bind_writer(file)
+                for _ in range(attempts):
+                    try:
+                        writer.writerow(row)
+                    except TypeError:
+                        pass
+                    else:
+                        raise AssertionError('binary writer accepted text')
+            try:
+                writer.writerow(row)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('closed binary writer accepted text')
+            assert calls == attempts + 1
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var singlePeak = await RunAsync(attempts: 1);
+        var repeatedPeak = await RunAsync(attempts: 6);
+        Assert.True(repeatedPeak <= singlePeak + 8192,
+            $"Rejecting extra rows grew the peak from {singlePeak} to {repeatedPeak} bytes.");
+
+        async Task<long> RunAsync(int attempts)
+        {
+            var host = new MockLythonHost();
+            var budget = new LythonMemoryBudget(512 * 1024);
+            var options = new LythonRunOptions
+            {
+                MemoryBudget = budget,
+                Globals = new Dictionary<string, object?> { ["attempts"] = attempts },
+            };
+            long peak;
+            using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                Assert.Empty(host.ReadBytes("/out.bin"));
+                Assert.Equal(1, host.ClosedFileCount);
+                peak = result.PeakExecutionMemoryBytes;
+            }
+            Assert.Equal(0, budget.ReservedBytes);
+            return peak;
+        }
+    }
+
     public static IEnumerable<object[]> Cases()
     {
         foreach (var kind in new[] { "plain", "dictionary", "history", "retained-writers", "retained-methods", "escaped-history", "callback-failure", "retained-output" })

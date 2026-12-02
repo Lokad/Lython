@@ -164,19 +164,12 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", "sys.exc_info() expects no arguments.", span);
             }
 
-            if (context.State.CurrentException is { } current) current.Adopt(context, span);
-            return context.State.CurrentException is { } exception
-                ? new PyTuple(
-                    [
-                        TryGetValueClass(exception, context, out var exceptionType) && exceptionType is not null
-                            ? exceptionType
-                            : new ExceptionTypeValue(exception.Identity),
-                        exception,
-                        PyNone.Instance
-                    ],
-                    context.MemoryGovernor,
-                    span)
-                : new PyTuple([PyNone.Instance, PyNone.Instance, PyNone.Instance], context.MemoryGovernor, span);
+            if (context.State.CurrentException is not { } exception)
+                return new PyTuple([PyNone.Instance, PyNone.Instance, PyNone.Instance], context.MemoryGovernor, span);
+
+            exception.Adopt(context, span);
+            return new PyTuple([ResolvePythonExceptionType(exception, context), exception, PyNone.Instance],
+                context.MemoryGovernor, span);
         }
 
         private static object GetSizeOf(object[] arguments, LythonSourceSpan span, ExecutionContext context)

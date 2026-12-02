@@ -27,9 +27,8 @@ internal static class ExpressionSyntaxTraversal
         public bool MoveNext()
         {
             if (_index < 0) return false;
-            if (expression is FormattedStringExpressionSyntax or ListComprehensionExpressionSyntax or
-                GeneratorExpressionSyntax or DictLiteralExpressionSyntax or SetComprehensionExpressionSyntax or
-                DictComprehensionExpressionSyntax or SliceExpressionSyntax or SliceValueExpressionSyntax)
+            if (expression is FormattedStringExpressionSyntax or ComprehensionExpressionSyntax or
+                DictLiteralExpressionSyntax or SliceExpressionSyntax or SliceValueExpressionSyntax)
             {
                 _nested ??= EnumerateComplexChildren(expression).GetEnumerator();
                 if (!_nested.MoveNext()) { _index = -1; return false; }
@@ -85,19 +84,18 @@ internal static class ExpressionSyntaxTraversal
                 }
                 break;
 
-            case ListComprehensionExpressionSyntax listComprehension:
-                yield return listComprehension.ItemExpression;
-                foreach (var clause in listComprehension.Clauses)
+            case ComprehensionExpressionSyntax comprehension:
+                switch (comprehension)
                 {
-                    yield return clause.Iterable;
-                    foreach (var read in AssignmentTargetFacts.Reads(clause.Target)) yield return read;
-                    if (clause.Condition is not null) yield return clause.Condition;
+                    case ListComprehensionExpressionSyntax list: yield return list.ItemExpression; break;
+                    case GeneratorExpressionSyntax generator: yield return generator.ItemExpression; break;
+                    case SetComprehensionExpressionSyntax set: yield return set.ItemExpression; break;
+                    case DictComprehensionExpressionSyntax dictionary:
+                        yield return dictionary.KeyExpression;
+                        yield return dictionary.ValueExpression;
+                        break;
                 }
-                break;
-
-            case GeneratorExpressionSyntax generator:
-                yield return generator.ItemExpression;
-                foreach (var clause in generator.Clauses)
+                foreach (var clause in comprehension.Clauses)
                 {
                     yield return clause.Iterable;
                     foreach (var read in AssignmentTargetFacts.Reads(clause.Target)) yield return read;
@@ -110,27 +108,6 @@ internal static class ExpressionSyntaxTraversal
                 {
                     yield return item.Key;
                     if (!item.IsUnpacking) yield return item.Value;
-                }
-                break;
-
-            case SetComprehensionExpressionSyntax setComprehension:
-                yield return setComprehension.ItemExpression;
-                foreach (var clause in setComprehension.Clauses)
-                {
-                    yield return clause.Iterable;
-                    foreach (var read in AssignmentTargetFacts.Reads(clause.Target)) yield return read;
-                    if (clause.Condition is not null) yield return clause.Condition;
-                }
-                break;
-
-            case DictComprehensionExpressionSyntax dictComprehension:
-                yield return dictComprehension.KeyExpression;
-                yield return dictComprehension.ValueExpression;
-                foreach (var clause in dictComprehension.Clauses)
-                {
-                    yield return clause.Iterable;
-                    foreach (var read in AssignmentTargetFacts.Reads(clause.Target)) yield return read;
-                    if (clause.Condition is not null) yield return clause.Condition;
                 }
                 break;
 

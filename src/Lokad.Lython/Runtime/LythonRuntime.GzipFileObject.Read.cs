@@ -15,7 +15,7 @@ internal sealed partial class LythonRuntime
             if (magic.Length == 0)
             {
                 _eof = true;
-                _cursor = null;
+                ReleaseReadCursor();
                 ReleaseReadWindow();
                 return false;
             }
@@ -162,7 +162,9 @@ internal sealed partial class LythonRuntime
 
         private sealed class GzipStreamCursor(GzipFileObject owner) : Stream
         {
-
+            // The sealed binary file returns fresh read results. A custom
+            // callback may retain an alias, so its result stays charged.
+            private readonly bool _ownsNativeInput = owner._stream is ExecutionContext.BinaryFileHandle;
             private PyBytes? _input;
             private int _position;
             private long _consumed;
@@ -173,10 +175,20 @@ internal sealed partial class LythonRuntime
                 if (Remaining > 0) return true;
                 if (_ended) return false;
                 owner._services.CheckExecution(span);
+                ReleaseInput();
                 _input = await PyBinaryStream.ReadAsync(owner._stream, count, span, owner.CurrentContext, asynchronous).ConfigureAwait(false);
                 _position = 0; _ended = _input.Length == 0;
                 return !_ended;
             }
+
+            internal void ReleaseInput()
+            {
+                var input = _input;
+                _input = null;
+                if (_ownsNativeInput && input?.OwnerMemoryGovernor is { } governor)
+                    governor.Release(input.CommittedStorageBytes);
+            }
+
             internal async ValueTask<byte[]> TakeAsync(int count, bool exact, LythonSourceSpan span, bool asynchronous)
             {
                 // Fixed framing fields are at most eight bytes. FEXTRA/string

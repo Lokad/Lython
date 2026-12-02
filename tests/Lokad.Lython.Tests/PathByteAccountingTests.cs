@@ -39,6 +39,53 @@ public sealed class PathByteAccountingTests
     }
 
     [Theory]
+    [InlineData(32768, 32768)]
+    [InlineData(65537, 65536)]
+    public async Task CancellationDuringTextWriteWindowAdmissionPrecedesAllocation(int length, int capacity)
+    {
+        var host = new MockLythonHost();
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(host,
+            new LythonRunOptions { MemoryBudget = hook, CancellationToken = cancellation.Token });
+        var text = PyString.FromString(new string('x', length), context.MemoryGovernor, Span);
+        var file = await LythonRuntime.ExecutionContext.TextFileHandle.OpenAsync("/out", LythonRuntime.FileOpenMode.Write, context);
+        var baseline = budget.ReservedBytes;
+        long? allocatedAtCancellation = null;
+        long? allocatedBeforeRefund = null;
+        hook.AfterGrowth = bytes =>
+        {
+            if (bytes != capacity) return;
+            cancellation.Cancel();
+            allocatedAtCancellation = GC.GetAllocatedBytesForCurrentThread();
+        };
+        hook.AfterShrink = _ =>
+        {
+            if (allocatedAtCancellation is { } before)
+                allocatedBeforeRefund ??= GC.GetAllocatedBytesForCurrentThread() - before;
+        };
+
+        try
+        {
+            var failure = await Assert.ThrowsAsync<LythonRuntimeException>(async () =>
+            {
+                _ = await file.WriteAsync(text, asynchronous: true);
+            });
+            Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+            Assert.InRange(Assert.IsType<long>(allocatedBeforeRefund), 0, capacity / 2);
+            // The borrowed file still owns its host allocation until close.
+            Assert.Equal(baseline, budget.ReservedBytes);
+        }
+        finally { await file.ExitAsync(); }
+        Assert.Empty(host.ReadBytes("/out"));
+        Assert.Equal(1, host.ClosedFileCount);
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData(16384, 0)]
     [InlineData(32768, 2)]
     public void CancellationDuringWholeFileWindowAdmissionPrecedesAllocation(int capacity, int reads)

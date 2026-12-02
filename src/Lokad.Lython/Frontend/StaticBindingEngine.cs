@@ -222,14 +222,8 @@ internal static partial class StaticBindingEngine
     public static void BindLoopTargetFromIterable(LoopTargetSyntax target, ExpressionSyntax iterableExpression,
         AbstractState bindings, AbstractState? iterableBindings = null)
     {
-        if (TryGetIterableElementAbstractValue(iterableExpression, iterableBindings ?? bindings, out var itemValue))
-        {
-            BindLoopTargetValue(target, itemValue, bindings);
-        }
-        else
-        {
-            BindLoopTargetUnknown(target, bindings);
-        }
+        BindLoopTarget(target, TryGetIterableElementAbstractValue(iterableExpression, iterableBindings ?? bindings,
+            out var itemValue) ? itemValue : null, bindings);
     }
 
     public static bool TryGetIterableElementAbstractValue(ExpressionSyntax expression, AbstractState bindings, out AbstractValue itemValue)
@@ -504,53 +498,32 @@ internal static partial class StaticBindingEngine
         }
     }
 
-    private static void BindLoopTargetValue(LoopTargetSyntax target, AbstractValue value, AbstractState bindings)
+    private static void BindLoopTarget(LoopTargetSyntax target, AbstractValue? value, AbstractState bindings)
     {
         switch (target)
         {
             case LoopNameTargetSyntax nameTarget:
-                bindings.Set(nameTarget.Name, value);
+                bindings.Set(nameTarget.Name, value ?? AbstractValue.Unknown());
                 break;
 
-            case LoopTupleTargetSyntax tupleTarget:
-                if (tupleTarget.Items.Any(static item => AssignmentTargetFacts.IsStarred(item)))
-                {
-                    BindLoopTargetUnknown(target, bindings);
-                }
-                else if (TryGetFixedSequenceItems(value, out var items) &&
-                    items.Count == tupleTarget.Items.Count)
-                {
-                    for (var i = 0; i < tupleTarget.Items.Count; i++)
-                    {
-                        BindLoopTargetValue(tupleTarget.Items[i], items[i], bindings);
-                    }
-                }
-                else
-                {
-                    BindLoopTargetUnknown(target, bindings);
-                }
-                break;
-        }
-    }
-
-    private static void BindLoopTargetUnknown(LoopTargetSyntax target, AbstractState bindings)
-    {
-        switch (target)
-        {
-            case LoopNameTargetSyntax nameTarget:
-                bindings.Set(nameTarget.Name, AbstractValue.Unknown());
-                break;
-            case LoopStoreTargetSyntax store:
-                foreach (var name in AssignmentTargetFacts.Names(store.Target)) bindings.Set(name, AbstractValue.Unknown());
-                break;
             case LoopStarredTargetSyntax starredTarget:
                 bindings.Set(starredTarget.Name, AbstractValue.Unknown());
                 break;
+
+            case LoopStoreTargetSyntax store:
+                bindings.InvalidateCollectionFacts();
+                ForgetAssignmentTargetBindings(store.Target, bindings);
+                break;
+
+            case LoopTupleTargetSyntax tupleTarget when value is { } sequence &&
+                !tupleTarget.Items.Any(AssignmentTargetFacts.IsStarred) &&
+                TryGetFixedSequenceItems(sequence, out var items) && items.Count == tupleTarget.Items.Count:
+                for (var i = 0; i < items.Count; i++) BindLoopTarget(tupleTarget.Items[i], items[i], bindings);
+                break;
+
             case LoopTupleTargetSyntax tupleTarget:
                 foreach (var item in tupleTarget.Items)
-                {
-                    BindLoopTargetUnknown(item, bindings);
-                }
+                    BindLoopTarget(item, null, bindings);
                 break;
         }
     }
