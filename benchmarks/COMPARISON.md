@@ -129,8 +129,9 @@ The quick profile selects **12 workloads plus two controls** before timing:
 integer loops at medium/large scale, keyword calls, stable sort, tuple-key
 dictionaries, generator drain, supplementary Unicode scanning, ASCII text
 pipeline, JSON roundtrip, retained CSV rows, XML selection and zlib. The full
-131-case catalog remains a correctness suite; this smaller baseline cannot
-establish broad scaling or coverage of every supported library.
+catalog remains a correctness suite. Use `--compare list --profile full` to see
+its current coverage. The smaller baseline cannot establish broad scaling or
+coverage of every supported library.
 
 The `core-loop` profile zooms into one basic integer reduction at 256, 2,048 and
 16,384 iterations, plus the empty/tiny controls. It uses the existing identical
@@ -348,12 +349,12 @@ dotnet run -c Release -f net11.0 --project benchmarks/Lokad.Lython.Benchmarks --
 /absolute/path/python3.13 -I -S benchmarks/verify-catalog.py --catalog /absolute/path/catalog.json --out /absolute/path/cpython-correctness.json
 ```
 
-Omit `--out` to list identifiers, categories and sizes. The export contains 131
-candidates: two invocation controls and 43 workload shapes at three scales.
-All sources are ordinary shared Python scripts. Immutable `N`/`TEXT` fixtures
-are rendered as literals before the shared job; mutable containers, functions,
-classes, streams and generators are created anew during each invocation. The
-compiled scripts may be reused, as specified for the warm lane.
+The default is `--profile full`, which includes both invocation controls and
+the current workload candidates. Omit `--out` to list their identifiers,
+categories and sizes. All sources are ordinary shared Python scripts.
+Immutable `N`/`TEXT` fixtures are rendered as literals before the shared job.
+Mutable containers, functions, classes, streams and generators are created anew
+during each invocation. The compiled scripts may be reused in the warm lane.
 
 | Scale family | Small / medium / large | Distribution and consumption |
 | --- | --- | --- |

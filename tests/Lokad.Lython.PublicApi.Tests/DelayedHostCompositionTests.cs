@@ -236,6 +236,27 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task NamedPowerCallsShareTheBinaryPowerSlots()
+    {
+        await AssertAsyncMatchesSync("""
+            import operator
+
+            class Base:
+                def __pow__(self, exponent):
+                    with open('/r.txt') as source:
+                        return 'power:' + next(source).strip()
+
+            class Reflected(Base):
+                def __rpow__(self, other): return 'reflected'
+
+            x = Base()
+            x.__pow__ = lambda exponent: 'instance shadow'
+            values = [x ** 2, pow(x, 2), pow(x, 2, None), operator.pow(x, 2), pow(x, Reflected())]
+            return '|'.join(values)
+            """, "power:3|power:3|power:3|power:3|reflected");
+    }
+
+    [Fact]
     public async Task GenexpOuterSuspendsPerPull()
     {
         await AssertAsyncMatchesSync(

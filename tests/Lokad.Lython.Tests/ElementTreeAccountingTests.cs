@@ -88,6 +88,46 @@ public sealed class ElementTreeAccountingTests
     }
 
     [Fact]
+    public async Task IterparseCancellationDuringAdmissionPrecedesItsReadBufferAllocation()
+    {
+        var host = new MockLythonHost();
+        host.SeedFile("/input.xml", "<r/>");
+        var budget = new LythonMemoryBudget();
+        using var owner = budget.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        var hook = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(host,
+            new LythonRunOptions { MemoryBudget = hook, CancellationToken = cancellation.Token });
+
+        Assert.True(LythonRuntime.ElementTreeModule.Instance.TryGetMember("iterparse", out var member));
+        var callable = Assert.IsAssignableFrom<LythonRuntime.ICallable>(member);
+        var iterator = Assert.IsAssignableFrom<IPyAsyncIteratorValue>(await callable.InvokeAsync(
+            [CallArgumentValue.Positional(PyString.FromString("/input.xml"))], Span, context));
+        long? allocatedAtCancellation = null;
+        long? allocatedBeforeRefund = null;
+        hook.AfterGrowth = bytes =>
+        {
+            if (bytes < 128 * 1024) return;
+            cancellation.Cancel();
+            allocatedAtCancellation = GC.GetAllocatedBytesForCurrentThread();
+        };
+        hook.AfterShrink = _ =>
+        {
+            if (allocatedAtCancellation is { } before)
+                allocatedBeforeRefund ??= GC.GetAllocatedBytesForCurrentThread() - before;
+        };
+
+        var failure = await Assert.ThrowsAsync<LythonRuntimeException>(async () => await iterator.TryMoveNextAsync());
+        Assert.Equal(LythonFailureReason.Cancelled, failure.Attribution?.Reason);
+        Assert.InRange(Assert.IsType<long>(allocatedBeforeRefund), 0, 8 * 1024);
+        Assert.Equal(0, host.RangedReadCount);
+        Assert.Equal(1, host.ClosedFileCount);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Fact]
     public void AChildAliasDoesNotRetainItsParent()
     {
         var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions(),regexProvider:Utf8RegexProvider.Instance);

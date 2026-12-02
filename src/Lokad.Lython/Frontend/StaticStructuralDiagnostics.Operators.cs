@@ -3,14 +3,17 @@ namespace Lokad.Lython.Frontend;
 internal static partial class StaticStructuralDiagnostics
 {
     public static void AnalyzeBinaryOperation(BinaryExpressionSyntax binary, List<LythonDiagnostic> diagnostics, AbstractState bindings)
-        => AnalyzeBinaryOperation(binary.Operator, binary.Left, binary.Right, binary.Span, diagnostics, bindings);
-
-    public static void AnalyzeChainedComparisonOperations(ChainedComparisonExpressionSyntax chained, List<LythonDiagnostic> diagnostics, AbstractState bindings)
     {
-        for (var i = 0; i < chained.Operators.Count; i++)
+        if (binary.Operator is BinaryOperatorSyntax.Or or BinaryOperatorSyntax.And or
+            BinaryOperatorSyntax.Equal or BinaryOperatorSyntax.NotEqual or
+            BinaryOperatorSyntax.Is or BinaryOperatorSyntax.IsNot)
         {
-            AnalyzeBinaryOperation(chained.Operators[i], chained.Operands[i], chained.Operands[i + 1], chained.Span, diagnostics, bindings);
+            return;
         }
+
+        if (StaticAbstractValueResolver.TryResolve(binary.Left, bindings, out var left) &&
+            StaticAbstractValueResolver.TryResolve(binary.Right, bindings, out var right))
+            AnalyzeBinaryOperation(binary.Operator, left, right, binary.Span, diagnostics);
     }
 
     public static void AnalyzeUnaryOperation(UnaryExpressionSyntax unary, List<LythonDiagnostic> diagnostics, AbstractState bindings)
@@ -41,28 +44,14 @@ internal static partial class StaticStructuralDiagnostics
         }
     }
 
-    private static void AnalyzeBinaryOperation(
+    internal static void AnalyzeBinaryOperation(
         BinaryOperatorSyntax op,
-        ExpressionSyntax leftExpression,
-        ExpressionSyntax rightExpression,
+        AbstractValue left,
+        AbstractValue right,
         LythonSourceSpan span,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings)
+        List<LythonDiagnostic> diagnostics)
     {
-        if (op is BinaryOperatorSyntax.Or or
-            BinaryOperatorSyntax.And or
-            BinaryOperatorSyntax.Equal or
-            BinaryOperatorSyntax.NotEqual or
-            BinaryOperatorSyntax.Is or
-            BinaryOperatorSyntax.IsNot)
-        {
-            return;
-        }
-
-        if (!StaticAbstractValueResolver.TryResolve(leftExpression, bindings, out var left) ||
-            !StaticAbstractValueResolver.TryResolve(rightExpression, bindings, out var right) ||
-            !IsKnownOperatorOperand(left) ||
-            !IsKnownOperatorOperand(right))
+        if (!IsKnownOperatorOperand(left) || !IsKnownOperatorOperand(right))
         {
             return;
         }

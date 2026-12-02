@@ -57,6 +57,7 @@ public sealed class NumericArithmeticAdmissionTests
     [Theory]
     [InlineData("value/value")]
     [InlineData("operator.truediv(value,value)")]
+    [InlineData("divmod(value,value)")]
     public async Task LargeRatioRefusesBeforeCopyingWorkspace(string expression)
     {
         using var script = new LythonEngine().Compile("import operator,time\nvalue=1<<2097152\ntime.time()\ntry:result=" + expression + "\nfinally:return 0");

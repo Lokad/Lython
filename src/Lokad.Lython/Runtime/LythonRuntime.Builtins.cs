@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Numerics;
 using System.Text;
+using Lokad.Lython.Frontend;
 using Lokad.Lython.Runtime.Numbers;
 using Lokad.Lython.Runtime.Text;
 
@@ -442,120 +443,74 @@ internal sealed partial class LythonRuntime
     }
 
     private static object Pow(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => PowCore(arguments, span, context, false).GetAwaiter().GetResult();
+
+    private static ValueTask<object> PowAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => PowCore(arguments, span, context, true);
+
+    private static ValueTask<object> PowCore(object[] arguments, LythonSourceSpan span, ExecutionContext context, bool asynchronous)
     {
         if (arguments.Length is < 2 or > 3)
         {
             throw new LythonRuntimeException("TypeError", "pow(base, exp[, mod]) expects two or three arguments.", span);
         }
 
-        if (arguments.Length == 3 && arguments[2] is not PyNone && arguments.Take(2).Any(value => value is PyComplex))
+        if (arguments.Length == 3 && arguments[2] is not PyNone)
+            return new(PowWithModulus(arguments[0], arguments[1], arguments[2], span, context));
+
+        return asynchronous
+            ? EvaluateBinaryOperatorAsync(BinaryOperatorSyntax.Power, arguments[0], arguments[1], context, span)
+            : new(EvaluateBinaryOperator(BinaryOperatorSyntax.Power, arguments[0], arguments[1], context, span));
+    }
+
+    private static object PowWithModulus(object baseValue, object exponentValue, object modulusValue,
+        LythonSourceSpan span, ExecutionContext context)
+    {
+        if (baseValue is PyComplex || exponentValue is PyComplex)
             throw new LythonRuntimeException("ValueError", "complex modulo", span);
 
-        // User-defined __pow__ takes precedence like CPython, binary and ternary
-        // (an explicit None modulus behaves as absent everywhere).
-        if (TryInvokePowProtocol(arguments, context, span, out var protocolResult))
+        if (baseValue is PyInstance instance && instance.TryGetAttribute("__pow__", context, span, out var member))
         {
-            return protocolResult;
+            return CallableInvocation.InvokeBinary(member, exponentValue, modulusValue, span, context);
         }
 
-        if (arguments.Length == 3 && arguments[2] is not PyNone)
+        if (!PyNumberOps.TryAsInteger(baseValue, out var integerBase) ||
+            !PyNumberOps.TryAsInteger(exponentValue, out var exponent) ||
+            !PyNumberOps.TryAsInteger(modulusValue, out var modulus))
         {
-            if (!PyNumberOps.TryAsInteger(arguments[0], out var integerBase) ||
-                !PyNumberOps.TryAsInteger(arguments[1], out var exponent) ||
-                !PyNumberOps.TryAsInteger(arguments[2], out var modulus))
+            if (baseValue is double || exponentValue is double || modulusValue is double)
             {
-                if (arguments[0] is double || arguments[1] is double || arguments[2] is double)
-                {
-                    throw new LythonRuntimeException("TypeError", "pow() 3rd argument not allowed unless all arguments are integers", span);
-                }
-
-                if (arguments[0] is PyDecimal || arguments[1] is PyDecimal || arguments[2] is PyDecimal)
-                {
-                    return OwnDecimalValue(PyDecimalOps.PowerMod(arguments[0], arguments[1], arguments[2], span, context), context, span);
-                }
-
-                throw new LythonRuntimeException("TypeError", $"unsupported operand type(s) for ** or pow(): '{RuntimeErrors.OperandTypeName(arguments[0])}', '{RuntimeErrors.OperandTypeName(arguments[1])}', '{RuntimeErrors.OperandTypeName(arguments[2])}'", span);
+                throw new LythonRuntimeException("TypeError", "pow() 3rd argument not allowed unless all arguments are integers", span);
             }
 
-            if (modulus == BigInteger.Zero)
+            if (baseValue is PyDecimal || exponentValue is PyDecimal || modulusValue is PyDecimal)
             {
-                throw new LythonRuntimeException("ValueError", "pow() 3rd argument cannot be 0", span);
+                return OwnDecimalValue(PyDecimalOps.PowerMod(baseValue, exponentValue, modulusValue, span, context), context, span);
             }
 
-            if (exponent < BigInteger.Zero)
-            {
-                integerBase = ModularInverse(integerBase, BigInteger.Abs(modulus), span);
-                exponent = -exponent;
-            }
-
-            var absModulus = BigInteger.Abs(modulus);
-            var normalizedBase = integerBase % absModulus;
-            if (normalizedBase < BigInteger.Zero)
-            {
-                normalizedBase += absModulus;
-            }
-
-            var result = BigInteger.ModPow(normalizedBase, exponent, absModulus);
-            return OwnHeapInteger(modulus < BigInteger.Zero && result != BigInteger.Zero ? result - absModulus : result, context.MemoryGovernor, span);
+            throw new LythonRuntimeException("TypeError", $"unsupported operand type(s) for ** or pow(): '{RuntimeErrors.OperandTypeName(baseValue)}', '{RuntimeErrors.OperandTypeName(exponentValue)}', '{RuntimeErrors.OperandTypeName(modulusValue)}'", span);
         }
 
-        return EvaluatePower(arguments[0], arguments[1], context, span);
-    }
-
-    private static bool TryInvokePowProtocol(object[] arguments, ExecutionContext context, LythonSourceSpan span, out object result)
-    {
-        if (arguments.Length == 3 && arguments[2] is not PyNone)
+        if (modulus == BigInteger.Zero)
         {
-            // Ternary __pow__ receives (exp, mod); reflected ternary is
-            // unreachable without builtin subclassing (CPython skips it for
-            // plain classes, reporting the three-operand form instead).
-            if (arguments[0] is PyInstance powInstance &&
-                powInstance.TryGetAttribute("__pow__", context, span, out var powMember))
-            {
-                if (powMember is not ICallable powCallable)
-                {
-                    throw new LythonRuntimeException("TypeError", "'" + UnboundTypeMethod.PythonTypeName(powMember, context) + "' object is not callable", span);
-                }
-
-                result = CallableInvocation.InvokeBinary(powCallable, arguments[1], arguments[2], span, context);
-                return true;
-            }
-
-            result = PyNone.Instance;
-            return false;
+            throw new LythonRuntimeException("ValueError", "pow() 3rd argument cannot be 0", span);
         }
 
-        if (TryInvokePowOperand(arguments[0], "__pow__", arguments[1], context, span, out result))
+        var absModulus = BigInteger.Abs(modulus);
+        if (exponent < BigInteger.Zero)
         {
-            return true;
+            integerBase = ModularInverse(integerBase, absModulus, span);
+            exponent = -exponent;
         }
 
-        return TryInvokePowOperand(arguments[1], "__rpow__", arguments[0], context, span, out result);
-    }
-
-    private static bool TryInvokePowOperand(object target, string method, object argument, ExecutionContext context, LythonSourceSpan span, out object result)
-    {
-        if (target is PyInstance powInstance &&
-            powInstance.TryGetAttribute(method, context, span, out var member))
+        var normalizedBase = integerBase % absModulus;
+        if (normalizedBase < BigInteger.Zero)
         {
-            if (member is not ICallable callable)
-            {
-                throw new LythonRuntimeException("TypeError", "'" + UnboundTypeMethod.PythonTypeName(member, context) + "' object is not callable", span);
-            }
-
-            var value = CallableInvocation.InvokeUnary(callable, argument, span, context);
-            if (value is PyNotImplemented)
-            {
-                result = PyNone.Instance;
-                return false;
-            }
-
-            result = value;
-            return true;
+            normalizedBase += absModulus;
         }
 
-        result = PyNone.Instance;
-        return false;
+        var result = BigInteger.ModPow(normalizedBase, exponent, absModulus);
+        return OwnHeapInteger(modulus < BigInteger.Zero && result != BigInteger.Zero ? result - absModulus : result, context.MemoryGovernor, span);
     }
 
     private static BigInteger ModularInverse(BigInteger value, BigInteger modulus, LythonSourceSpan span)

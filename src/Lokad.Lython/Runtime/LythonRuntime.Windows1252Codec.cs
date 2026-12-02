@@ -15,6 +15,9 @@ internal sealed partial class LythonRuntime
         0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, -1, 0x017e, 0x0178,
     ];
 
+    private static int DecodeWindows1252Scalar(byte value)
+        => value is >= 128 and < 160 ? Windows1252SpecialScalars[value - 128] : value;
+
     private static bool TryEncodeSingleByteScalar(int scalar, TextEncodingMode encoding, out byte value)
     {
         if (encoding != TextEncodingMode.Windows1252)
@@ -55,7 +58,7 @@ internal sealed partial class LythonRuntime
         {
             if ((index & 1023) == 0) context.CheckExecution(span);
             var value = source[index];
-            var scalar = value is >= 128 and < 160 ? Windows1252SpecialScalars[value - 128] : value;
+            var scalar = DecodeWindows1252Scalar(value);
             if (scalar < 0)
             {
                 length += errors switch
@@ -88,7 +91,7 @@ internal sealed partial class LythonRuntime
                 if (index + 1 < source.Length && source[index + 1] == '\n') index++;
                 value = (byte)'\n';
             }
-            var scalar = value is >= 128 and < 160 ? Windows1252SpecialScalars[value - 128] : value;
+            var scalar = DecodeWindows1252Scalar(value);
             if (scalar >= 0)
             {
                 offset += new Rune(scalar).EncodeToUtf8(bytes.AsSpan(offset));

@@ -165,9 +165,13 @@ internal sealed partial class LythonRuntime
 
         try
         {
-            if (TryGetNumericOperands(arguments[0], arguments[1], out var leftNumber, out var rightNumber) &&
-                (leftNumber.IsFloat || rightNumber.IsFloat))
+            if (TryGetNumericOperands(arguments[0], arguments[1], out var leftNumber, out var rightNumber))
             {
+                if (!leftNumber.IsFloat && !rightNumber.IsFloat)
+                {
+                    var integers = EvaluateIntegerDivMod(leftNumber.Integer, rightNumber.Integer, context, span);
+                    return new PyTuple([integers.Quotient, integers.Remainder], context.MemoryGovernor, span);
+                }
                 var pair = PyNumberOps.FloatDivMod(PyNumberOps.ToDoubleChecked(leftNumber), PyNumberOps.ToDoubleChecked(rightNumber));
                 return new PyTuple([pair.Quotient, pair.Remainder], context.MemoryGovernor, span);
             }

@@ -45,6 +45,7 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
     private PyString PrependPending(PyString tail, LythonSourceSpan? span)
     {
         if (_pendingOffset >= _pendingLine.ByteLength) return tail;
+        if (tail.ByteLength == 0) return TakePendingLine(span);
         var builder = new GovernedByteBuilder(_state.MemoryGovernor, span);
         try
         {
@@ -93,15 +94,25 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
 
     internal async ValueTask<PyString?> ReadLineAsync(LythonSourceSpan? span, bool asynchronous)
     {
-        if (_pendingOffset < _pendingLine.ByteLength)
-        {
-            var pending = _pendingLine.SliceByByteRange(_pendingOffset, _pendingLine.ByteLength, span: span);
-            var original = DetachPendingLine();
-            // A borrowed suffix transfers backing ownership before the old shell is refunded.
-            if (!ReferenceEquals(pending, original)) _state.MemoryGovernor.RefundUnpublishedValue(original);
-            return pending;
-        }
+        if (_pendingOffset < _pendingLine.ByteLength) return TakePendingLine(span);
         return await ReadHostLineAsync(span, asynchronous).ConfigureAwait(false);
+    }
+
+    private PyString TakePendingLine(LythonSourceSpan? span)
+    {
+        _state.CheckExecution(span);
+        var original = _pendingLine;
+        var pending = original.SliceByByteRange(_pendingOffset, original.ByteLength, span: span);
+        try { _state.CheckExecution(span); }
+        catch
+        {
+            if (!ReferenceEquals(pending, original)) _state.MemoryGovernor.RefundUnpublishedValue(pending);
+            throw;
+        }
+        DetachPendingLine();
+        // A borrowed suffix transfers backing ownership before the old shell is refunded.
+        if (!ReferenceEquals(pending, original)) _state.MemoryGovernor.RefundUnpublishedValue(original);
+        return pending;
     }
 
     private async ValueTask<PyString?> ReadHostLineAsync(LythonSourceSpan? span, bool asynchronous)

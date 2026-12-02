@@ -11,6 +11,49 @@ public sealed class StdinAccountingScenarioTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ReadToEndReusesThePendingSuffixWhenTheHostTailIsEmpty(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import shlex, sys
+            lexer = shlex.shlex(sys.stdin, posix=True)
+            lexer.whitespace_split = True
+            assert lexer.get_token() == 'head'
+            suffix = sys.stdin.read() if read_all else sys.stdin.readline()
+            assert sys.stdin.read() == ''
+            return suffix
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var expected = new string('é', 8192) + "\n";
+        var linePeak = await RunAsync(readAll: false);
+        var allPeak = await RunAsync(readAll: true);
+        Assert.True(allPeak <= linePeak + 4096,
+            $"Reading only the pending suffix grew the peak from {linePeak} to {allPeak} bytes.");
+
+        async Task<long> RunAsync(bool readAll)
+        {
+            var host = new MockLythonHost();
+            host.SeedStandardInput("head " + expected);
+            var budget = new LythonMemoryBudget(256 * 1024);
+            var options = new LythonRunOptions
+            {
+                MemoryBudget = budget,
+                Globals = new Dictionary<string, object?> { ["read_all"] = readAll },
+            };
+            long peak;
+            using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+            {
+                Assert.True(result.Success, result.Failure?.Message);
+                Assert.Equal(expected, result.ReturnValue);
+                peak = result.PeakExecutionMemoryBytes;
+            }
+            Assert.Equal(0, budget.ReservedBytes);
+            return peak;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ScalarConsumptionReleasesLinesWhileRetainedRemaindersStayReadable(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

@@ -179,8 +179,7 @@ internal static partial class StaticAbstractInterpreter
 
             case ChainedComparisonExpressionSyntax chained:
             {
-                AnalyzeExpressions(chained.Operands, diagnostics, bindings);
-                StaticStructuralDiagnostics.AnalyzeChainedComparisonOperations(chained, diagnostics, bindings);
+                AnalyzeComparisonChain(chained, diagnostics, bindings);
                 return;
             }
 
@@ -234,6 +233,78 @@ internal static partial class StaticAbstractInterpreter
                 return;
             }
         }
+    }
+
+    private static void AnalyzeComparisonChain(ChainedComparisonExpressionSyntax chained,
+        List<LythonDiagnostic> diagnostics, AbstractState bindings)
+    {
+        var first = chained.Operands[0];
+        AnalyzeExpression(first, diagnostics, bindings);
+        var left = StaticAbstractValueResolver.ResolveOrUnknown(first, bindings);
+        var prefixIsExact = true;
+        for (var index = 0; index < chained.Operators.Count; index++)
+        {
+            var operand = chained.Operands[index + 1];
+            AnalyzeExpression(operand, diagnostics, bindings);
+            var right = StaticAbstractValueResolver.ResolveOrUnknown(operand, bindings);
+            var op = chained.Operators[index];
+            StaticStructuralDiagnostics.AnalyzeBinaryOperation(op, left, right, chained.Span, diagnostics);
+            if (TryGetExactComparisonTruth(op, left, right, out var truth))
+            {
+                if (!truth)
+                {
+                    // A previous unknown rich comparison could already have
+                    // returned a falsey object as the chain's value.
+                    if (prefixIsExact) RememberTruth(false);
+                    return;
+                }
+            }
+            else prefixIsExact = false;
+            left = right;
+        }
+
+        if (prefixIsExact) RememberTruth(true);
+
+        void RememberTruth(bool truth) => bindings.SetCachedAbstractValue(chained,
+            AbstractValueResolution.Resolved(AbstractValue.Boolean(truth, chained.Span)));
+    }
+
+    private static bool TryGetExactComparisonTruth(BinaryOperatorSyntax op, AbstractValue left, AbstractValue right,
+        out bool truth)
+    {
+        if (op is BinaryOperatorSyntax.Is or BinaryOperatorSyntax.IsNot)
+        {
+            var leftIsNone = left.Kind == AbstractValueKind.None;
+            var rightIsNone = right.Kind == AbstractValueKind.None;
+            if (leftIsNone && (rightIsNone || StaticAbstractFacts.IsDefinitelyNonNone(right)) ||
+                rightIsNone && StaticAbstractFacts.IsDefinitelyNonNone(left))
+            {
+                truth = op == BinaryOperatorSyntax.Is ? leftIsNone && rightIsNone : leftIsNone != rightIsNone;
+                return true;
+            }
+        }
+        else if (left.Kind == AbstractValueKind.Integer && right.Kind == AbstractValueKind.Integer)
+        {
+            var comparison = left.RequireInteger().CompareTo(right.RequireInteger());
+            bool? result = op switch
+            {
+                BinaryOperatorSyntax.Equal => comparison == 0,
+                BinaryOperatorSyntax.NotEqual => comparison != 0,
+                BinaryOperatorSyntax.Less => comparison < 0,
+                BinaryOperatorSyntax.LessEqual => comparison <= 0,
+                BinaryOperatorSyntax.Greater => comparison > 0,
+                BinaryOperatorSyntax.GreaterEqual => comparison >= 0,
+                _ => null
+            };
+            if (result is { } exact)
+            {
+                truth = exact;
+                return true;
+            }
+        }
+
+        truth = false;
+        return false;
     }
 
     private static void AnalyzeComprehension(

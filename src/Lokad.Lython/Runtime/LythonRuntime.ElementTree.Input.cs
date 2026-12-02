@@ -29,8 +29,7 @@ internal sealed partial class LythonRuntime
             private TextEncodingMode _encoding;
             private bool _first = true, _textInput, _prepared, _eof, _asynchronous;
             private int _searchPosition;
-            private Utf8XmlTextReader? _transcodedReader;
-            private PyString? _transcodedText;
+            private bool _validatedWindows1252Chunk;
 
             internal XmlInputReader(ExecutionContext context, LythonSourceSpan span, OpenedByteFile? file, object? source)
             {
@@ -39,6 +38,7 @@ internal sealed partial class LythonRuntime
                 try
                 {
                     _parser = context.MemoryGovernor.ReserveTemporary(16_384L + 192L * (MaximumDepth + 1), span);
+                    context.CheckExecution(span);
                     _buffer = file is null ? [] : new byte[ChunkBytes];
                 }
                 catch { _parser?.Dispose(); _working.Dispose(); throw; }
@@ -65,31 +65,13 @@ internal sealed partial class LythonRuntime
                 while (true)
                 {
                     _context.CheckExecution(_span);
-                    if (_encoding == TextEncodingMode.Windows1252)
-                    {
-                        if (_transcodedReader is not null)
-                        {
-                            var count = _transcodedReader.Read(destination.Span);
-                            if (count != 0) return count;
-                            ReleaseLegacy();
-                        }
-                        if (_current.IsEmpty)
-                        {
-                            if (_eof) return 0;
-                            await PullAsync(asynchronous).ConfigureAwait(false);
-                            continue;
-                        }
-                        _transcodedText = DecodeText(_current, _encoding, _context, _span,
-                            TextErrorMode.Strict, TextNewlineMode.PreserveLineFeed);
-                        _current = default;
-                        _transcodedReader = new(_transcodedText, _context.State, _span);
-                        continue;
-                    }
                     if (_current.IsEmpty && !_eof)
                     {
                         await PullAsync(asynchronous).ConfigureAwait(false);
                         continue;
                     }
+                    if (_encoding == TextEncodingMode.Windows1252)
+                        return ReadWindows1252(destination.Span);
                     _decoder!.Convert(_current.Span, destination.Span, _eof,
                         out var consumed, out var written, out var completed);
                     _current = _current[consumed..];
@@ -98,9 +80,36 @@ internal sealed partial class LythonRuntime
                 }
             }
 
+            private int ReadWindows1252(Span<char> destination)
+            {
+                var bytes = _current.Span;
+                if (!_validatedWindows1252Chunk)
+                {
+                    // Report any invalid byte in this source chunk before
+                    // exposing the first characters to XmlReader.
+                    for (var index = 0; index < bytes.Length; index++)
+                    {
+                        if ((index & 1023) == 0) _context.CheckExecution(_span);
+                        if (DecodeWindows1252Scalar(bytes[index]) < 0)
+                            throw DecodeError(bytes, "charmap", index, index + 1, "character maps to <undefined>",
+                                _context.MemoryGovernor, _span, _context.State);
+                    }
+                    _validatedWindows1252Chunk = true;
+                }
+                var count = Math.Min(bytes.Length, destination.Length);
+                for (var index = 0; index < count; index++)
+                {
+                    if ((index & 1023) == 0) _context.CheckExecution(_span);
+                    destination[index] = (char)DecodeWindows1252Scalar(bytes[index]);
+                }
+                _current = _current[count..];
+                return count;
+            }
+
             private async ValueTask PullAsync(bool asynchronous)
             {
                 _current = default;
+                _validatedWindows1252Chunk = false;
                 if (_prepared) ReleasePrefix();
                 // XmlReader can retain names and token capacity. Keep this
                 // conservative bound until that reader has actually retired.
@@ -237,13 +246,6 @@ internal sealed partial class LythonRuntime
                 return _eof;
             }
 
-            private void ReleaseLegacy()
-            {
-                _transcodedReader?.Dispose(); _transcodedReader = null;
-                var value = _transcodedText; _transcodedText = null;
-                if (value is not null) _context.MemoryGovernor.RefundUnpublishedValue(value);
-            }
-
             private void ReleasePrefix()
             {
                 var prefix = _prefix;
@@ -256,7 +258,6 @@ internal sealed partial class LythonRuntime
                 if (disposing)
                 {
                     _current = default; _source = null; _buffer = []; _decoder = null;
-                    ReleaseLegacy();
                     ReleasePrefix();
                     _parser.Dispose();
                     _working.Dispose();

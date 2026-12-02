@@ -168,6 +168,48 @@ public sealed class XmlIterparseTests
     }
 
     [Theory]
+    [InlineData(false, false), InlineData(true, false)]
+    [InlineData(false, true), InlineData(true, true)]
+    public async Task Windows1252ChunksDecodeDirectlyAndValidateBeforeEvents(bool asynchronous, bool malformed)
+    {
+        using var script = new LythonEngine().Compile("""
+            import time
+            import xml.etree.ElementTree as ET
+            header = b"<?xml version='1.0' encoding='windows-1252'?><r>"
+            last = b'\x81' if broken else b'\x80'
+            size = 65536 if broken else 16384
+            data = header + b'\x80' * (size - len(header) - 5) + last + b'</r>'
+            class Reader:
+                more = True
+                def read(self, n):
+                    if not self.more: return b''
+                    self.more = False
+                    time.time()
+                    return data
+            parser = ET.iterparse(Reader(), events=['start'])
+            try: print(next(parser)[1].tag)
+            except ET.ParseError: print('invalid encoding')
+            finally: parser.close()
+            """);
+        var budget = new AdmissionGateBudget();
+        // A valid fragment fits without UTF-8 staging. The larger invalid
+        // fragment also funds parser growth and the diagnostic's byte snapshot.
+        var host = new AdmissionGateHost(budget, (malformed ? 2048 : 8) * 1024);
+        var options = new LythonRunOptions
+        {
+            MemoryBudget = budget,
+            Globals = new Dictionary<string, object?> { ["broken"] = malformed }
+        };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(malformed ? "invalid encoding\n" : "r\n", result.StandardOutput);
+        }
+        Assert.True(budget.AtGate > 0);
+        Assert.Equal(0, budget.Root.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OwnedFileClosesAfterEarlyExitWithoutReadingTheWholeDocument(bool close)

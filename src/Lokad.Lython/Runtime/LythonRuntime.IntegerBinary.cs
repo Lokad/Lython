@@ -40,6 +40,25 @@ internal sealed partial class LythonRuntime
         }
     }
 
+    private static (object Quotient, object Remainder) EvaluateIntegerDivMod(BigInteger left, BigInteger right,
+        ExecutionContext context, LythonSourceSpan span)
+    {
+        if (right.IsZero)
+            throw new LythonRuntimeException("ZeroDivisionError", "integer division or modulo by zero", span);
+
+        var governor = context.MemoryGovernor;
+        using var storage = GuardIntegerBinary(BinaryOperatorSyntax.FloorDivide, left, right, context, governor, span);
+        if (storage is not null) context.CheckExecution(span);
+        var quotient = BigInteger.DivRem(left, right, out var remainder);
+        if (!remainder.IsZero && remainder.Sign != right.Sign)
+        {
+            quotient -= BigInteger.One;
+            remainder += right;
+        }
+        if (storage is not null) context.CheckExecution(span);
+        return (OwnFreshInteger(quotient, governor, span, storage), OwnFreshInteger(remainder, governor, span, storage));
+    }
+
     // Exact machine-sized arithmetic shares the instruction-chain/cell kernel.
     // No value escapes and no admission occurs until the result fits. Larger
     // results continue through the existing funded BigInteger path.
