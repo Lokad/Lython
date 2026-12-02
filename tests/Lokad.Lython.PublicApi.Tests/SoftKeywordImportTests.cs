@@ -49,6 +49,8 @@ public sealed class SoftKeywordImportTests
         yield return new object[] { "multiple_aliases","import math as match, math as case\nprint(match is case)","True\n" };
         yield return new object[] { "grouped_aliases","from math import (sqrt as match, factorial as case,)\nprint(match(36),case(3))","6.0 6\n" };
         yield return new object[] { "star_control","from math import *\nprint(sqrt(49))","7.0\n" };
+        yield return new object[] { "star_module_if","if True:\n from math import *\nprint(sqrt(49))","7.0\n" };
+        yield return new object[] { "star_module_try","try:\n from math import *\nexcept ImportError:\n pass\nprint(sqrt(49))","7.0\n" };
         yield return new object[] { "class_alias","class C:\n import math as match\n from math import sqrt as case\nprint(C.match.sqrt(64),C.case(81))","8.0 9.0\n" };
         yield return new object[] { "directive_alias","match=None\ndef load():\n global match\n import math as match\nload()\nprint(match.sqrt(100))","10.0\n" };
         yield return new object[] { "pattern_composition","import math as match\nfrom math import sqrt as case\nmatch 1:\n case 1:print(match.sqrt(121),case(144))","11.0 12.0\n" };
@@ -76,6 +78,19 @@ public sealed class SoftKeywordImportTests
         var compiled = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
         Assert.False(compiled.IsValid);
         Assert.Contains(compiled.Diagnostics, d => d.Code == "LA1054");
+    }
+
+    [Theory]
+    [InlineData("def f():\n    from math import *")]
+    [InlineData("class C:\n    from math import *")]
+    [InlineData("def f():\n    if False:\n        from math import *")]
+    [InlineData("class C:\n    if False:\n        from math import *")]
+    public void StarImportIsRejectedInNestedLexicalScopes(string source)
+    {
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA1100" &&
+            d.Message == "import * only allowed at module level");
     }
 
     [Theory]

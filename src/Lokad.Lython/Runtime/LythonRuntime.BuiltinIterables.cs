@@ -342,12 +342,12 @@ internal sealed partial class LythonRuntime
 
         if (arguments.Length == 2)
         {
-            if (arguments[0] is not ICallable callable)
+            if (!IsCallable(arguments[0]))
             {
                 throw new LythonRuntimeException("TypeError", "iter(v, w): v must be callable", span);
             }
 
-            var iterSentinelResult = new PyCallableSentinelIterator(callable, arguments[1], context, span);
+            var iterSentinelResult = new PyCallableSentinelIterator((ICallable)arguments[0], arguments[1], context, span);
             return iterSentinelResult;
         }
 

@@ -353,18 +353,14 @@ internal sealed partial class LythonRuntime
 
         private object Communicate(object[] arguments, LythonSourceSpan span)
         {
-            var input = GetArgument(arguments, 0);
-            AddCommunicateInput(input, span);
-            var timeout = ReadPopenTimeout(arguments, 1, "Popen.communicate", span);
+            var timeout = PrepareCommunication(arguments, span);
             _ = Complete(timeout, span);
             return CommunicationTuple(span);
         }
 
         private async ValueTask<object> CommunicateAsync(object[] arguments, LythonSourceSpan span)
         {
-            var input = GetArgument(arguments, 0);
-            AddCommunicateInput(input, span);
-            var timeout = ReadPopenTimeout(arguments, 1, "Popen.communicate", span);
+            var timeout = PrepareCommunication(arguments, span);
             _ = await CompleteAsync(timeout, span).ConfigureAwait(false);
             return CommunicationTuple(span);
         }
@@ -408,24 +404,21 @@ internal sealed partial class LythonRuntime
             return new PyTuple([_communicatedStdout, _communicatedStderr], _context.MemoryGovernor, span);
         }
 
-        private void AddCommunicateInput(object input, LythonSourceSpan span)
+        private SubprocessTimeout? PrepareCommunication(object[] arguments, LythonSourceSpan span)
         {
-            if (input is PyNone)
+            var input = GetArgument(arguments, 0);
+            PopenInputStream? stream = null;
+            if (input is not PyNone)
             {
-                return;
+                if (_completionStarted)
+                    throw new LythonRuntimeException("ValueError", "Cannot send input after communication has started", span);
+
+                stream = _stdin ?? throw new LythonRuntimeException("ValueError", "Cannot send input because stdin is not a pipe", span);
             }
 
-            if (_completionStarted)
-            {
-                throw new LythonRuntimeException("ValueError", "Cannot send input after communication has started", span);
-            }
-
-            if (_stdin is null)
-            {
-                throw new LythonRuntimeException("ValueError", "Cannot send input because stdin is not a pipe", span);
-            }
-
-            _ = _stdin.Write(input, span);
+            var timeout = ReadPopenTimeout(arguments, 1, "Popen.communicate", span);
+            _ = stream?.Write(input, span);
+            return timeout;
         }
 
         private LythonSubprocessResult Complete(SubprocessTimeout? timeoutRequest, LythonSourceSpan? span)

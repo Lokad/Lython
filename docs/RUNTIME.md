@@ -86,10 +86,11 @@ later runs unless `MemoryBudget` overrides it.
 - Reserve conservative estimates for substantial storage before allocation and before any
   effects that depend on that admission. Include retained capacity and overlap while old and
   replacement storage coexist.
-- `TryReserve` and `TryResize` return immediately. A refusal leaves the existing accounting
-  intact, terminates the command and preserves the first structured refusal. Guest exception
-  handlers, suppression and `finally` returns cannot resume a refused command. Explicit
-  guest-raised `MemoryError` is catchable.
+- `TryReserve` and `TryResize` return immediately. A false result leaves the existing
+  accounting intact. When refused admission reaches a Lython command, Lython preserves
+  the first structured refusal and terminates the command after cleanup. Guest exception
+  handlers, suppression and `finally` returns cannot resume it. Explicit guest-raised
+  `MemoryError` is catchable.
 - A host reporting refused admission finishes its work and uses `LythonHostException` with
   `MemoryAdmission` and the first requested size when known. A provider uses
   `LythonRegexException` with `MemoryAdmission`. Cleanup can still return allowance.
@@ -163,8 +164,14 @@ returned subprocess result carries the actual process exit status.
 
 The subprocess runner receives the active token and a request carrying arguments,
 environment, directory, stream modes, timeout and the borrowed memory budget. The runner
-authorizes execution, enforces the timeout and completes all child work before releasing its
-owners. [Subprocess request](../src/Lokad.Lython/Host/LythonSubprocessRequest.cs).
+authorizes execution, enforces the timeout and awaits all child work and cleanup before
+returning. Request buffers are borrowed through completion. Copies retained afterward
+need a surviving owner. Fund capture capacity and replacement overlap before allocation,
+then transfer the capture owner in a fresh disposable `LythonSubprocessResult`. Its
+consumer finishes reading borrowed output bytes before disposing the result.
+[Subprocess request](../src/Lokad.Lython/Host/LythonSubprocessRequest.cs) ·
+[Runner contract](../src/Lokad.Lython/Host/ILythonSubprocessRunner.cs) ·
+[Result owner](../src/Lokad.Lython/Host/LythonSubprocessResult.cs).
 
 - **Paths.** Resolve the original text and explicit contained `Cwd` in each
   `LythonPathRequest`. Check actual intermediate components before applying dot segments.

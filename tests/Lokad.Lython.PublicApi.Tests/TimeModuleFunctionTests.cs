@@ -26,6 +26,8 @@ values = [
     str(utc),
     str(local),
     time.ctime(),
+    time.asctime(),
+    time.strftime("%Y-%m-%d %H:%M:%S %z %Z"),
     str(time.mktime(local)),
     str(timezone),
     str(altzone),
@@ -42,8 +44,35 @@ return "|".join(values)
 
         Assert.True(result.Success, Describe(result));
         Assert.Equal(
-            "1704164645.0|1704164645000000000|time.struct_time(tm_year=2024, tm_mon=1, tm_mday=2, tm_hour=3, tm_min=4, tm_sec=5, tm_wday=1, tm_yday=2, tm_isdst=0)|time.struct_time(tm_year=2024, tm_mon=1, tm_mday=2, tm_hour=4, tm_min=4, tm_sec=5, tm_wday=1, tm_yday=2, tm_isdst=0)|Tue Jan  2 04:04:05 2024|1704164645.0|-3600|-3600|0|('UTC+01:00', 'UTC+01:00')|GMT|0|UTC+01:00|3600",
+            "1704164645.0|1704164645000000000|time.struct_time(tm_year=2024, tm_mon=1, tm_mday=2, tm_hour=3, tm_min=4, tm_sec=5, tm_wday=1, tm_yday=2, tm_isdst=0)|time.struct_time(tm_year=2024, tm_mon=1, tm_mday=2, tm_hour=4, tm_min=4, tm_sec=5, tm_wday=1, tm_yday=2, tm_isdst=0)|Tue Jan  2 04:04:05 2024|Tue Jan  2 04:04:05 2024|2024-01-02 04:04:05 +0100 UTC+01:00|1704164645.0|-3600|-3600|0|('UTC+01:00', 'UTC+01:00')|GMT|0|UTC+01:00|3600",
             result.ReturnValue);
+    }
+
+    [Fact]
+    public async Task StructTimeAwaitsAcquisitionOfItsArgumentIterator()
+    {
+        using var script = new LythonEngine().Compile("""
+            import time
+            class Fields:
+                def __iter__(self):
+                    with open('/month') as source:
+                        month = int(source.read())
+                    return iter((2024, month, 3, 4, 5, 6, 6, 34, -1, 'X', 3600))
+            value = time.struct_time(Fields())
+            return (value.tm_mon, value.tm_zone, value.tm_gmtoff)
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var host = new DelayedLythonHost();
+        host.SeedFile("/month", "2");
+        var budget = new LythonMemoryBudget(262144);
+        using (var result = await script.RunAsync(host, new LythonRunOptions { MemoryBudget = budget }))
+        {
+            Assert.True(result.Success, Describe(result));
+            Assert.Equal(new object?[] { new System.Numerics.BigInteger(2), "X", new System.Numerics.BigInteger(3600) },
+                Assert.IsType<object?[]>(result.ReturnValue));
+            Assert.True(host.CompletedAsynchronously > 0);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     [Fact]

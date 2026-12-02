@@ -303,11 +303,13 @@ internal sealed partial class LythonRuntime
 
         private static object Ctime(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            var local = ReadLocalInstant(arguments, span, context).DateTime;
-            var fields = new TimeFields(local.Year, local.Month, local.Day, local.Hour, local.Minute, local.Second,
-                ((int)local.DayOfWeek + 6) % 7, local.DayOfYear, 0, PyNone.Instance, PyNone.Instance);
+            var fields = CalendarFields(ReadLocalInstant(arguments, span, context).DateTime);
             return PyString.FromString(FormatAsctime(fields, span), context.MemoryGovernor, span);
         }
+
+        private static TimeFields CalendarFields(DateTime value)
+            => new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second,
+                ((int)value.DayOfWeek + 6) % 7, value.DayOfYear, 0, PyNone.Instance, PyNone.Instance);
 
         private static object Mktime(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
@@ -355,16 +357,9 @@ internal sealed partial class LythonRuntime
 
         private static object Asctime(object[] arguments, LythonSourceSpan span, ExecutionContext context)
         {
-            TimeFields fields;
-            if (arguments.Length == 0)
-            {
-                fields = ReadTimeTuple(Localtime([], span, context), "time.asctime", span, context);
-            }
-            else
-            {
-                fields = ReadTimeTuple(arguments[0], "time.asctime", span, context);
-            }
-
+            var fields = arguments.Length == 0
+                ? CalendarFields(ReadLocalInstant([], span, context).DateTime)
+                : ReadTimeTuple(arguments[0], "time.asctime", span, context);
             return PyString.FromString(FormatAsctime(fields, span), context.MemoryGovernor, span);
         }
 
@@ -376,9 +371,12 @@ internal sealed partial class LythonRuntime
             }
 
             TimeFields fields;
+            PyTimezone? timezone = null;
             if (arguments.Length < 2)
             {
-                fields = ReadTimeTuple(Localtime([], span, context), "time.strftime", span, context);
+                var local = ReadLocalInstant([], span, context);
+                fields = CalendarFields(local.DateTime);
+                timezone = new PyTimezone(local.Offset);
             }
             else
             {
@@ -388,7 +386,7 @@ internal sealed partial class LythonRuntime
             ValidateDisplayFields(fields, span);
             var value = new PyDateTimeOps.StrftimeFields(fields.Year, fields.Month, fields.MonthDay,
                 fields.Hour, fields.Minute, fields.Second, 0, fields.Weekday, fields.YearDay);
-            var timezone = TimezoneForFormatting(fields, context, span);
+            timezone ??= TimezoneForFormatting(fields, context, span);
             var result = PyDateTimeOps.FormatStrftime(
                 value, timezone, format.Utf8Span, span, context);
             return result;

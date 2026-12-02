@@ -7,13 +7,14 @@ internal readonly record struct StatementFacts(List<CallExpressionSyntax>? Poten
 internal static class SyntaxValidityDiagnostics
 {
     private struct SuiteVisit(IReadOnlyList<StatementSyntax> statements, int loopDepth, int parent,
-        bool lexicalScope, bool annotatedReturn)
+        bool lexicalScope, bool annotatedReturn, bool moduleScope)
     {
         public readonly IReadOnlyList<StatementSyntax> Statements = statements;
         public readonly int LoopDepth = loopDepth;
         public readonly int Parent = parent;
         public readonly bool LexicalScope = lexicalScope;
         public readonly bool AnnotatedReturn = annotatedReturn;
+        public readonly bool ModuleScope = moduleScope;
         public int NextStatement = statements.Count - 1;
         public int LastAnnotationCheck = -1;
     }
@@ -67,7 +68,7 @@ internal static class SyntaxValidityDiagnostics
         List<LythonDiagnostic>? futureDiagnostics = null;
         Stack<ExpressionSyntax>? annotationExpressions = null;
         hasScopeDirectives = false;
-        var suites = new List<SuiteVisit> { new(script.Statements, 0, -1, lexicalScope: true, annotatedReturn: false) };
+        var suites = new List<SuiteVisit> { new(script.Statements, 0, -1, lexicalScope: true, annotatedReturn: false, moduleScope: true) };
         var expressions = new Stack<ExpressionVisit>();
         statementFacts = null;
         annotationChecks = null;
@@ -130,6 +131,8 @@ internal static class SyntaxValidityDiagnostics
                 if (import is { ModuleName: "__future__", ImportedMembers: not null } &&
                     (work.Parent >= 0 || statementIndex >= futurePrefixEnd))
                     FutureError("Future imports must occur at the beginning of the module.", statement.Span);
+                else if (!work.ModuleScope && import.ImportedMembers is { } members && ImportSyntaxFacts.IsStarImport(members))
+                    Error("import * only allowed at module level", statement.Span);
                 importsRegex |= import.ModuleName == "re" || import.ModuleName.StartsWith("re.", StringComparison.Ordinal);
             }
             if (postponedAnnotations)
@@ -167,8 +170,8 @@ internal static class SyntaxValidityDiagnostics
                 };
                 // Push child suites in source order and read from the end,
                 // preserving the validator's existing diagnostic order.
-                suites.Add(new SuiteVisit(body, depth, current,
-                    statement is FunctionDefinitionStatementSyntax or ClassDefinitionStatementSyntax, annotatedReturn));
+                var lexicalScope = statement is FunctionDefinitionStatementSyntax or ClassDefinitionStatementSyntax;
+                suites.Add(new SuiteVisit(body, depth, current, lexicalScope, annotatedReturn, work.ModuleScope && !lexicalScope));
             }
         }
         // These validators can report only on the syntax discovered above/below.

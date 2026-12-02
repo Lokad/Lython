@@ -57,6 +57,38 @@ public sealed class CallableInstanceProtocolTests
     }
 
     [Fact]
+    public async Task SentinelIteratorChecksTheTypeSlotBeforeConstruction()
+    {
+        await AssertBothModes("""
+            class Missing:
+                pass
+            missing = Missing()
+            missing.__call__ = lambda: 'own'
+            try:
+                iter(missing, None)
+            except TypeError as error:
+                print(str(error))
+
+            class Deferred:
+                @property
+                def __call__(self):
+                    print('bound')
+                    return lambda: 'called'
+            iterator = iter(Deferred(), None)
+            print('constructed')
+            print(next(iterator))
+
+            class Disabled:
+                __call__ = None
+            disabled = iter(Disabled(), None)
+            try:
+                next(disabled)
+            except TypeError:
+                print('disabled on pull')
+            """, "iter(v, w): v must be callable\nconstructed\nbound\ncalled\ndisabled on pull\n");
+    }
+
+    [Fact]
     public async Task LambdasBindAsOrdinaryFunctionDescriptors()
     {
         await AssertBothModes("""

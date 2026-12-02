@@ -38,7 +38,7 @@ internal sealed partial class LythonRuntime
                 "getstate" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.GetState, (arguments, span, context) => GetState(_state, arguments, span, context)),
                 "setstate" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.SetState, (arguments, span, context) => SetState(_state, arguments, span, context)),
                 "randrange" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.RandRange, (arguments, span, context) => RandRange(_state, arguments, span, context), (arguments, span, context) => RandRangeAsync(_state, arguments, span, context)),
-                "randint" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.RandInt, (arguments, span, context) => RandInt(_state, arguments, span, context)),
+                "randint" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.RandInt, (arguments, span, context) => RandInt(_state, arguments, span, context), (arguments, span, context) => RandIntAsync(_state, arguments, span, context)),
                 "choice" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.Choice, (arguments, span, context) => Choice(_state, arguments, span, context)),
                 "choices" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.Choices, (arguments, span, context) => Choices(_state, arguments, span, context)),
                 "shuffle" => BuiltinCallable.Create(LythonKnownCallableSignatures.Random.Shuffle, (arguments, span, context) => Shuffle(_state, arguments, span, context)),

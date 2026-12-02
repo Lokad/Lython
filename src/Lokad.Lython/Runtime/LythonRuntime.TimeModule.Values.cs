@@ -94,11 +94,10 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", $"time.struct_time() takes an at most 11-sequence ({total}-sequence given)", span);
             }
 
-            var values = head[..buffered];
             return new TimeStructTimeValue(
-                values[..9],
-                values.Length >= 10 ? values[9] : PyNone.Instance,
-                values.Length >= 11 ? values[10] : PyNone.Instance,
+                head.AsSpan(0, 9),
+                buffered >= 10 ? head[9] : PyNone.Instance,
+                buffered >= 11 ? head[10] : PyNone.Instance,
                 context.MemoryGovernor,
                 span);
         }
@@ -111,10 +110,7 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", "time.struct_time() expects one positional sequence argument.", span);
             }
 
-            // Async twin of the bounded body above: the cursor awaits delayed host
-            // reads through the async boundary instead of driving them
-            // synchronously, with the same per-element enforcement.
-            await using var cursor = PyIteration.Cursor.Create(arguments[0].Value, span, context);
+            await using var cursor = await PyIteration.Cursor.CreateAsync(arguments[0].Value, span, context).ConfigureAwait(false);
             var head = new object[12];
             var buffered = 0;
             while (buffered < 12)
@@ -146,11 +142,10 @@ internal sealed partial class LythonRuntime
                 throw new LythonRuntimeException("TypeError", $"time.struct_time() takes an at most 11-sequence ({total}-sequence given)", span);
             }
 
-            var values = head[..buffered];
             return new TimeStructTimeValue(
-                values[..9],
-                values.Length >= 10 ? values[9] : PyNone.Instance,
-                values.Length >= 11 ? values[10] : PyNone.Instance,
+                head.AsSpan(0, 9),
+                buffered >= 10 ? head[9] : PyNone.Instance,
+                buffered >= 11 ? head[10] : PyNone.Instance,
                 context.MemoryGovernor,
                 span);
         }
@@ -248,21 +243,19 @@ internal sealed partial class LythonRuntime
         private readonly PyTuple _values;
 
         public TimeStructTimeValue(
-            IEnumerable<object> values,
+            ReadOnlySpan<object> values,
             object zone,
             object gmtOffset,
             MemoryGovernor governor,
             LythonSourceSpan? span)
         {
+            if (values.Length != 9)
+                throw new ArgumentException("struct_time requires nine sequence fields", nameof(values));
+
             // Own the shell beside the governed values tuple.
             governor.Reserve(64L, span);
             governor.Commit(64L);
             _values = new PyTuple(values, governor, span);
-            if (_values.Count != 9)
-            {
-                throw new ArgumentException("struct_time requires nine sequence fields", nameof(values));
-            }
-
             Zone = zone;
             GmtOffset = gmtOffset;
         }

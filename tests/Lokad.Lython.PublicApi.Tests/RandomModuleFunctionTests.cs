@@ -5,6 +5,35 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class RandomModuleFunctionTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RandIntUsesTheActiveIndexProtocol(bool asynchronous)
+    {
+        const string source = """
+            import random
+            calls = []
+
+            class Start:
+                def __index__(self):
+                    with open("/index.txt") as stream:
+                        calls.append(stream.read())
+                    return 4
+
+            print(random.randint(Start(), 4), random.Random(1).randint(Start(), 4), calls)
+            """;
+        var engine = new LythonEngine();
+        var syncHost = new MockLythonHost();
+        syncHost.SeedFile("/index.txt", "index");
+        var asyncHost = new DelayedLythonHost("/");
+        asyncHost.SeedFile("/index.txt", "index");
+
+        using var result = asynchronous ? await engine.RunAsync(source, asyncHost) : engine.Run(source, syncHost);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("4 4 ['index', 'index']\n", result.StandardOutput);
+        if (asynchronous) Assert.True(asyncHost.CompletedAsynchronously > 0);
+    }
+
+    [Theory]
     [InlineData("random.choice({1})", "random.choice")]
     [InlineData("random.choices({1}, k=1)", "random.choices")]
     [InlineData("random.sample({1}, 1)", "random.sample")]

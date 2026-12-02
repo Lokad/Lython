@@ -116,12 +116,21 @@ internal sealed partial class LythonRuntime
         }
 
         private static object RandInt(PyRandomState state, object[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => RandIntCoreAsync(state, arguments, span, context, false).GetAwaiter().GetResult();
+
+        private static ValueTask<object> RandIntAsync(PyRandomState state, object[] arguments, LythonSourceSpan span, ExecutionContext context)
+            => RandIntCoreAsync(state, arguments, span, context, true);
+
+        private static async ValueTask<object> RandIntCoreAsync(PyRandomState state, object[] arguments,
+            LythonSourceSpan span, ExecutionContext context, bool asynchronous)
         {
-            var start = CoerceRandomIndex(arguments[0], context, span);
-            var last = CoerceRandomIndex(arguments[1], context, span);
+            var start = asynchronous ? await CoerceRandomIndexAsync(arguments[0], context, span).ConfigureAwait(false)
+                : CoerceRandomIndex(arguments[0], context, span);
+            var last = asynchronous ? await CoerceRandomIndexAsync(arguments[1], context, span).ConfigureAwait(false)
+                : CoerceRandomIndex(arguments[1], context, span);
             using var addition = GuardIntegerAddition(last, BigInteger.One, context.MemoryGovernor, span);
             var stop = last + BigInteger.One;
-            return DrawRangeAsync(state, start, stop, BigInteger.One, [start, stop], false, context, span, false).GetAwaiter().GetResult();
+            return await DrawRangeAsync(state, start, stop, BigInteger.One, [start, stop], false, context, span, asynchronous).ConfigureAwait(false);
         }
 
         private static async ValueTask<object> DrawRangeAsync(PyRandomState state, BigInteger start, BigInteger stop, BigInteger step,
