@@ -157,16 +157,28 @@ internal sealed partial class LythonRuntime
             : PyTextStream.ResolveMember(arguments[0], "read", span, context);
         var write = asynchronous ? await PyTextStream.ResolveMemberAsync(arguments[1], "write", span, context).ConfigureAwait(false)
             : PyTextStream.ResolveMember(arguments[1], "write", span, context);
+        // Native binary reads return a fresh value, and the native writer
+        // copies it into its own buffer. A protocol callback can keep an alias.
+        var ownsChunks = arguments[0] is ExecutionContext.BinaryFileHandle
+            && arguments[1] is ExecutionContext.BinaryFileHandle;
         while (true)
         {
             context.CheckExecution(span);
             var chunk = asynchronous ? await CallableInvocation.InvokeUnaryAsync(read, length, span, context).ConfigureAwait(false)
                 : CallableInvocation.InvokeUnary(read, length, span, context);
-            var nonempty = asynchronous ? await IsTruthyAsync(chunk, context, span).ConfigureAwait(false) : IsTruthy(chunk, context, span);
-            context.CheckExecution(span);
-            if (!nonempty) return PyNone.Instance;
-            if (asynchronous) await CallableInvocation.InvokeUnaryAsync(write, chunk, span, context).ConfigureAwait(false);
-            else CallableInvocation.InvokeUnary(write, chunk, span, context);
+            try
+            {
+                var nonempty = asynchronous ? await IsTruthyAsync(chunk, context, span).ConfigureAwait(false) : IsTruthy(chunk, context, span);
+                context.CheckExecution(span);
+                if (!nonempty) return PyNone.Instance;
+                if (asynchronous) await CallableInvocation.InvokeUnaryAsync(write, chunk, span, context).ConfigureAwait(false);
+                else CallableInvocation.InvokeUnary(write, chunk, span, context);
+            }
+            finally
+            {
+                if (ownsChunks && chunk is PyBytes bytes && bytes.OwnerMemoryGovernor is { } governor)
+                    governor.Release(bytes.CommittedStorageBytes);
+            }
         }
     }
 

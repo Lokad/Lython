@@ -173,13 +173,15 @@ public sealed class DataclassesModuleFunctionTests
     }
 
     [Theory]
-    [InlineData("import dataclasses as dc", "dc.field", "Box()")]
-    [InlineData("import dataclasses as dc", "dc.field", "Box(1, 2)")]
-    [InlineData("import dataclasses as dc", "dc.field", "Box(1, cached=2)")]
-    [InlineData("from dataclasses import field as make_field", "make_field", "Box()")]
-    [InlineData("from dataclasses import field as make_field", "make_field", "Box(1, 2)")]
-    [InlineData("from dataclasses import field as make_field", "make_field", "Box(1, cached=2)")]
-    public void AliasedFieldsKeepInvalidConstructorDiagnostics(string imports, string field, string call)
+    [InlineData("import dataclasses as dc", "dc.field", "Box()", "missing required argument 'value'")]
+    [InlineData("import dataclasses as dc", "dc.field", "Box(1, 2)", "too many positional arguments")]
+    [InlineData("import dataclasses as dc", "dc.field", "Box(1, cached=2)", "unexpected keyword 'cached'")]
+    [InlineData("from dataclasses import field as make_field", "make_field", "Box()", "missing required argument 'value'")]
+    [InlineData("from dataclasses import field as make_field", "make_field", "Box(1, 2)", "too many positional arguments")]
+    [InlineData("from dataclasses import field as make_field", "make_field", "Box(1, cached=2)", "unexpected keyword 'cached'")]
+    [InlineData("import dataclasses as dc", "dc.field", "Box(1, value=2, cached=3)", "duplicate binding for 'value'")]
+    [InlineData("import dataclasses as dc", "dc.field", "Box(1, cached=2, value=3)", "unexpected keyword 'cached'")]
+    public void AliasedFieldsKeepInvalidConstructorDiagnostics(string imports, string field, string call, string reason)
     {
         var source = "from dataclasses import dataclass\n" + imports + "\n" +
             "@dataclass\nclass Box:\n    value: int = " + field + "()\n" +
@@ -187,7 +189,8 @@ public sealed class DataclassesModuleFunctionTests
             "    cached: int = " + field + "(default=9, init=False)\n" + call;
         var script = new LythonEngine(Utf8RegexProvider.Instance).Compile(source);
         Assert.False(script.IsValid);
-        Assert.Contains(script.Diagnostics, diagnostic => diagnostic.Code == "LA3149");
+        var diagnostic = Assert.Single(script.Diagnostics, d => d.Code == "LA3149");
+        Assert.EndsWith(reason + ".", diagnostic.Message, StringComparison.Ordinal);
     }
 
     private static async Task AssertBothModes(string source, string expected)

@@ -143,9 +143,6 @@ internal sealed record AbstractDataclassSummary(
     IReadOnlyDictionary<string, AbstractFunctionSummary> Methods,
     LythonSourceSpan Span)
 {
-    public AbstractClassFieldSummary[] InitFields { get; } =
-        Fields.Where(static field => field.IncludeInInit).ToArray();
-
     public AbstractClassFieldSummary[] PositionalInitFields { get; } =
         Fields.Where(static field => field.IncludeInInit && !field.KeywordOnly).ToArray();
 }

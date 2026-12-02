@@ -28,61 +28,13 @@ internal static partial class StaticBindingEngine
         LythonSourceSpan span,
         out AbstractValue value)
     {
-        var positionalFields = summary.PositionalInitFields;
-        if (arguments.PositionalCount > positionalFields.Length)
+        if (!TryBindDataclassArguments(summary, arguments, out _, out _, out var fields, (bindings, span)))
         {
             value = default;
             return false;
         }
 
-        var fields = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-        var consumedFields = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < positionalFields.Length; i++)
-        {
-            if (i < arguments.PositionalCount)
-            {
-                var field = positionalFields[i];
-                if (field.StoreOnInstance)
-                {
-                    fields[field.Name] = arguments.ResolvePositionalValue(i, bindings).WithSpan(span);
-                }
-
-                consumedFields.Add(field.Name);
-            }
-        }
-
-        foreach (var (keyword, expression) in arguments.Keywords)
-        {
-            if (!summary.FieldsByName.TryGetValue(keyword, out var field) ||
-                !field.IncludeInInit ||
-                !consumedFields.Add(keyword))
-            {
-                value = default;
-                return false;
-            }
-
-            if (field.StoreOnInstance)
-            {
-                fields[keyword] = arguments.ResolveKeywordValue(keyword, bindings).WithSpan(span);
-            }
-        }
-
-        foreach (var field in summary.Fields)
-        {
-            if (fields.ContainsKey(field.Name))
-            {
-                continue;
-            }
-
-            if (field.StoreOnInstance)
-            {
-                fields[field.Name] = field.HasDefault
-                    ? field.DefaultValue.WithSpan(span)
-                    : AbstractValue.Unknown(span);
-            }
-        }
-
-        value = AbstractValue.UserInstance(new AbstractInstanceSummary(summary, fields, span), span, bindings.AnalysisContext);
+        value = AbstractValue.UserInstance(new AbstractInstanceSummary(summary, fields!, span), span, bindings.AnalysisContext);
         return true;
     }
 
@@ -161,51 +113,74 @@ internal static partial class StaticBindingEngine
         ConcreteCallArguments arguments,
         out string reason,
         out ExpressionSyntax? offendingExpression)
+        => !TryBindDataclassArguments(summary, arguments, out reason, out offendingExpression, out _);
+
+    private static bool TryBindDataclassArguments(
+        AbstractDataclassSummary summary,
+        ConcreteCallArguments arguments,
+        out string reason,
+        out ExpressionSyntax? offendingExpression,
+        out Dictionary<string, AbstractValue>? fields,
+        (AbstractState Bindings, LythonSourceSpan Span)? projection = null)
     {
-        var initFields = summary.InitFields;
+        reason = string.Empty;
+        offendingExpression = null;
+        fields = null;
         var positionalFields = summary.PositionalInitFields;
         if (arguments.PositionalCount > positionalFields.Length)
         {
             reason = "too many positional arguments";
-            offendingExpression = null;
-            return true;
+            return false;
         }
 
+        if (projection.HasValue) fields = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
         var assigned = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < arguments.PositionalCount; i++)
         {
-            assigned.Add(positionalFields[i].Name);
+            var field = positionalFields[i];
+            assigned.Add(field.Name);
+            if (field.StoreOnInstance && projection is { } inference)
+                fields![field.Name] = arguments.ResolvePositionalValue(i, inference.Bindings).WithSpan(inference.Span);
         }
 
         foreach (var (keyword, expression) in arguments.Keywords)
         {
             if (!summary.FieldsByName.TryGetValue(keyword, out var field) || !field.IncludeInInit)
             {
-                reason = $"unexpected keyword '{keyword}'";
+                if (!projection.HasValue) reason = $"unexpected keyword '{keyword}'";
                 offendingExpression = expression;
-                return true;
+                return false;
             }
 
             if (!assigned.Add(keyword))
             {
-                reason = $"duplicate binding for '{keyword}'";
+                if (!projection.HasValue) reason = $"duplicate binding for '{keyword}'";
                 offendingExpression = expression;
-                return true;
+                return false;
             }
+
+            if (field.StoreOnInstance && projection is { } inference)
+                fields![keyword] = arguments.ResolveKeywordValue(keyword, inference.Bindings, expression).WithSpan(inference.Span);
         }
 
-        foreach (var field in initFields)
+        foreach (var field in summary.Fields)
         {
-            if (!field.HasDefault && !assigned.Contains(field.Name))
+            if (projection is { } inference)
+            {
+                // Inference has always kept unknown placeholders for missing
+                // instance fields. Constructor diagnostics check requiredness.
+                if (field.StoreOnInstance && !assigned.Contains(field.Name))
+                    fields![field.Name] = field.HasDefault
+                        ? field.DefaultValue.WithSpan(inference.Span)
+                        : AbstractValue.Unknown(inference.Span);
+            }
+            else if (field.IncludeInInit && !field.HasDefault && !assigned.Contains(field.Name))
             {
                 reason = $"missing required argument '{field.Name}'";
-                offendingExpression = null;
-                return true;
+                return false;
             }
         }
 
-        reason = string.Empty;
-        offendingExpression = null;
-        return false;
+        return true;
     }
 }

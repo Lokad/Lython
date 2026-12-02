@@ -71,6 +71,33 @@ public sealed class FileHelperProtocolTests
     }
 
     [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task CopyBetweenNativeBinaryFilesRetiresConsumedReadChunks(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import shutil
+            with open('/input.bin', 'rb') as source, open('/output.bin', 'wb') as target:
+                shutil.copyfileobj(source, target)
+            """);
+        var input = new byte[192 * 1024];
+        for (var index = 0; index < input.Length; index++) input[index] = (byte)((index >> 16) + index);
+        var immediate = new MockLythonHost();
+        var delayed = new DelayedLythonHost();
+        if (asynchronous) delayed.SeedBytes("/input.bin", input);
+        else immediate.SeedBytes("/input.bin", input);
+        var budget = new LythonMemoryBudget(512 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(delayed, options) : script.Run(immediate, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(input, asynchronous ? delayed.ReadBytes("/output.bin") : immediate.ReadBytes("/output.bin"));
+        }
+        if (asynchronous) Assert.True(delayed.CompletedAsynchronously > 0);
+        Assert.Equal(2, asynchronous ? delayed.ClosedFileCount : immediate.ClosedFileCount);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CopyKeepsEscapingChunksFundedUntilResultDisposal(bool asynchronous)

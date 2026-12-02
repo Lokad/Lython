@@ -10,6 +10,10 @@ internal readonly record struct GeneratedFunctionParameter(string Name, Function
 // annotations remain with their own consumers, never this immutable signature.
 internal sealed class FunctionParameterLayout
 {
+    private static readonly FunctionParameterLayout Empty = new([], new(StringComparer.Ordinal), [],
+        positionalDefaultCount: 0, positionalCount: 0, keywordOnlyCount: 0, positionalOnlyCount: 0,
+        variadicListIndex: -1, variadicDictionaryIndex: -1, cancellationToken: default, span: null);
+
     internal readonly record struct DefaultSlot(int ParameterIndex, int KeywordIndex);
     internal readonly record struct KeywordDefault(PyString Name, int RecordPosition);
 
@@ -76,6 +80,11 @@ internal sealed class FunctionParameterLayout
         Func<T, (string Name, FunctionParameterKind Kind, bool HasDefault)> shape,
         CancellationToken cancellationToken, LythonSourceSpan? span)
     {
+        if (parameters.Count == 0)
+        {
+            PythonTokenization.CheckCancellation(cancellationToken, 0);
+            return Empty;
+        }
         var positionalCount = 0;
         var keywordOnlyCount = 0;
         var positionalOnlyCount = 0;

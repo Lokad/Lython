@@ -104,8 +104,9 @@ internal sealed partial class LythonRuntime
                 GC.KeepAlive(table);
                 if (--_activeLookups == 0)
                 {
-                    _memoryGovernor.Release(_deferredRefundBytes);
+                    var refund = _deferredRefundBytes;
                     _deferredRefundBytes = 0;
+                    _memoryGovernor.Release(refund);
                 }
             }
         }
@@ -229,13 +230,15 @@ internal sealed partial class LythonRuntime
 
         private void Clear()
         {
-            RefundEntries(_committedEntryBytes + _committedKeyBytes);
+            var refund = checked(_committedEntryBytes + _committedKeyBytes);
             _cache = new();
             _recency.Clear();
             _committedEntryBytes = 0;
             _committedKeyBytes = 0;
             _hits = BigInteger.Zero;
             _misses = BigInteger.Zero;
+            // Refunds may reenter. Publish the emptied owner before notifying the allowance.
+            RefundEntries(refund);
         }
 
         private sealed class CacheEntry(object value, long keyCharge, int hash)
