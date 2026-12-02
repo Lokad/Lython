@@ -64,17 +64,29 @@ internal sealed partial class LythonRuntime
                             : await CoerceIoIntegerAsync(args[0], span, context, asynchronous).ConfigureAwait(false);
                         EnsureReadable(span);
                         var result = new PyList([], context.MemoryGovernor, span);
+                        long lineBytes = 0;
                         long consumed = 0;
-                        while (true)
+                        try
                         {
-                            var line = await ReadAsync(-1, true, span, asynchronous).ConfigureAwait(false);
-                            if (line.Length == 0) break;
-                            result.Add(line);
-                            context.CheckExecution(span);
-                            consumed += line.Length;
-                            if (hint > 0 && consumed > hint) break;
+                            while (true)
+                            {
+                                var line = await ReadAsync(-1, true, span, asynchronous).ConfigureAwait(false);
+                                if (line.Length == 0) break;
+                                lineBytes = checked(lineBytes + line.CommittedStorageBytes);
+                                result.Add(line);
+                                context.CheckExecution(span);
+                                consumed += line.Length;
+                                if (hint > 0 && consumed > hint) break;
+                            }
+                            return result;
                         }
-                        return result;
+                        catch
+                        {
+                            // Every completed line is a private copy until the list is returned.
+                            try { result.DiscardUnpublishedStorage(); }
+                            finally { _services.MemoryGovernor.Release(lineBytes); }
+                            throw;
+                        }
                     }
                     case "writelines":
                         EnsureWritable(span);

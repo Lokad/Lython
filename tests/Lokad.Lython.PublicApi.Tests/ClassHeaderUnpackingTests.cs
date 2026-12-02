@@ -269,6 +269,41 @@ public sealed class ClassHeaderUnpackingTests
         await AssertOutput(source, expectedType + " True\n");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MappingKeywordDiagnosticsAwaitKeyRendering(bool classHeader)
+    {
+        var call = classHeader ? "class C(**Mapping()): pass" : "(lambda **options: None)(**Mapping())";
+        using var script = new LythonEngine().Compile($$"""
+            class Label:
+                def __str__(self):
+                    with open('/marker.txt') as marker:
+                        return marker.read()
+
+            class Mapping:
+                def keys(self): raise KeyError(Label())
+
+            try:
+                {{call}}
+            except TypeError as error:
+                print(str(error).endswith("got multiple values for keyword argument 'rendered label'"), error.__context__ is None)
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics.Select(d => d.Message)));
+        var immediate = new MockLythonHost();
+        immediate.SeedFile("/marker.txt", "rendered label");
+        using var sync = script.Run(immediate);
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("True True\n", sync.StandardOutput);
+
+        var delayed = new DelayedLythonHost();
+        delayed.SeedFile("/marker.txt", "rendered label");
+        using var asynchronous = await script.RunAsync(delayed);
+        Assert.True(asynchronous.Success, asynchronous.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asynchronous.StandardOutput);
+        Assert.True(delayed.CompletedAsynchronously > 0);
+    }
+
     [Fact]
     public async Task UnhandledClassKeywordsRaiseAfterTheClassSuite()
     {

@@ -123,6 +123,23 @@ return "|".join(values)
         Assert.Equal("BadGzipFile|BadGzipFile|EOFError|os:BadGzipFile|BadGzipFile:manual", result.ReturnValue);
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task BulkPaddingFollowsAValidatedGzipMember(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import gzip
+            member = bytes.fromhex('1f8b08000000000002ffcb48cdc9c9070086a6103605000000')
+            padding = b'\x00' * 3
+            for data in [padding + member, padding, member + padding + member, member + padding, b'']:
+                try: print(gzip.decompress(data))
+                except gzip.BadGzipFile: print('BadGzipFile')
+            """);
+        using var result = asynchronous ? await script.RunAsync(new MockLythonHost()) : script.Run(new MockLythonHost());
+        Assert.True(result.Success, Describe(result));
+        Assert.Equal("BadGzipFile\nBadGzipFile\nb'hellohello'\nb'hello'\nb''\n", result.StandardOutput);
+    }
+
     [Fact]
     public void DecompressionExpansionCountsAgainstExecutionMemory()
     {

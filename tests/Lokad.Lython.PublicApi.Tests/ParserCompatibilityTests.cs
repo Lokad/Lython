@@ -294,15 +294,39 @@ public sealed class ParserCompatibilityTests
     }
 
     [Theory]
-    [InlineData("𐐀 = 😀", 5)]
-    [InlineData("𝟙prefix = 1", 0)]
-    public void SupplementarySymbolsAndLeadingDigitsAreRejected(string source, int position)
+    [InlineData("𐐀 = 😀", 5, 1, 6, "😀")]
+    [InlineData("𝟙prefix = 1", 0, 1, 1, "𝟙")]
+    [InlineData("pass\n😀 = 2", 5, 2, 1, "😀")]
+    [InlineData("value = $", 8, 1, 9, "$")]
+    public void InvalidSymbolsReportTheWholeCharacter(string source, int position, int line, int column, string character)
     {
         using var compiled = new LythonEngine().Compile(source);
         Assert.False(compiled.IsValid);
         var error = Assert.Single(compiled.Diagnostics, d => d.Code == "LA0001");
-        Assert.NotNull(error.Span);
-        Assert.Equal(position, error.Span.Start);
+        Assert.Equal(new LythonSourceSpan(position, character.Length, line, column), error.Span);
+        Assert.Equal($"Invalid character '{character}'.", error.Message);
+    }
+
+    [Theory]
+    [InlineData("print('a\0b')", 8, 1, 9)]
+    [InlineData("# comment\0\nprint('executed')", 9, 1, 10)]
+    [InlineData("pass\r\n#\0", 6, 2, 2)]
+    [InlineData("pass\r#\0", 6, 2, 2)]
+    public void RawNullCharactersAreRejectedThroughoutSource(string source, int position, int line, int column)
+    {
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        var error = Assert.Single(compiled.Diagnostics, d => d.Code == "LA0001");
+        Assert.Equal(new LythonSourceSpan(position, 1, line, column), error.Span);
+        Assert.Equal("Source code string cannot contain null bytes.", error.Message);
+    }
+
+    [Fact]
+    public void EscapedNullCharactersRemainValid()
+    {
+        using var result = new LythonEngine().Run("print(len('\\0'), ord('\\x00'))", new MockLythonHost());
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("1 0\n", result.StandardOutput);
     }
 
     [Fact]

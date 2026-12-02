@@ -7,6 +7,57 @@ public sealed class BinaryFileWindowAndLifecycleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task FailedReadLinesRefundsPrivateLinesAndLeavesRemainingInputReadable(bool asynchronous)
+    {
+        const int lineLength = 8192;
+        var source = new byte[lineLength + 4];
+        Array.Fill(source, (byte)'x', 0, lineLength - 1);
+        source[lineLength - 1] = (byte)'\n';
+        "tail"u8.CopyTo(source.AsSpan(lineLength));
+        var budget = new LythonMemoryBudget(256 * 1024);
+        long beforeFailure = 0;
+        long afterFailure = 0;
+        var host = new WindowHost
+        {
+            MaximumChunk = lineLength,
+            OnRead = call =>
+            {
+                if (call == 2)
+                {
+                    beforeFailure = budget.ReservedBytes;
+                    throw new LythonHostException(LythonHostFailureKind.Transport, "test read failed");
+                }
+                if (call == 3) afterFailure = budget.ReservedBytes;
+            }
+        };
+        host.Inner.SeedBytes("/source.bin", source);
+        using var script = new LythonEngine().Compile($"""
+            with open('/source.bin', 'rb') as file:
+                try:
+                    file.readlines()
+                except OSError as failure:
+                    assert str(failure) == 'test read failed'
+                else:
+                    raise AssertionError('readlines unexpectedly succeeded')
+                assert file.tell() == {lineLength}
+                assert file.read() == b'tail'
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.True(afterFailure > 0);
+            Assert.True(beforeFailure - afterFailure >= lineLength / 2,
+                $"Expected the private line to be refunded. During failure: {beforeFailure}; after: {afterFailure}.");
+        }
+        Assert.Equal(1, host.Inner.ClosedFileCount);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task EmptyBinaryReadsReuseTheirResultAndPreserveBufferedData(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""
@@ -175,8 +226,10 @@ public sealed class BinaryFileWindowAndLifecycleTests
 
     private sealed class WindowHost : ILythonHost, ILythonSynchronousHostCapability
     {
+        private int _readCalls;
         public MockLythonHost Inner { get; } = new();
         public int MaximumChunk { get; init; } = int.MaxValue;
+        public Action<int>? OnRead { get; init; }
         public int LengthHintReads { get; private set; }
         public bool CompletesSynchronously => true;
         public string Cwd => Inner.Cwd;
@@ -193,7 +246,11 @@ public sealed class BinaryFileWindowAndLifecycleTests
             {
                 get { host.LengthHintReads++; return file.LengthHint; }
             }
-            public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token) => file.ReadAsync(buffer[..Math.Min(buffer.Length, host.MaximumChunk)], token);
+            public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
+            {
+                host.OnRead?.Invoke(++host._readCalls);
+                return file.ReadAsync(buffer[..Math.Min(buffer.Length, host.MaximumChunk)], token);
+            }
             public ValueTask<LythonFileWriteResult> WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token) => file.WriteAsync(buffer, token);
             public ValueTask FlushAsync(CancellationToken token) => file.FlushAsync(token);
             public ValueTask DisposeAsync() => file.DisposeAsync();

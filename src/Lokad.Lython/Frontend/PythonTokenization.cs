@@ -133,6 +133,8 @@ internal static class PythonTokenization
                 { ReadNumber(); continue; }
                 var token = Symbol(c, start + 1 < limit ? source[start + 1] : '\0',
                     start + 2 < limit ? source[start + 2] : '\0', out var length);
+                if (token == Token.Error && char.IsHighSurrogate(c) && start + 1 < limit &&
+                    char.IsLowSurrogate(source[start + 1])) length = 2;
                 if (token is Token.OpenParen or Token.OpenBracket or Token.OpenBrace)
                 {
                     // Reuse lexical depth before any recursive parsing. Strings

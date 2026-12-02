@@ -170,7 +170,7 @@ internal sealed partial class LythonRuntime
     }
 
     private static bool HasGlobMeta(string text)
-        => text.IndexOfAny(['*', '?', '[']) >= 0;
+        => text.AsSpan().IndexOfAny('*', '?', '[') >= 0;
 
     private static bool ShouldConsiderGlobName(string name, string patternSegment, bool includeHidden)
     {

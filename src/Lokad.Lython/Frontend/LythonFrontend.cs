@@ -8,8 +8,23 @@ internal static class LythonFrontend
     {
         governor?.ThrowIfAdmissionFailed();
         PythonTokenization.CheckCancellation(cancellationToken, 0);
-        source = NormalizeSourceText(source);
+        source = NormalizeSourceText(source, out var nullOffset);
         PythonTokenization.CheckCancellation(cancellationToken, 0);
+        if (nullOffset >= 0)
+        {
+            var line = 1;
+            var lineStart = 0;
+            for (var i = 0; i < nullOffset; i++)
+            {
+                PythonTokenization.CheckCancellation(cancellationToken, i);
+                if (source[i] != '\n') continue;
+                line++;
+                lineStart = i + 1;
+            }
+            return new FrontendResult(null, [new LythonDiagnostic("LA0001",
+                "Source code string cannot contain null bytes.", LythonDiagnosticSeverity.Error,
+                new LythonSourceSpan(nullOffset, 1, line, nullOffset - lineStart + 1))]);
+        }
 
         if (string.IsNullOrWhiteSpace(source))
         {
@@ -68,16 +83,21 @@ internal static class LythonFrontend
         }
     }
 
-    private static string NormalizeSourceText(string source)
+    private static string NormalizeSourceText(string source, out int nullOffset)
     {
         if (source.Length > 0 && source[0] == '\uFEFF')
         {
             source = source[1..];
         }
 
-        return source.Contains('\r', StringComparison.Ordinal)
-            ? source.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
-            : source;
+        nullOffset = source.AsSpan().IndexOfAny('\r', '\0');
+        if (nullOffset >= 0 && source[nullOffset] == '\r')
+        {
+            source = source.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+            // Text before the first CR is unchanged by normalization.
+            nullOffset = source.IndexOf('\0', nullOffset);
+        }
+        return source;
     }
 
     private static LythonSourceSpan SpanOf(TokenizedSource tokens, int start, int length)
@@ -103,7 +123,7 @@ internal static class LythonFrontend
         }
 
         var invalidCharacter = start >= 0 && start < source.Length
-            ? FormatInvalidCharacter(source[start])
+            ? FormatInvalidCharacter(source.AsSpan(start, length))
             : "end-of-script";
 
         return CreateLexicalDiagnostic(tokens, $"Invalid character '{invalidCharacter}'.", start, length);
@@ -200,12 +220,12 @@ internal static class LythonFrontend
 
     private static bool IsQuote(char c) => c is '"' or '\'';
 
-    private static string FormatInvalidCharacter(char c)
-        => c switch
+    private static string FormatInvalidCharacter(ReadOnlySpan<char> character)
+        => character switch
         {
-            '\r' => "\\r",
-            '\n' => "\\n",
-            '\t' => "\\t",
-            _ => c.ToString()
+            "\r" => "\\r",
+            "\n" => "\\n",
+            "\t" => "\\t",
+            _ => character.ToString()
         };
 }

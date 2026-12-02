@@ -65,24 +65,12 @@ internal sealed partial class LythonRuntime
                 var output = new GovernedByteBuilder(context.MemoryGovernor, span);
                 var buffer = new byte[8192];
                 var position = 0;
-                var memberCount = 0;
                 try
                 {
-                    // RFC 1952 permits concatenated members and zero padding between them.
-                    // Keep their output governed and private until every trailer is validated.
+                    // Keep concatenated member output private until each trailer
+                    // has been validated.
                     while (position < compressed.Length)
                     {
-                        while (position < compressed.Length && compressed.Span[position] == 0)
-                        {
-                            if ((position & 1023) == 0) context.CheckExecution(span);
-                            position++;
-                        }
-
-                        if (position == compressed.Length)
-                        {
-                            break;
-                        }
-
                         position = ParseGzipHeader(compressed.Span, position, context, span);
                         var memberCrc = uint.MaxValue;
                         uint memberLength = 0;
@@ -130,12 +118,12 @@ internal sealed partial class LythonRuntime
                         }
 
                         position += 8;
-                        memberCount++;
-                    }
-
-                    if (memberCount == 0)
-                    {
-                        throw BadGzip("Not a gzipped file", span);
+                        // Python permits zero padding after a validated member.
+                        while (position < compressed.Length && compressed.Span[position] == 0)
+                        {
+                            if ((position & 1023) == 0) context.CheckExecution(span);
+                            position++;
+                        }
                     }
 
                     return output.ToPyBytesAndRelease();

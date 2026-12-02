@@ -369,31 +369,37 @@ internal sealed partial class LythonRuntime
         }
 
         var mapping = table is PyBytes mapped ? mapped.Bytes : ReadOnlySpan<byte>.Empty;
+        var deletion = delete switch
+        {
+            null => ReadOnlySpan<byte>.Empty,
+            PyBytes deleteBytes => deleteBytes.Bytes,
+            _ => throw new LythonRuntimeException("TypeError", "a bytes-like object is required, not '" + UnboundTypeMethod.PythonTypeName(delete, context) + "'", span)
+        };
+
+        var source = value.Bytes;
+        var count = source.Length;
         Span<bool> discarded = stackalloc bool[256];
         discarded.Clear();
-        if (delete is not null)
+        if (!deletion.IsEmpty)
         {
-            if (delete is not PyBytes deleteBytes)
-            {
-                throw new LythonRuntimeException("TypeError", "a bytes-like object is required, not '" + UnboundTypeMethod.PythonTypeName(delete, context) + "'", span);
-            }
-
-            var deletion = deleteBytes.Bytes;
             for (var i = 0; i < deletion.Length; i++)
             {
                 if ((i & 1023) == 0) context.CheckExecution(span);
                 discarded[deletion[i]] = true;
             }
-        }
 
-        var source = value.Bytes;
-        var count = 0;
-        for (var i = 0; i < source.Length; i++)
-        {
-            if ((i & 1023) == 0) context.CheckExecution(span);
-            if (!discarded[source[i]]) count++;
+            count = 0;
+            for (var i = 0; i < source.Length; i++)
+            {
+                if ((i & 1023) == 0) context.CheckExecution(span);
+                if (!discarded[source[i]]) count++;
+            }
         }
-        if (mapping.IsEmpty && count == source.Length) return value;
+        if (mapping.IsEmpty && count == source.Length)
+        {
+            context.CheckExecution(span);
+            return value;
+        }
         using var storage = context.MemoryGovernor.ReserveTemporary(PyBytes.EstimateApproximateBytes(count), span);
         context.CheckExecution(span);
         var result = new byte[count];

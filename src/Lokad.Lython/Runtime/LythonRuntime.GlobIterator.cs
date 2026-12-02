@@ -8,6 +8,11 @@ internal sealed partial class LythonRuntime
     // storage; published UTF-8 results have independent execution ownership.
     private sealed class PyGlobIterator : PyIteratorBase, IPyAsyncIteratorValue
     {
+        private readonly record struct Segment(string Text, PyString? Pattern, bool Recursive)
+        {
+            internal bool IsLiteral => Pattern is null && !Recursive;
+        }
+
         private sealed class Frame(string path, int segment, Frame? parent, long bytes, bool recursiveChild)
         {
             internal readonly string Path = path;
@@ -23,8 +28,7 @@ internal sealed partial class LythonRuntime
         private readonly GlobRequest _request;
         private readonly ExecutionContext _context;
         private readonly LythonSourceSpan _span;
-        private readonly string[] _segments;
-        private readonly PyString[] _patterns;
+        private readonly Segment[] _segments;
         private readonly PyPath? _pathBase;
         private readonly bool _directoriesOnly;
         private Frame? _frame;
@@ -39,18 +43,34 @@ internal sealed partial class LythonRuntime
             _directoriesOnly = request.Pattern.EndsWith("/", StringComparison.Ordinal);
             // ParseGlobArguments/PathGlob admit the retained native preparation
             // before decoding. Keep it conservatively until execution cleanup.
-            var absolute = request.Pattern;
-            _segments = absolute.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-            var backing = checked(32L + 8L * _segments.Length);
-            context.MemoryGovernor.Reserve(backing, span);
-            context.MemoryGovernor.Commit(backing);
-            _patterns = new PyString[_segments.Length];
-            for (var i = 0; i < _segments.Length; i++)
-                _patterns[i] = PyString.FromString(_segments[i], context.MemoryGovernor, span);
+            var parts = request.Pattern.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var backing = checked(32L + 24L * parts.Length);
+            using var storage = context.MemoryGovernor.ReserveTemporary(backing, span);
+            context.CheckExecution(span);
+            _segments = new Segment[parts.Length];
+            for (var i = 0; i < parts.Length; i++)
+            {
+                context.CheckExecution(span);
+                var part = parts[i];
+                var recursive = request.Recursive && part == "**";
+                var pattern = !recursive && HasGlobMeta(part) ? PyString.FromString(part, context.MemoryGovernor, span) : null;
+                _segments[i] = new Segment(part, pattern, recursive);
+            }
+            storage.Commit(backing);
             if (request.Pattern.Length != 0)
             {
-                var leading = request.Pattern.Length - request.Pattern.TrimStart('/').Length;
-                Push(pathBase is null && request.PatternIsAbsolute ? request.Pattern[..leading] : request.RootDirectory, 0, false);
+                var root = request.RootDirectory;
+                if (pathBase is null && request.PatternIsAbsolute)
+                {
+                    var leading = 0;
+                    while (leading < request.Pattern.Length && request.Pattern[leading] == '/')
+                    {
+                        if ((leading & 4095) == 0) context.CheckExecution(span);
+                        leading++;
+                    }
+                    root = request.Pattern[..leading];
+                }
+                Push(root, 0, false);
             }
             if (snapshot is not null) OwnNames(_frame!, snapshot);
         }
@@ -78,7 +98,7 @@ internal sealed partial class LythonRuntime
                     }
 
                     var segment = _segments[frame.Segment];
-                    var recursive = _request.Recursive && segment == "**";
+                    var recursive = segment.Recursive;
                     var last = frame.Segment == _segments.Length - 1;
                     if (!frame.Started)
                     {
@@ -90,10 +110,10 @@ internal sealed partial class LythonRuntime
                                 frame.Path == _request.RootDirectory && _request.Pattern.StartsWith("**", StringComparison.Ordinal);
                             if (!skipRoot) return Yield(frame.Path, _pathBase is null && !frame.RecursiveChild || _directoriesOnly);
                         }
-                        else if (!HasGlobMeta(segment))
+                        else if (segment.IsLiteral)
                         {
-                            using var candidate = _context.MemoryGovernor.ReserveTemporary(checked(96L + 4L * (frame.Path.Length + segment.Length + 1L)), _span);
-                            var next = JoinChild(frame.Path, segment);
+                            using var candidate = _context.MemoryGovernor.ReserveTemporary(checked(96L + 4L * (frame.Path.Length + segment.Text.Length + 1L)), _span);
+                            var next = JoinChild(frame.Path, segment.Text);
                             var kind = asynchronous ? await HostPathKindAsync(next, _context, _span, osPath: true).ConfigureAwait(false) : HostPathKind(next, _context, _span, osPath: true);
                             if (kind != LythonPathKind.Missing && (!last || _directoriesOnly ? kind == LythonPathKind.Directory : true))
                             {
@@ -103,7 +123,7 @@ internal sealed partial class LythonRuntime
                             continue;
                         }
                     }
-                    if (!recursive && !HasGlobMeta(segment)) { Pop(); continue; }
+                    if (segment.IsLiteral) { Pop(); continue; }
 
                     if (frame.Names is null)
                     {
@@ -113,10 +133,10 @@ internal sealed partial class LythonRuntime
                     }
                     if (frame.Next == frame.Names!.Length) { Pop(); continue; }
                     var name = frame.Names[frame.Next++];
-                    if (!ShouldConsiderGlobName(name, segment, _request.IncludeHidden)) continue;
+                    if (!ShouldConsiderGlobName(name, segment.Text, _request.IncludeHidden)) continue;
                     // The private names capacity includes this temporary UTF-8
                     // match input; it never escapes or accumulates per pull.
-                    if (!recursive && !FnMatchModule.MatchSimple(PyString.FromString(name), _patterns[frame.Segment], _context.State.CancellationToken)) continue;
+                    if (segment.Pattern is { } pattern && !FnMatchModule.MatchSimple(PyString.FromString(name), pattern, _context.State.CancellationToken)) continue;
                     using var child = _context.MemoryGovernor.ReserveTemporary(checked(96L + 4L * (frame.Path.Length + name.Length + 1L)), _span);
                     var path = JoinChild(frame.Path, name);
                     if (!recursive && last && !_directoriesOnly) return Yield(path, false);
