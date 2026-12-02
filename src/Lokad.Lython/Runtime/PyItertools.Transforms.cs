@@ -9,25 +9,21 @@ internal sealed class PyAccumulateIterator : PyIteratorBase, IPyAsyncIteratorVal
 {
     private readonly PyIteration.Cursor _source;
     private readonly object? _function;
-    private readonly object _initial;
-    private readonly bool _hasInitial;
     private readonly LythonRuntime.ExecutionContext _context;
     private readonly LythonSourceSpan _span;
-    private object _total = PyNone.Instance;
-    private bool _started;
+    private object? _initial;
+    private object? _total;
 
     public PyAccumulateIterator(
         PyIteration.Cursor source,
         object? function,
-        object initial,
-        bool hasInitial,
+        object? initial,
         LythonRuntime.ExecutionContext context,
         LythonSourceSpan span)
     {
         _source = source;
         _function = function;
         _initial = initial;
-        _hasInitial = hasInitial;
         _context = LythonRuntime.GetGlobalContext(context);
         _span = span;
     }
@@ -35,69 +31,46 @@ internal sealed class PyAccumulateIterator : PyIteratorBase, IPyAsyncIteratorVal
     public override PyIterationResult TryMoveNext()
     {
         _context.CheckExecution(_span);
-        if (!_started)
+        if (_initial is { } initial) return TakeInitial(initial);
+        var next = _source.TryMoveNext();
+        if (!next.HasValue) return next;
+        var item = next.Value;
+        if (_total is not { } total)
         {
-            _started = true;
-            if (_hasInitial)
-            {
-                _total = LythonRuntime.RuntimeValue(_initial);
-                return PyIterationResult.Yield(_total);
-            }
-
-            if (!(_source.TryMoveNext() is { HasValue: true, Value: var first }))
-            {
-                return PyIterationResult.End;
-            }
-
-            _total = LythonRuntime.RuntimeValue(first);
-            return PyIterationResult.Yield(_total);
+            _total = item;
+            return next;
         }
 
-        if (!(_source.TryMoveNext() is { HasValue: true, Value: var current }))
-        {
-            return PyIterationResult.End;
-        }
-
-        var next = LythonRuntime.RuntimeValue(current);
         _total = _function is null
-            ? LythonRuntime.RuntimeValue(LythonRuntime.EvaluateBinaryOperator(BinaryOperatorSyntax.Add, _total, next, _context, _span))
-            : LythonRuntime.RuntimeValue(CallableInvocation.InvokeBinary(_function, _total, next, _span, _context));
+            ? LythonRuntime.RuntimeValue(LythonRuntime.EvaluateBinaryOperator(BinaryOperatorSyntax.Add, total, item, _context, _span))
+            : LythonRuntime.RuntimeValue(CallableInvocation.InvokeBinary(_function, total, item, _span, _context));
         return PyIterationResult.Yield(_total);
     }
 
     public async ValueTask<PyIterationResult> TryMoveNextAsync()
     {
         _context.CheckExecution(_span);
-        if (!_started)
+        if (_initial is { } initial) return TakeInitial(initial);
+        var next = await _source.TryMoveNextAsync().ConfigureAwait(false);
+        if (!next.HasValue) return next;
+        var item = next.Value;
+        if (_total is not { } total)
         {
-            _started = true;
-            if (_hasInitial)
-            {
-                _total = LythonRuntime.RuntimeValue(_initial);
-                return PyIterationResult.Yield(_total);
-            }
-
-            var (hasFirst, first) = await _source.TryMoveNextAsync().ConfigureAwait(false);
-            if (!hasFirst)
-            {
-                return PyIterationResult.End;
-            }
-
-            _total = LythonRuntime.RuntimeValue(first);
-            return PyIterationResult.Yield(_total);
+            _total = item;
+            return next;
         }
 
-        var (hasCurrent, current) = await _source.TryMoveNextAsync().ConfigureAwait(false);
-        if (!hasCurrent)
-        {
-            return PyIterationResult.End;
-        }
-
-        var next = LythonRuntime.RuntimeValue(current);
         _total = _function is null
-            ? LythonRuntime.RuntimeValue(await LythonRuntime.EvaluateBinaryOperatorAsync(BinaryOperatorSyntax.Add, _total, next, _context, _span).ConfigureAwait(false))
-            : LythonRuntime.RuntimeValue(await CallableInvocation.InvokeBinaryAsync(_function, _total, next, _span, _context).ConfigureAwait(false));
+            ? LythonRuntime.RuntimeValue(await LythonRuntime.EvaluateBinaryOperatorAsync(BinaryOperatorSyntax.Add, total, item, _context, _span).ConfigureAwait(false))
+            : LythonRuntime.RuntimeValue(await CallableInvocation.InvokeBinaryAsync(_function, total, item, _span, _context).ConfigureAwait(false));
         return PyIterationResult.Yield(_total);
+    }
+
+    private PyIterationResult TakeInitial(object initial)
+    {
+        _initial = null;
+        _total = initial;
+        return PyIterationResult.Yield(initial);
     }
 
     public override PyString RenderPython(PyRenderingContext context) => PyString.FromString("<itertools.accumulate object>");
@@ -711,45 +684,68 @@ internal sealed class PyPairwiseIterator : PyIteratorBase, IPyAsyncIteratorValue
     private PyIteration.Cursor? _source;
     private readonly MemoryGovernor _memoryGovernor;
     private readonly LythonSourceSpan _span;
-    private object _previous = PyNone.Instance;
-    private bool _hasPrevious;
+    private object? _previous;
 
-    public PyPairwiseIterator(PyIteration.Cursor source, MemoryGovernor governor, LythonSourceSpan span,
-        LythonRuntime.ExecutionContext context)
+    public PyPairwiseIterator(PyIteration.Cursor source, MemoryGovernor governor, LythonSourceSpan span)
     { _source = source; _memoryGovernor = governor; _span = span; }
 
     public override PyIterationResult TryMoveNext()
     {
-        object? value;
-
         var source = _source;
         if (source is null) return PyIterationResult.End;
-        if (!_hasPrevious)
+        if (_previous is not { } previous)
         {
-            if (!(source.TryMoveNext() is { HasValue: true, Value: var first })) { _source = null; source.Dispose(); return PyIterationResult.End; }
-            _previous = LythonRuntime.RuntimeValue(first); _hasPrevious = true;
+            var first = PullSource(source);
+            if (!first.HasValue || _source is null) return PyIterationResult.End;
+            _previous = previous = first.Value;
         }
-        if (!(source.TryMoveNext() is { HasValue: true, Value: var next })) { _source = null; _previous = PyNone.Instance; source.Dispose(); return PyIterationResult.End; }
-        var current = LythonRuntime.RuntimeValue(next);
-        value = new PyTuple([_previous, current], _memoryGovernor, _span);
-        _previous = current;
-        return PyIterationResult.Yield(value!);
+        var next = PullSource(source);
+        return next.HasValue ? CreatePair(previous, next.Value) : next;
     }
 
     public async ValueTask<PyIterationResult> TryMoveNextAsync()
     {
         var source = _source;
         if (source is null) return PyIterationResult.End;
-        if (!_hasPrevious)
+        if (_previous is not { } previous)
         {
-            var first = await source.TryMoveNextAsync().ConfigureAwait(false);
-            if (!first.HasValue) { _source = null; await source.DisposeAsync().ConfigureAwait(false); return PyIterationResult.End; }
-            _previous = LythonRuntime.RuntimeValue(first.Value); _hasPrevious = true;
+            var first = await PullSourceAsync(source).ConfigureAwait(false);
+            if (!first.HasValue || _source is null) return PyIterationResult.End;
+            _previous = previous = first.Value;
         }
-        var next = await source.TryMoveNextAsync().ConfigureAwait(false);
-        if (!next.HasValue) { _source = null; _previous = PyNone.Instance; await source.DisposeAsync().ConfigureAwait(false); return PyIterationResult.End; }
-        var current = LythonRuntime.RuntimeValue(next.Value);
-        var value = new PyTuple([_previous, current], _memoryGovernor, _span);
+        var next = await PullSourceAsync(source).ConfigureAwait(false);
+        return next.HasValue ? CreatePair(previous, next.Value) : next;
+    }
+
+    private PyIterationResult PullSource(PyIteration.Cursor source)
+    {
+        PyIterationResult next;
+        try { next = source.TryMoveNext(); }
+        catch { FinishSource(source); throw; }
+        if (!next.HasValue) FinishSource(source);
+        return next;
+    }
+
+    private async ValueTask<PyIterationResult> PullSourceAsync(PyIteration.Cursor source)
+    {
+        PyIterationResult next;
+        try { next = await source.TryMoveNextAsync().ConfigureAwait(false); }
+        catch { FinishSource(source); throw; }
+        if (!next.HasValue) FinishSource(source);
+        return next;
+    }
+
+    private void FinishSource(PyIteration.Cursor source)
+    {
+        if (_source is null) return;
+        _source = null;
+        _previous = null;
+        source.Dispose();
+    }
+
+    private PyIterationResult CreatePair(object previous, object current)
+    {
+        var value = new PyTuple([previous, current], _memoryGovernor, _span);
         _previous = current;
         return PyIterationResult.Yield(value);
     }

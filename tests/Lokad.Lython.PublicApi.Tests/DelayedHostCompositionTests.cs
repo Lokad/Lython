@@ -714,6 +714,53 @@ public sealed class DelayedHostCompositionTests
             """, new List<object?> { "3\n", "3\n", BigInteger.One });
     }
 
+    [Fact]
+    public async Task PairwiseEndsButAccumulateRecoversAfterSourceError()
+    {
+        await AssertAsyncMatchesSync("""
+            from itertools import accumulate, pairwise
+
+            class Source:
+                def __init__(self, fail_at):
+                    self.fail_at = fail_at
+                    self.index = 0
+                def __iter__(self):
+                    return self
+                def __next__(self):
+                    with open('/r.txt') as stream:
+                        stream.readline()
+                    self.index += 1
+                    if self.index == self.fail_at:
+                        raise ValueError('source failure')
+                    return self.index
+
+            def expect_source_error(iterator):
+                try:
+                    next(iterator)
+                except ValueError as error:
+                    assert str(error) == 'source failure'
+                    return
+                assert False
+
+            for fail_at in (1, 2):
+                source = Source(fail_at)
+                pairs = pairwise(source)
+                expect_source_error(pairs)
+                assert next(pairs, 'end') == 'end'
+                assert next(source) == fail_at + 1
+
+            total = accumulate(Source(1))
+            expect_source_error(total)
+            assert next(total) == 2 and next(total) == 5
+
+            total = accumulate(Source(2))
+            assert next(total) == 1
+            expect_source_error(total)
+            assert next(total) == 4
+            return True
+            """, true);
+    }
+
     [Theory]
     [InlineData("with open(\"/r.txt\") as f:\n    return sorted(f)\n")]
     [InlineData("with open(\"/r.txt\") as f:\n    return dict(enumerate(f))\n")]

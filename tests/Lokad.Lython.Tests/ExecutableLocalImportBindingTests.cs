@@ -10,6 +10,35 @@ public sealed class ExecutableLocalImportBindingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task BuiltinImportAdmissionFailureKeepsTheImportSourceSpan(bool asynchronous)
+    {
+        var budget = new LythonMemoryBudget(1024 * 1024);
+        using var owner = budget.CreateScope();
+        var observed = new AdmissionHookMemoryBudget(owner);
+        var context = new LythonRuntime.ExecutionContext(new MockLythonHost(), new LythonRunOptions { MemoryBudget = observed });
+        var syntax = LythonFrontend.Compile("pass\nimport math").Script.RequireNotNull();
+        var code = ExecutableScript.Compile(syntax).EntryPoint;
+        // Target first builtin module registration after startup and lookup.
+        observed.RefuseGrowth = bytes => bytes == 512;
+
+        var failure = await Assert.ThrowsAsync<LythonRuntimeException>(async () =>
+        {
+            if (asynchronous) await LythonRuntime.ExecuteExecutableCodeObjectAsync(code, context);
+            else LythonRuntime.ExecuteExecutableCodeObject(code, context);
+        });
+
+        Assert.Same(context.MemoryGovernor.AdmissionFailure, failure);
+        Assert.Equal(LythonFailureReason.SharedMemoryAllowance, failure.Attribution?.Reason);
+        Assert.Equal(512L, failure.Attribution?.Requested);
+        Assert.Equal(2, failure.Span?.Line);
+        Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+        owner.Dispose();
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task NestedImportFailureKeepsTheInnerSourceAndRemovesFailedRegistryEntries(bool asynchronous)
     {
         var budget = new LythonMemoryBudget(4 * 1024 * 1024);

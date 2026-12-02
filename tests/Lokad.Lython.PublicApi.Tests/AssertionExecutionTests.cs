@@ -6,6 +6,16 @@ public sealed class AssertionExecutionTests
 {
     public static TheoryData<string, string, string> Programs => new()
     {
+        { "known-passing-skips-invalid-message", "assert True, 1 + 'unused'\nprint('ok')", "ok\n" },
+        { "suppression-keeps-message-effects", """
+            class Suppress:
+                def __enter__(self): pass
+                def __exit__(self, kind, value, trace): return True
+            value = 1
+            with Suppress():
+                assert False, (value := 'visible')
+            print(value + '!')
+            """, "visible!\n" },
         { "passing-skips-message", "events=[]\ndef condition():events.append('condition');return True\ndef message():events.append('message');return 'payload'\nassert condition(),message()\nprint(events)", "['condition']\n" },
         { "failing-evaluates-message", "events=[]\ndef condition():events.append('condition');return False\ndef message():events.append('message');return 'payload'\ntry:assert condition(),message()\nexcept AssertionError as error:print(str(error),events)", "payload ['condition', 'message']\n" },
         { "custom-truth-once", "events=[]\nclass Value:\n def __bool__(self):events.append('truth');return False\ntry:assert Value(),'payload'\nexcept AssertionError as error:print(str(error),events)", "payload ['truth']\n" },
@@ -20,6 +30,16 @@ public sealed class AssertionExecutionTests
         { "generator-preserves-message", "events=[]\nclass Message:\n def __str__(self):events.append('str');return 'payload'\nmessage=Message()\ndef values():\n try:assert False,(yield 'message')\n except AssertionError as error:yield error.args[0] is message,events\ng=values()\nprint(next(g))\nprint(g.send(message))", "message\n(True, [])\n" },
         { "context-suppression-preserves-message", "events=[]\nclass Message:\n def __str__(self):events.append('str');return 'payload'\nmessage=Message()\nclass Manager:\n def __enter__(self):events.append('enter')\n def __exit__(self,kind,error,tb):events.append(error.args[0] is message);return True\nwith Manager():assert False,message\nprint(events)", "['enter', True]\n" },
     };
+
+    [Theory]
+    [InlineData("assert False, 1 + 'message'")]
+    [InlineData("value = 1\nassert True, (value := 'unused')\nprint(value + '!')")]
+    public void AssertionDiagnosticsRespectWhenTheMessageRuns(string source)
+    {
+        using var compiled = new LythonEngine().Compile(source);
+        Assert.False(compiled.IsValid);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "LA3141");
+    }
 
     [Theory]
     [MemberData(nameof(Programs))]

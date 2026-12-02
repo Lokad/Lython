@@ -29,7 +29,7 @@ internal static partial class StaticAbstractInterpreter
             case AnnotatedAssignmentStatementSyntax annotated:
             {
                 AnalyzeExpressionIfPresent(annotated.Expression, diagnostics, bindings);
-                AnalyzeAnnotatedTarget(annotated.Target, diagnostics, bindings);
+                AnalyzeAssignmentTarget(annotated.Target, diagnostics, bindings);
                 return;
             }
 
@@ -243,7 +243,13 @@ internal static partial class StaticAbstractInterpreter
             case AssertStatementSyntax assertStatement:
             {
                 AnalyzeExpression(assertStatement.Condition, diagnostics, bindings);
-                AnalyzeExpressionIfPresent(assertStatement.Message, diagnostics, bindings);
+                if (assertStatement.Message is { } message &&
+                    (!TryResolveConditionTruth(assertStatement.Condition, bindings, out var truth) || !truth))
+                {
+                    // This analysis also feeds continuations after a context
+                    // manager suppresses the failed assertion.
+                    AnalyzeExpression(message, diagnostics, bindings);
+                }
                 StaticConditionRefinements.Apply(assertStatement.Condition, assumedTruth: true, bindings);
                 break;
             }
@@ -267,31 +273,6 @@ internal static partial class StaticAbstractInterpreter
 
     private static bool AnnotationMayInvokeGuest(ExpressionSyntax? annotation)
         => annotation is { PostponedAnnotation: null } and not (IdentifierExpressionSyntax or StringLiteralExpressionSyntax);
-
-    private static void AnalyzeAnnotatedTarget(
-        AssignmentTargetSyntax target,
-        List<LythonDiagnostic> diagnostics,
-        AbstractState bindings)
-    {
-        // Names bind through StaticBindingEngine; every other target reads like
-        // the matching single-target assignment.
-        switch (target)
-        {
-            case SubscriptAssignmentTargetSyntax subscript:
-                AnalyzeExpression(subscript.Target, diagnostics, bindings);
-                AnalyzeExpression(subscript.Index, diagnostics, bindings);
-                break;
-            case SliceAssignmentTargetSyntax slice:
-                AnalyzeExpression(slice.Target, diagnostics, bindings);
-                AnalyzeExpressionIfPresent(slice.Start, diagnostics, bindings);
-                AnalyzeExpressionIfPresent(slice.End, diagnostics, bindings);
-                AnalyzeExpressionIfPresent(slice.Step, diagnostics, bindings);
-                break;
-            case MemberAssignmentTargetSyntax member:
-                AnalyzeExpression(member.Target, diagnostics, bindings);
-                break;
-        }
-    }
 
     private static void AnalyzeIf(
         IfStatementSyntax ifStatement,

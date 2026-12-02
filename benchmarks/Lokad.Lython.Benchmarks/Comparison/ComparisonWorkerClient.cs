@@ -111,23 +111,24 @@ internal sealed class ComparisonWorkerClient : IAsyncDisposable
             var requestId = checked(++_requestId);
             var result = await UnderDeadlineAsync(async token =>
             {
-                var response = await ExchangeAsync(new
+                var request = new
                 {
                     protocolVersion = ComparisonProtocol.Version, requestId, operation, caseId = workload.Id,
                     sourceSha256 = workload.SourceSha256, fixtureSha256 = workload.FixtureSha256,
                     expectedOutputSha256 = workload.ExpectedOutputSha256, lane, iterations = count,
-                }, token).ConfigureAwait(false);
+                };
+                var response = await ExchangeAsync(request, token).ConfigureAwait(false);
                 using (response)
                 {
                     var row = response.RootElement;
                     foreach (var name in new[] { "status", "completedInvocations", "elapsedTicks", "actualOutputSha256", "reason" })
                         _ = row.GetProperty(name); // Null is explicit; a missing field is malformed.
-                    if (row.GetProperty("protocolVersion").GetInt32() != ComparisonProtocol.Version
-                        || row.GetProperty("requestId").GetInt32() != requestId
-                        || row.GetProperty("caseId").GetString() != workload.Id
-                        || row.GetProperty("sourceSha256").GetString() != workload.SourceSha256
-                        || row.GetProperty("fixtureSha256").GetString() != workload.FixtureSha256
-                        || row.GetProperty("expectedOutputSha256").GetString() != workload.ExpectedOutputSha256
+                    if (row.GetProperty("protocolVersion").GetInt32() != request.protocolVersion
+                        || row.GetProperty("requestId").GetInt32() != request.requestId
+                        || row.GetProperty("caseId").GetString() != request.caseId
+                        || row.GetProperty("sourceSha256").GetString() != request.sourceSha256
+                        || row.GetProperty("fixtureSha256").GetString() != request.fixtureSha256
+                        || row.GetProperty("expectedOutputSha256").GetString() != request.expectedOutputSha256
                         || row.GetProperty("clockFrequency").GetInt64() != _clockFrequency)
                         throw new InvalidDataException("Wrong response sequence, case, hashes or clock.");
                     var result = row.Deserialize<WorkerResponse>(ComparisonProtocol.JsonOptions)
@@ -139,7 +140,7 @@ internal sealed class ComparisonWorkerClient : IAsyncDisposable
                         if (result.CompletedInvocations != count
                             || (operation == "verify" ? result.ElapsedTicks is not null : result.ElapsedTicks is null or <= 0)
                             || (result.ElapsedTicks is { } ticks && (double)ticks / _clockFrequency > RequestDeadline.TotalSeconds)
-                            || result.ActualOutputSha256 != (lane == "compile" ? null : workload.ExpectedOutputSha256)
+                            || result.ActualOutputSha256 != (lane == "compile" ? null : request.expectedOutputSha256)
                             || result.ActualFilesSha256 != (lane == "compile" ? null : workload.ExpectedFilesSha256)
                             || result.Reason is not null)
                             throw new InvalidDataException("Incomplete or inconsistent successful worker result.");

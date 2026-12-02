@@ -37,7 +37,7 @@ internal sealed partial class LythonRuntime
     private static object ResolveImportedModule(string moduleName, ExecutionContext context, LythonSourceSpan span)
     {
         CheckBuiltinModuleGrant(moduleName, context, span);
-        if (TryResolveKnownImportedModule(moduleName, context, out var known))
+        if (TryResolveKnownImportedModule(moduleName, context, out var known, span))
         {
             return known;
         }
@@ -473,18 +473,18 @@ internal sealed partial class LythonRuntime
     }
 
     private static bool TryResolveKnownImportedModule(string moduleName, ExecutionContext context,
-        [MaybeNullWhen(false)] out object module)
+        [MaybeNullWhen(false)] out object module, LythonSourceSpan? span = null)
     {
-        if (context.State.ImportedModules.TryGetStringValue(moduleName, context.MemoryGovernor, null, context, out module))
+        if (context.State.ImportedModules.TryGetStringValue(moduleName, context.MemoryGovernor, span, context, out module))
         {
-            RequireImportedValue(moduleName, module, null);
+            RequireImportedValue(moduleName, module, span);
             return true;
         }
         module = ResolveBuiltinModule(moduleName, context);
         if (module is null) return false;
-        ChargeImportedModule(context, null);
-        context.State.ImportedModules.SetStringItem(moduleName, module, context.MemoryGovernor, null);
-        context.CheckExecution(null);
+        ChargeImportedModule(context, span);
+        context.State.ImportedModules.SetStringItem(moduleName, module, context.MemoryGovernor, span);
+        context.CheckExecution(span);
         return true;
     }
 

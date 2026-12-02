@@ -445,12 +445,12 @@ internal sealed partial class LythonRuntime
     {
         var bound = BindArguments(arguments, LythonKnownCallableSignatures.Itertools.Accumulate, span);
         var function = !bound.Assigned[1] || bound.Values[1] is PyNone ? null : bound.Values[1];
-        var hasInitial = bound.Assigned[2] && bound.Values[2] is not PyNone;
+        var initial = bound.Assigned[2] && bound.Values[2] is not PyNone ? bound.Values[2] : null;
         context = GetGlobalContext(context);
         using var storage = context.MemoryGovernor.ReserveTemporary(288, span);
         var source = asynchronous ? await PyIteration.Cursor.CreateAsync(bound.Values[0], span, context).ConfigureAwait(false)
             : PyIteration.Cursor.Create(bound.Values[0], span, context);
-        var result = new PyAccumulateIterator(source, function, bound.Values[2], hasInitial, context, span);
+        var result = new PyAccumulateIterator(source, function, initial, context, span);
         storage.Commit(288);
         return result;
     }
@@ -564,7 +564,7 @@ internal sealed partial class LythonRuntime
         using var storage = context.MemoryGovernor.ReserveTemporary(288, span);
         var source = asynchronous ? await PyIteration.Cursor.CreateAsync(arguments[0].Value, span, context).ConfigureAwait(false)
             : PyIteration.Cursor.Create(arguments[0].Value, span, context);
-        var result = new PyPairwiseIterator(source, context.MemoryGovernor, span, context);
+        var result = new PyPairwiseIterator(source, context.MemoryGovernor, span);
         storage.Commit(288);
         return result;
     }
