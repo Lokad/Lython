@@ -7,10 +7,5 @@ internal static class FixtureAssertions
         Assert.Equal(Normalize(expected), Normalize(actual));
     }
 
-    private static string Normalize(string text)
-    {
-        return text
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .TrimEnd('\n');
-    }
+    private static string Normalize(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
 }

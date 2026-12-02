@@ -2325,6 +2325,40 @@ internal sealed partial class LythonRuntime
         }
     }
 
+    private static BoundCallable CreateIsDisjoint(object receiver, LythonCallableSignature signature)
+        => BoundCallable.Create(
+            (arguments, span, context) => IsDisjointAsync(receiver, arguments[0], context, span, asynchronous: false).GetAwaiter().GetResult(),
+            signature,
+            (arguments, span, context) => IsDisjointAsync(receiver, arguments[0], context, span, asynchronous: true));
+
+    private static async ValueTask<object> IsDisjointAsync(object receiver, object other, ExecutionContext context,
+        LythonSourceSpan span, bool asynchronous)
+    {
+        if (receiver is PySet set && other is PySet otherSet)
+            return await set.IsDisjointAsync(otherSet, context, span, asynchronous).ConfigureAwait(false);
+
+        await using var cursor = asynchronous
+            ? await PyIteration.Cursor.CreateAsync(other, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(other, span, context);
+        while ((asynchronous
+            ? await cursor.TryMoveNextAsync().ConfigureAwait(false)
+            : cursor.TryMoveNext()) is { HasValue: true } item)
+        {
+            var candidate = item.Value;
+            var contained = asynchronous
+                ? await PyContainment.ContainsWithProtocolsAsync(receiver, candidate, context, span).ConfigureAwait(false)
+                : PyContainment.ContainsWithProtocols(receiver,
+                    receiver is PySet ? ValidateSetItem(candidate, span) : candidate, context, span);
+            context.CheckExecution(span);
+            if (contained)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     internal static class DictViewMembers
     {
         private static bool AcceptsComparison(object view, object other)
@@ -2356,35 +2390,6 @@ internal sealed partial class LythonRuntime
                     context.CheckExecution(span);
                     return contained;
                 });
-
-        private static BoundCallable CreateIsDisjoint(object view, LythonCallableSignature signature)
-            => BoundCallable.Create(
-                (arguments, span, context) => IsDisjointAsync(view, arguments[0], context, span, asynchronous: false).GetAwaiter().GetResult(),
-                signature,
-                (arguments, span, context) => IsDisjointAsync(view, arguments[0], context, span, asynchronous: true));
-
-        private static async ValueTask<object> IsDisjointAsync(object view, object other, ExecutionContext context,
-            LythonSourceSpan span, bool asynchronous)
-        {
-            await using var cursor = asynchronous
-                ? await PyIteration.Cursor.CreateAsync(other, span, context).ConfigureAwait(false)
-                : PyIteration.Cursor.Create(other, span, context);
-            while ((asynchronous
-                ? await cursor.TryMoveNextAsync().ConfigureAwait(false)
-                : cursor.TryMoveNext()) is { HasValue: true } item)
-            {
-                var contained = asynchronous
-                    ? await PyContainment.ContainsWithProtocolsAsync(view, item.Value, context, span).ConfigureAwait(false)
-                    : PyContainment.ContainsWithProtocols(view, item.Value, context, span);
-                context.CheckExecution(span);
-                if (contained)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
 
         public static bool TryGetKeysMember(DictKeysView view, string name, [MaybeNullWhen(false)] out object value)
         {

@@ -3629,6 +3629,34 @@ print(random.choices([1, 2], k=True))
         Assert.Equal("b|2|a|b", asyncHost.ReadText("/out.txt"));
     }
 
+    [Fact]
+    public async Task MatchGuardDiagnosticsSkipUnreachableBodiesAndKeepGuardEffects()
+    {
+        var engine = new LythonEngine();
+        using var valid = engine.Compile("""
+            value = 1
+            seen = 0
+            match 0:
+                case _ if False:
+                    print(value + '!')
+                case _ if (seen := 3) and False:
+                    print(value + '!')
+                case _:
+                    print('ok', seen)
+            """);
+        Assert.True(valid.IsValid, string.Join(" | ", valid.Diagnostics.Select(d => d.Message)));
+        using var sync = valid.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal("ok 3\n", sync.StandardOutput);
+        using var asyncResult = await valid.RunAsync(new MockLythonHost());
+        Assert.True(asyncResult.Success, asyncResult.Failure?.Message);
+        Assert.Equal(sync.StandardOutput, asyncResult.StandardOutput);
+
+        using var invalid = engine.Compile("match 0:\n    case _ if True: print(1 + '!')");
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, d => d.Code == "LA3141");
+    }
+
     [Theory]
     [InlineData("_ | 1", "wildcard makes remaining patterns unreachable")]
     [InlineData("x | x", "name capture 'x' makes remaining patterns unreachable")]

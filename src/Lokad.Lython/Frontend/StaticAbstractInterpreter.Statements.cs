@@ -151,6 +151,8 @@ internal static partial class StaticAbstractInterpreter
                     {
                         AnalyzeExpression(matchCase.Guard, diagnostics, caseBindings);
                         bindings.JoinBranch(caseBindings);
+                        if (TryResolveConditionTruth(matchCase.Guard, caseBindings, out var guardTruth) && !guardTruth)
+                            continue;
                         StaticConditionRefinements.Apply(matchCase.Guard, assumedTruth: true, caseBindings);
                     }
 

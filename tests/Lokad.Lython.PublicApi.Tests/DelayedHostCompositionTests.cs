@@ -430,6 +430,42 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task SetIsDisjointAwaitsCallbacksAndReusesExactSetHashes()
+    {
+        await AssertAsyncMatchesSync("""
+            seen = []
+
+            class Key:
+                def __init__(self, label):
+                    self.label = label
+                def __hash__(self):
+                    seen.append('hash ' + self.label)
+                    return 1
+                def __eq__(self, other):
+                    with open('/r.txt') as stream:
+                        seen.append(self.label + ' ' + other.label + ' ' + stream.readline().strip())
+                    return self.label == other.label
+
+            class Source:
+                def __iter__(self):
+                    with open('/r.txt') as stream:
+                        seen.append('iter ' + stream.readline().strip())
+                    return iter([right_key])
+
+            left = {Key('left')}
+            right_key = Key('right')
+            right = {right_key}
+            larger = {right_key, 2}
+            seen.clear()
+            assert left.isdisjoint(right)
+            assert left.isdisjoint(larger)
+            assert not left.isdisjoint(left)
+            assert left.isdisjoint(Source())
+            return seen
+            """, new List<object?> { "left right 3", "right left 3", "iter 3", "hash right", "left right 3" });
+    }
+
+    [Fact]
     public async Task DequeSearchStopsAtItsBoundAndPreservesCallbackResults()
     {
         await AssertAsyncMatchesSync("""

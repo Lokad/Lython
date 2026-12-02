@@ -128,39 +128,62 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
     {
         if (Count > other.Count) return false;
         if (Count == 0 || ReferenceEquals(this, other)) return true;
-        var context = ActiveContext;
-        var span = Span;
+        return StoredKeysMatch(other, ActiveContext, Span, expectedPresence: true);
+    }
+
+    internal ValueTask<bool> IsDisjointAsync(PySet other, Context context, LythonSourceSpan span, bool asynchronous)
+    {
+        context.CheckExecution(span);
+        var count = Count;
+        var otherCount = other.Count;
+        if (count == 0 || otherCount == 0) return new(true);
+        if (ReferenceEquals(this, other)) return new(false);
+
+        // Exact sets already hold each key's hash. Iterate the smaller set,
+        // using the argument on ties so equality runs on the same receiver.
+        var (source, target) = count < otherCount ? (this, other) : (other, this);
+        return asynchronous ? source.StoredKeysMatchAsync(target, context, span, expectedPresence: false)
+            : new(source.StoredKeysMatch(target, context, span, expectedPresence: false));
+    }
+
+    private bool StoredKeysMatch(PySet other, Context? context, LythonSourceSpan span, bool expectedPresence)
+    {
         if (!_store.HasProtocolKeys && !other._store.HasProtocolKeys)
         {
             foreach (var entry in _store.StoredKeys())
             {
                 context?.CheckExecution(span);
-                if (!other._store.ContainsStoredKey(entry.Key, entry.Hash, context, span)) return false;
+                if (other._store.ContainsStoredKey(entry.Key, entry.Hash, context, span) != expectedPresence) return false;
             }
             return true;
         }
-        using var storage = ReserveKeySnapshot(OwnerMemoryGovernor, context, span, out var source, out var version);
+        using var storage = ReserveKeySnapshot(OwnerMemoryGovernor ?? context?.MemoryGovernor, context, span,
+            out var source, out var version);
         foreach (var entry in source)
         {
             EnsureUnmodified(version);
             context?.CheckExecution(span);
             var contained = other._store.ContainsStoredKey(entry.Key, entry.Hash, context, span);
             EnsureUnmodified(version);
-            if (!contained) return false;
+            if (contained != expectedPresence) return false;
         }
         EnsureUnmodified(version);
         return true;
     }
-    internal async ValueTask<bool> IsSubsetOfAsync(PySet other, Context context, LythonSourceSpan span)
+
+    internal ValueTask<bool> IsSubsetOfAsync(PySet other, Context context, LythonSourceSpan span)
     {
         context.CheckExecution(span);
-        if (Count > other.Count) return false;
-        if (Count == 0 || ReferenceEquals(this, other)) return true;
+        if (Count > other.Count) return new(false);
+        if (Count == 0 || ReferenceEquals(this, other)) return new(true);
+        return StoredKeysMatchAsync(other, context, span, expectedPresence: true);
+    }
+
+    private async ValueTask<bool> StoredKeysMatchAsync(PySet other, Context context, LythonSourceSpan span,
+        bool expectedPresence)
+    {
         if (!_store.HasProtocolKeys && !other._store.HasProtocolKeys)
-        {
-            using var ambient = PyStructuralGuard.PushAmbient(context, span);
-            return IsSubsetOf(other);
-        }
+            return StoredKeysMatch(other, context, span, expectedPresence);
         using var storage = ReserveKeySnapshot(context.MemoryGovernor, context, span, out var source, out var version);
         foreach (var entry in source)
         {
@@ -168,7 +191,7 @@ internal sealed class PySet : IEnumerable<object>, IPyTruthyValue, IPyIterableVa
             context.CheckExecution(span);
             var contained = await other._store.ContainsStoredKeyAsync(entry.Key, entry.Hash, context, span).ConfigureAwait(false);
             EnsureUnmodified(version);
-            if (!contained) return false;
+            if (contained != expectedPresence) return false;
         }
         EnsureUnmodified(version);
         return true;

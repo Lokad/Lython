@@ -507,19 +507,7 @@ internal sealed partial class LythonRuntime
 
                     return result;
                 }, SetSymmetricDifferenceSignature),
-                "isdisjoint" => BoundCallable.Create((arguments, span, context) =>
-                {
-                    using var _ambientScope = PyStructuralGuard.PushAmbient(context, span);
-                    foreach (var item in PyIteration.Cursor.Create(arguments[0], span, context))
-                    {
-                        if (set.Contains(ValidateSetItem(item, span)))
-                        {
-                            return false;
-                        }
-                    }
-
-                    return true;
-                }, SetIsDisjointSignature),
+                "isdisjoint" => CreateIsDisjoint(set, SetIsDisjointSignature),
                 "issubset" => BoundCallable.Create((arguments, span, context) =>
                 {
                     using var _ambientScope = PyStructuralGuard.PushAmbient(context, span);

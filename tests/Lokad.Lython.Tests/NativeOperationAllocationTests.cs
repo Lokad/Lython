@@ -1,5 +1,6 @@
 using Lokad.Lython.Frontend;
 using Lokad.Lython.Runtime;
+using Lokad.Lython.Runtime.Text;
 using Lokad.Lython.Tests.Harness;
 using System.Numerics;
 using Context = Lokad.Lython.Runtime.LythonRuntime.ExecutionContext;
@@ -130,6 +131,55 @@ public sealed class NativeOperationAllocationTests
             Assert.Null(context.CurrentExecutableFrame);
 #if !DEBUG
             if (pass == 2) Assert.True(allocated < 32768, $"Cancelled integer formatting allocated {allocated} bytes.");
+#endif
+            owner.Dispose();
+            Assert.Equal(0, budget.ReservedBytes);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task CancelledJsonUtf32AdmissionDoesNotAllocateDecodedText(bool asynchronous)
+    {
+        const int length = 65536;
+        var source = new byte[4 * length];
+        for (var index = 0; index < length; index++) source[4 * index] = (byte)'x';
+        source[0] = source[^4] = (byte)'"';
+        var frontend = LythonFrontend.Compile("import json\nreturn json.loads(value)");
+        var code = ExecutableScript.Compile(frontend.Script!).EntryPoint;
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var budget = new LythonMemoryBudget(1024 * 1024);
+            using var owner = budget.CreateScope();
+            using var cancellation = new CancellationTokenSource();
+            var observed = new AdmissionHookMemoryBudget(owner);
+            var context = new Context(new MockLythonHost(), new LythonRunOptions
+            { MemoryBudget = observed, CancellationToken = cancellation.Token });
+            var input = new PyBytes(source, context.MemoryGovernor);
+            context.Variables["value"] = input;
+            var decodedCharge = PyString.EstimateApproximateBytes(0) + length;
+            observed.AfterGrowth = bytes => { if (bytes == decodedCharge) cancellation.Cancel(); };
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var error = await Assert.ThrowsAsync<LythonRuntimeException>(async () =>
+            {
+                if (asynchronous)
+                {
+                    var pending = LythonRuntime.ExecuteExecutableCodeObjectAsync(code, context);
+                    Assert.True(pending.IsCompleted);
+                    _ = await pending;
+                }
+                else _ = LythonRuntime.ExecuteExecutableCodeObject(code, context, default, null);
+            });
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.True(cancellation.IsCancellationRequested);
+            Assert.Equal(LythonFailureReason.Cancelled, error.Attribution?.Reason);
+            Assert.Same(input, context.Variables["value"]);
+            Assert.Equal(0, context.MemoryGovernor.CurrentReservedBytes);
+#if !DEBUG
+            if (pass == 2) Assert.True(allocated < length, $"Cancelled JSON decoding allocated {allocated} bytes.");
 #endif
             owner.Dispose();
             Assert.Equal(0, budget.ReservedBytes);

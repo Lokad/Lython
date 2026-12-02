@@ -50,9 +50,10 @@ public sealed class LythonEngine
             if (!owner.TryReserve(estimate, out _))
                 return Denied(new(LythonFailureReason.SharedMemoryAllowance, Requested: estimate));
             var governor = new MemoryGovernor(owner);
-            regexPrograms = new(governor);
+            if (_regexProvider is not null)
+                regexPrograms = new(governor);
             var compiled = CompileCore(source, governor, _regexProvider, cancellationToken, regexPrograms);
-            if (!compiled.IsValid || !regexPrograms.HasPrograms)
+            if (regexPrograms is not null && (!compiled.IsValid || !regexPrograms.HasPrograms))
             {
                 regexPrograms.Dispose();
                 regexPrograms = null;
@@ -90,7 +91,7 @@ public sealed class LythonEngine
     }
 
     private static LythonCompiledScript CompileCore(string source, MemoryGovernor governor, ILythonRegexProvider? regexProvider,
-        CancellationToken cancellationToken, CompiledRegexPrograms regexPrograms)
+        CancellationToken cancellationToken, CompiledRegexPrograms? regexPrograms)
     {
         var frontend = LythonFrontend.Compile(source, governor, regexProvider, cancellationToken, regexPrograms);
         governor.ThrowIfAdmissionFailed();
@@ -108,7 +109,7 @@ public sealed class LythonEngine
         }
         // Only the code object's real lowered consumers survive compilation.
         return new LythonCompiledScript(source, diagnostics, executable, regexProvider,
-            regexPrograms.HasPrograms ? regexPrograms : null);
+            regexPrograms is { HasPrograms: true } ? regexPrograms : null);
     }
 
     /// <summary>Compiles and synchronously runs source with default options.</summary>

@@ -86,7 +86,8 @@ internal sealed partial class LythonRuntime
         private static PyString DecodeJsonUtf32(ReadOnlySpan<byte> bytes, int offset, bool bigEndian,
             ExecutionContext context, LythonSourceSpan span)
         {
-            long length = 0;
+            // Each complete four-byte unit emits at most four UTF-8 bytes.
+            var length = 0;
             for (var position = offset; position < bytes.Length; position += 4)
             {
                 if (((position - offset) & 4095) == 0) context.CheckExecution(span);
@@ -102,8 +103,8 @@ internal sealed partial class LythonRuntime
             }
             if (length == 0) return PyString.Empty;
             using var storage = context.MemoryGovernor.ReserveTemporary(PyString.EstimateApproximateBytes(0) + length, span);
-            if (length > int.MaxValue) throw RuntimeErrors.Runtime("UTF-32 decoded text exceeds the supported buffer size", span);
-            var output = new byte[(int)length];
+            context.CheckExecution(span);
+            var output = new byte[length];
             var written = 0;
             for (var position = offset; position < bytes.Length; position += 4)
             {
