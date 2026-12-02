@@ -124,9 +124,12 @@ internal static class QualificationEvidence
         && response.ActualOutputSha256 == workload.ExpectedOutputSha256;
 
     public static CaseAssessment Assess(QualificationReceipt receipt, QualificationCase row)
+        => Assess(receipt, row, CompleteCampaign(receipt));
+
+    internal static CaseAssessment Assess(QualificationReceipt receipt, QualificationCase row, bool completeCampaign)
     {
         var reasons = new List<string>();
-        if (!CompleteCampaign(receipt)) reasons.Add("Campaign is incomplete or its policy/provenance/quietness changed.");
+        if (!completeCampaign) reasons.Add("Campaign is incomplete or its policy/provenance/quietness changed.");
         if (row.State != "Measured" || row.Sessions.Count != ComparisonPolicy.Sessions
             || !row.Sessions.Select(s => s.Sampling.Index).SequenceEqual(Enumerable.Range(0, ComparisonPolicy.Sessions))
             || row.Sessions.Select(s => s.Sampling.Id).Distinct(StringComparer.Ordinal).Count() != ComparisonPolicy.Sessions)
@@ -150,9 +153,21 @@ internal static class QualificationEvidence
             return new(reasons.Count == 0 ? "Control" : "Unqualified control", [.. reasons], [.. statistics]);
         foreach (var controlId in new[] { "control.empty.control", "control.tiny.control" })
         {
-            var control = receipt.Cases.SingleOrDefault(c => c.Workload.Id == controlId);
-            if (control is null) { reasons.Add("Required invocation control is missing: " + controlId); continue; }
-            var assessment = Assess(receipt, control);
+            Predicate<QualificationCase> matches = candidate => candidate.Workload.Id == controlId;
+            var first = receipt.Cases.FindIndex(matches);
+            if (first < 0) { reasons.Add("Required invocation control is missing: " + controlId); continue; }
+            if (receipt.Cases.FindLastIndex(matches) != first)
+            {
+                reasons.Add("Required invocation control is repeated: " + controlId);
+                continue;
+            }
+            var control = receipt.Cases[first];
+            if (control.Workload.Category != "control")
+            {
+                reasons.Add("Required invocation control has an invalid category: " + controlId);
+                continue;
+            }
+            var assessment = Assess(receipt, control, completeCampaign);
             if (assessment.Status != "Control") { reasons.Add("Invocation control did not qualify: " + controlId); continue; }
             if (!ComparisonPolicy.RequiresControlFloor(receipt.Lane)) continue;
             for (var i = 0; i < statistics.Count && i < assessment.Sessions.Length; i++)

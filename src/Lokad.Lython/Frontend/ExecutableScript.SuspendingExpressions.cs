@@ -49,8 +49,10 @@ internal sealed partial class ExecutableScript
                 return block;
             }
 
-            EmitOperation(new ExecutableStartCall(call.Arguments.Count,
-                call.Arguments.Count(a => a.Form.Kind is CallArgumentKind.Positional or CallArgumentKind.StarredList) == 1), call.Span, block);
+            // The parser puts positional and starred-list arguments before keywords.
+            var deferSingleStar = call.Arguments[0].Kind == CallArgumentKind.StarredList &&
+                (call.Arguments.Count == 1 || call.Arguments[1].Kind is CallArgumentKind.Keyword or CallArgumentKind.StarredDictionary);
+            EmitOperation(new ExecutableStartCall(call.Arguments.Count, deferSingleStar), call.Span, block);
             foreach (var argument in call.Arguments)
             {
                 block = CompileExpression(argument.Expression, block);

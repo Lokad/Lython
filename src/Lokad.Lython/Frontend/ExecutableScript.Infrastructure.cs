@@ -213,17 +213,17 @@ internal sealed partial class ExecutableScript
             return _lookupCacheCount++;
         }
 
-        private int InternCallSite(CallExpressionSyntax call, bool hasReceiver)
+        private int InternCallSite(CallExpressionSyntax call, MemberExpressionSyntax? member)
         {
             System.Diagnostics.Debug.Assert(call.OrdinaryPositionalCount >= 0);
             var count = call.Arguments.Count;
             var forms = call.OrdinaryPositionalCount == count
                 ? null : call.Arguments.Select(static argument => argument.Form).ToArray();
-            var formatKeywords = forms is not null && call.Target is MemberExpressionSyntax { MemberName: "format" }
+            var formatKeywords = forms is not null && member is { MemberName: "format" }
                 ? PrepareFormatKeywordIndices(forms, call.OrdinaryPositionalCount, call.Span) : null;
             _buffers.CallSites.Add(formatKeywords is null
-                ? new ExecutableCallSite(count, forms, call.Target.Span, call.Span, hasReceiver)
-                : new ExecutableNamedFormatCallSite(count, forms!, call.Target.Span, call.Span, hasReceiver, formatKeywords));
+                ? new ExecutableCallSite(count, forms, call.Target.Span, call.Span, member is not null)
+                : new ExecutableNamedFormatCallSite(count, forms!, call.Target.Span, call.Span, true, formatKeywords));
             return _buffers.CallSites.Count - 1;
         }
 

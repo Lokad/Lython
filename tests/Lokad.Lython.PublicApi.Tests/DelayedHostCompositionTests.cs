@@ -260,6 +260,34 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task CounterTotalUsesSumSemanticsAndAwaitsAddition()
+    {
+        await AssertAsyncMatchesSync("""
+            from collections import Counter
+
+            class Term:
+                def __radd__(self, total):
+                    with open('/r.txt') as source:
+                        return total + int(next(source))
+
+            class MutatingTerm:
+                def __radd__(self, total):
+                    changing['new'] = 1
+                    return total
+
+            changing = Counter(first=MutatingTerm(), second=2)
+            changed = False
+            try:
+                changing.total()
+            except RuntimeError:
+                changed = True
+
+            compensated = Counter(a=1e16, b=1.0, c=-1e16).total()
+            return (compensated == 1.0 and changed and Counter(a=Term(), b=2).total() == 5)
+            """, true);
+    }
+
+    [Fact]
     public async Task DefaultDictFromSuspendingPairsComposes()
     {
         await AssertAsyncMatchesSync(

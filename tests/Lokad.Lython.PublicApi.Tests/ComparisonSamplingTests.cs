@@ -439,6 +439,24 @@ public sealed class ComparisonSamplingTests
         Assert.DoesNotContain("overall speedup: 2", report);
     }
 
+    [Theory]
+    [InlineData(true, "is repeated")]
+    [InlineData(false, "has an invalid category")]
+    public async Task InvalidInvocationControlProducesADiagnosticReportWithoutRatios(bool repeated, string reason)
+    {
+        var receipt = await ReceiptAsync();
+        var control = receipt.Cases[0];
+        if (repeated) receipt.Cases.Insert(1, control);
+        else control.Workload = control.Workload with { Category = "invalid control" };
+
+        var report = ComparisonReportCommand.Render(receipt, "test");
+
+        Assert.Contains("Partial or invalid evidence", report);
+        Assert.Contains($"Required invocation control {reason}: control.empty.control", report);
+        Assert.DoesNotContain("| Qualified |", report);
+        Assert.DoesNotContain("2.000 [2.000, 2.000]", report);
+    }
+
     [Fact]
     public void ReportIdentifiesTheParsedReceiptAndPreservesIt()
     {

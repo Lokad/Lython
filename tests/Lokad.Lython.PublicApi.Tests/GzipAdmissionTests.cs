@@ -5,6 +5,41 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class GzipAdmissionTests
 {
     [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task ValidatedEofReleasesInflateWindowBeforeTheReaderCloses(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import gzip, io, sys
+            data = bytes.fromhex('1F8B08000000000002FFCB48CDC9C9070086A6103605000000')
+            source = io.BytesIO(data)
+            reader = gzip.GzipFile(fileobj=source)
+            assert reader.read() == b'hello'
+            assert reader.read() == b''
+            assert reader.tell() == 5
+            assert not reader.closed
+            sys.stdout.write('before')
+            reader.close()
+            sys.stdout.write('after')
+            assert reader.closed
+            assert not source.closed
+            """);
+        Assert.True(script.IsValid, string.Join(" | ", script.Diagnostics));
+        var budget = new LythonMemoryBudget(512 * 1024);
+        var observed = new List<long>();
+        var host = new MockLythonHost { OnStandardOutputWrite = () => observed.Add(budget.ReservedBytes) };
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal("beforeafter", result.StandardOutput);
+            Assert.Equal(2, observed.Count);
+            // Both samples follow valid EOF. Closing should no longer return an inflate window.
+            Assert.InRange(observed[0] - observed[1], -1024, 1024);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
     [InlineData("gzip.compress(b'payload',mtime=0)")]
     [InlineData("gzip.decompress(data)")]
     public async Task BulkNativeStorageRefusalIsTerminalAndReturnsAllowance(string expression)

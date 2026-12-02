@@ -70,7 +70,7 @@ internal sealed class PyDefaultDict : IEnumerable<KeyValuePair<object, object>>,
             return value;
         }
 
-        return PublishFactoryValue(key, RequireFactory(key, span).Invoke([], span, context), context, span);
+        return PublishFactoryValue(key, RequireFactory(key, context, span).Invoke([], span, context), context, span);
     }
 
     internal async ValueTask<object> GetOrCreateAsync(object key, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
@@ -80,17 +80,17 @@ internal sealed class PyDefaultDict : IEnumerable<KeyValuePair<object, object>>,
         var (found, value) = await _items.TryGetKeyAsync(key, context, span).ConfigureAwait(false);
         if (found) return value;
 
-        var created = await RequireFactory(key, span).InvokeAsync([], span, context).ConfigureAwait(false);
+        var created = await RequireFactory(key, context, span).InvokeAsync([], span, context).ConfigureAwait(false);
         using var ambient = PyStructuralGuard.PushAmbient(context, span);
         return PublishFactoryValue(key, created, context, span);
     }
 
-    private LythonRuntime.ICallable RequireFactory(object key, LythonSourceSpan span)
+    private LythonRuntime.ICallable RequireFactory(object key, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
         => DefaultFactory switch
         {
             PyNone => throw RuntimeErrors.MissingKey(key, span),
             LythonRuntime.ICallable callable => callable,
-            _ => throw new LythonRuntimeException("TypeError", "defaultdict default_factory must be callable or None.", span),
+            _ => throw LythonRuntime.NotCallableError(DefaultFactory, context, span),
         };
 
     private object PublishFactoryValue(object key, object value, LythonRuntime.ExecutionContext context, LythonSourceSpan span)
@@ -163,7 +163,7 @@ internal sealed class PyDefaultDict : IEnumerable<KeyValuePair<object, object>>,
             return false;
         }
 
-        DefaultFactory = ValidateDefaultFactory(value);
+        DefaultFactory = value;
         return true;
     }
 

@@ -9,6 +9,20 @@ namespace Lokad.Lython.Tests;
 
 public sealed class FormatProtocolBoundaryTests
 {
+    [Theory]
+    [InlineData("'{name}'.format", 0)]
+    [InlineData("('{name}'.format)", 1)]
+    [InlineData("( '{name}'.format )", 2)]
+    public void NamedFormatUsesPreparedIndicesForGroupedTargets(string target, int start)
+    {
+        var frontend = LythonFrontend.Compile(target + "(name=7)");
+        Assert.Empty(frontend.Diagnostics);
+        var code = ExecutableScript.Compile(frontend.Script!).EntryPoint;
+        var site = Assert.IsType<ExecutableNamedFormatCallSite>(Assert.Single(code.CallSites));
+        Assert.True(site.HasReceiver);
+        Assert.Equal(0, site.KeywordIndices["name"]);
+        Assert.Equal(new LythonSourceSpan(start, target.Length - start, 1, start + 1), site.TargetSpan);
+    }
 
     public static TheoryData<string, string, bool, bool> Programs => new()
     {

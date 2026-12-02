@@ -84,7 +84,7 @@ internal static class ComparisonReportCommand
         var exclusions = new List<string>();
         foreach (var row in receipt.Cases)
         {
-            var assessment = QualificationEvidence.Assess(receipt, row);
+            var assessment = QualificationEvidence.Assess(receipt, row, complete);
             if (assessment.Sessions.Length == 0)
                 builder.AppendLine($"| {Escape(row.Workload.Id)} | {Escape(row.Workload.Category)} | {Escape(row.Workload.Scale)} | — | {Escape(row.State)} | — | — | — | — |");
             for (var i = 0; i < assessment.Sessions.Length; i++)

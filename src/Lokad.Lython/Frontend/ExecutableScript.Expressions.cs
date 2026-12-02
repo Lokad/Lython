@@ -347,8 +347,8 @@ internal sealed partial class ExecutableScript
             var callTarget = call.Target;
             while (callTarget is ParenthesizedExpressionSyntax parenthesized)
                 callTarget = parenthesized.Inner;
-            var hasReceiver = callTarget is MemberExpressionSyntax;
-            if (callTarget is MemberExpressionSyntax member)
+            var member = callTarget as MemberExpressionSyntax;
+            if (member is not null)
             {
                 exitBlock = CompileExpression(member.Target, exitBlock);
                 var nameIndex = InternName(member.MemberName);
@@ -368,7 +368,7 @@ internal sealed partial class ExecutableScript
                     exitBlock = CompileExpression(argument.Expression, exitBlock);
             }
 
-            AddInstruction(exitBlock, ExecutableInstruction.Call(InternCallSite(call, hasReceiver), call.Span));
+            AddInstruction(exitBlock, ExecutableInstruction.Call(InternCallSite(call, member), call.Span));
             return exitBlock;
         }
 

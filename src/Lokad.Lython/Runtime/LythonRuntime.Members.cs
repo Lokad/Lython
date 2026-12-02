@@ -3417,16 +3417,17 @@ internal sealed partial class LythonRuntime
                 }, CounterGetSignature),
                 "update" => new CounterUpdateCallable(counter, subtract: false),
                 "subtract" => new CounterUpdateCallable(counter, subtract: true),
-                "total" => BoundCallable.CreateNoArguments(counter, "Counter.total", static (receiver, span, context) =>
-                {
-                    object total = BigInteger.Zero;
-                    foreach (var pair in receiver.Items)
+                "total" => BoundCallable.CreateNoArguments(counter, "Counter.total",
+                    static (receiver, span, context) =>
                     {
-                        total = AddCounterCounts(total,ExpectCounterCount(pair.Value, span),span,context.MemoryGovernor,context);
-                    }
-
-                    return total;
-                }),
+                        using var view = context.MemoryGovernor.ReserveTemporary(64L, span);
+                        return Sum(new DictValuesView(receiver.InnerDict), BigInteger.Zero, span, context);
+                    },
+                    static async (receiver, span, context) =>
+                    {
+                        using var view = context.MemoryGovernor.ReserveTemporary(64L, span);
+                        return await SumAsync(new DictValuesView(receiver.InnerDict), BigInteger.Zero, span, context).ConfigureAwait(false);
+                    }),
                 "most_common" => BoundCallable.Create(
                     (arguments, span, context) => CounterMostCommonAsync(counter, arguments, span, context, false).GetAwaiter().GetResult(),
                     CounterMostCommonSignature,

@@ -110,9 +110,16 @@ internal sealed partial class LythonRuntime
             {
                 _cursor = null;
                 _pending.Release(); _output.Release();
-                _services.MemoryGovernor.Release(_window.Length);
-                _window = []; _windowLength = _windowPosition = 0;
+                ReleaseReadWindow();
             }
+        }
+
+        private void ReleaseReadWindow()
+        {
+            var bytes = _window.Length;
+            _window = [];
+            _windowLength = _windowPosition = 0;
+            _services.MemoryGovernor.Release(bytes);
         }
 
         private void RetireLocalStorage()

@@ -12,7 +12,13 @@ internal sealed partial class LythonRuntime
         {
             _cursor ??= new GzipStreamCursor(this);
             var magic = await _cursor.TakeAsync(2, exact: false, span, asynchronous).ConfigureAwait(false);
-            if (magic.Length == 0) { _eof = true; return false; }
+            if (magic.Length == 0)
+            {
+                _eof = true;
+                _cursor = null;
+                ReleaseReadWindow();
+                return false;
+            }
             if (magic.Length != 2 || magic[0] != 31 || magic[1] != 139)
                 throw BadGzip("Not a gzipped file", span);
             var header = await _cursor.TakeAsync(8, exact: true, span, asynchronous).ConfigureAwait(false);

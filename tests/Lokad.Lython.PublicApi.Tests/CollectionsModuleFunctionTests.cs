@@ -63,6 +63,39 @@ __lython_file.close()
     }
 
     [Fact]
+    public async Task DefaultDictFactoryAssignmentDefersCallabilityCheckToMiss()
+    {
+        var script = new LythonEngine(Utf8RegexProvider.Instance).Compile("""
+            from collections import defaultdict
+
+            d = defaultdict(list, present=9)
+            d.default_factory = 42
+            assert d['present'] == 9 and d.get('missing') is None
+            try:
+                d['missing']
+            except TypeError as error:
+                assert str(error) == "'int' object is not callable"
+            else:
+                assert False
+
+            try:
+                d.copy()
+            except TypeError:
+                return d.default_factory == 42 and list(d) == ['present']
+            return False
+            """);
+        Assert.True(script.IsValid, string.Join("|", script.Diagnostics.Select(d => d.Message)));
+
+        using var sync = script.Run(new MockLythonHost());
+        Assert.True(sync.Success, sync.Failure?.Message);
+        Assert.Equal(true, sync.ReturnValue);
+
+        using var asynchronous = await script.RunAsync(new MockLythonHost());
+        Assert.True(asynchronous.Success, asynchronous.Failure?.Message);
+        Assert.Equal(true, asynchronous.ReturnValue);
+    }
+
+    [Fact]
     public void Collections_Counter_HasDirectCoverage()
     {
         var host = new MockLythonHost();
