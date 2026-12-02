@@ -43,9 +43,7 @@ internal static partial class StaticAbstractInterpreter
 
                 // The first iterator is already acquired. A known empty
                 // immutable source cannot expose the deferred body later.
-                if (StaticAbstractValueResolver.TryResolve(clause.Iterable, comprehensionBindings, out var firstIterable) &&
-                    !AbstractState.ContainsMutableCollectionFacts(firstIterable, comprehensionBindings.AnalysisContext) &&
-                    StaticAbstractFacts.TryGetTruthiness(firstIterable, out var firstHasItems) && !firstHasItems)
+                if (StaticIterationDiagnostics.IsKnownEmptyIterable(clause.Iterable, comprehensionBindings, requireImmutable: true))
                 {
                     reachable = false;
                     return comprehensionBindings;

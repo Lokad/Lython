@@ -104,6 +104,11 @@ internal static partial class StaticAbstractInterpreter
             {
                 AnalyzeExpression(forStatement.Iterable, diagnostics, bindings);
                 StaticIterationDiagnostics.AnalyzeLoopTarget(forStatement.Target, forStatement.Iterable, forStatement.Span, diagnostics, bindings);
+                if (StaticIterationDiagnostics.IsKnownEmptyIterable(forStatement.Iterable, bindings))
+                {
+                    if (forStatement.ElseStatements is { } emptyElse) AnalyzeStatements(emptyElse, diagnostics, bindings);
+                    return;
+                }
                 var forBodyBindings = bindings.Clone();
                 StaticBindingEngine.BindLoopTargetFromIterable(forStatement.Target, forStatement.Iterable, forBodyBindings);
                 AnalyzeStatements(forStatement.Body, diagnostics, forBodyBindings);

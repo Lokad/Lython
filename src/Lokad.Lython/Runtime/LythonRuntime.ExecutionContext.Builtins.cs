@@ -127,7 +127,7 @@ internal sealed partial class LythonRuntime
                 entries[ExecutionState.GetBuiltinSlot("sum")] = SharedSum;
                 entries[ExecutionState.GetBuiltinSlot("abs")] = SharedAbs;
                 entries[ExecutionState.GetBuiltinSlot("pow")] = BuiltinCallable.Create("pow", Pow, PowAsync, ["base", "exp", "mod"], requiredCount: 2);
-                entries[ExecutionState.GetBuiltinSlot("round")] = BuiltinCallable.Create("round", Round, ["number", "ndigits"], requiredCount: 1);
+                entries[ExecutionState.GetBuiltinSlot("round")] = BuiltinCallable.Create("round", Round, RoundAsync, ["number", "ndigits"], requiredCount: 1);
                 entries[ExecutionState.GetBuiltinSlot("divmod")] = BuiltinCallable.Create("divmod", DivMod, DivModAsync, ["a", "b"]);
                 entries[ExecutionState.GetBuiltinSlot("bin")] = BuiltinCallable.Create("bin", Bin, ["number"]);
                 entries[ExecutionState.GetBuiltinSlot("oct")] = BuiltinCallable.Create("oct", Oct, ["number"]);

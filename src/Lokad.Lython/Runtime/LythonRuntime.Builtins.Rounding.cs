@@ -7,34 +7,46 @@ namespace Lokad.Lython.Runtime;
 internal sealed partial class LythonRuntime
 {
     private static object Round(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => RoundCoreAsync(arguments, span, context, false).GetAwaiter().GetResult();
+
+    private static ValueTask<object> RoundAsync(object[] arguments, LythonSourceSpan span, ExecutionContext context)
+        => RoundCoreAsync(arguments, span, context, true);
+
+    private static async ValueTask<object> RoundCoreAsync(object[] arguments, LythonSourceSpan span,
+        ExecutionContext context, bool asynchronous)
     {
         if (arguments.Length is < 1 or > 2)
         {
             throw new LythonRuntimeException("TypeError", "round(number[, ndigits]) expects one or two arguments.", span);
         }
 
+        var number = arguments[0];
         var hasDigits = arguments.Length == 2 && arguments[1] is not PyNone;
 
         // User-defined __round__ takes precedence like CPython, receiving
         // ndigits untouched when present; anything it resolves to is called.
-        if (arguments[0] is PyInstance roundInstance &&
-            roundInstance.TryGetAttribute("__round__", context, span, out var roundMember))
+        if (number is PyInstance roundInstance &&
+            roundInstance.Type.TryLookupInMro("__round__", 0, out var roundSlot, out _))
         {
-            if (roundMember is not ICallable roundCallable)
-            {
-                throw new LythonRuntimeException("TypeError", "'" + UnboundTypeMethod.PythonTypeName(roundMember, context) + "' object is not callable", span);
-            }
+            var roundMember = asynchronous
+                ? await PyAttributeLookup.BindForInstanceAsync(roundInstance, roundSlot, context, span).ConfigureAwait(false)
+                : PyAttributeLookup.BindForInstance(roundInstance, roundSlot, context, span);
 
-            return hasDigits
-                ? CallableInvocation.InvokeUnary(roundCallable, arguments[1], span, context)
-                : roundCallable.Invoke([], span, context);
+            if (asynchronous)
+                return await (hasDigits ? CallableInvocation.InvokeUnaryAsync(roundMember, arguments[1], span, context)
+                    : CallableInvocation.InvokeAsync(roundMember, [], span, context)).ConfigureAwait(false);
+            return hasDigits ? CallableInvocation.InvokeUnary(roundMember, arguments[1], span, context)
+                : CallableInvocation.Invoke(roundMember, [], span, context);
         }
+
+        if (number is not (bool or BigInteger or double or PyDecimal))
+            throw RuntimeErrors.Type($"type {RuntimeErrors.DatetimeQualifiedTypeName(number, context)} doesn't define __round__ method", span);
 
         int? digits = null;
         if (hasDigits)
         {
-            var coercedDigits = CoerceIndexProtocol(arguments[1], context, span);
-            if (!PyNumberOps.TryAsInteger(coercedDigits, out var digitsValue))
+            var coercedDigits = await CoerceTypeIndexAsync(arguments[1], context, span, asynchronous).ConfigureAwait(false);
+            if (coercedDigits is null || !PyNumberOps.TryAsInteger(coercedDigits, out var digitsValue))
             {
                 throw new LythonRuntimeException("TypeError", "'" + RuntimeErrors.DatetimeQualifiedTypeName(arguments[1], context) + "' object cannot be interpreted as an integer", span);
             }
@@ -42,15 +54,15 @@ internal sealed partial class LythonRuntime
             digits = ToInt32(digitsValue, "round(number[, ndigits])", span);
         }
 
-        if (arguments[0] is BigInteger && (digits is null || digits >= 0)) return arguments[0];
+        if (number is BigInteger && (digits is null || digits >= 0)) return number;
 
-        var rounded = arguments[0] switch
+        var rounded = number switch
         {
             bool boolean => RoundInteger(boolean ? BigInteger.One : BigInteger.Zero, digits, span),
             BigInteger integer => RoundInteger(integer, digits, span),
             double floating => RoundFloat(floating, digits, span),
             PyDecimal decimalValue => RoundDecimal(decimalValue, digits, context, span),
-            _ => throw new LythonRuntimeException("TypeError", $"type {RuntimeErrors.DatetimeQualifiedTypeName(arguments[0], context)} doesn't define __round__ method", span)
+            _ => throw new System.Diagnostics.UnreachableException()
         };
 
         // Decimal rounding creates a result; keep its ownership through projection.

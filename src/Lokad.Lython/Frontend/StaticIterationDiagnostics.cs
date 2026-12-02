@@ -2,6 +2,15 @@ namespace Lokad.Lython.Frontend;
 
 internal static class StaticIterationDiagnostics
 {
+    internal static bool IsKnownEmptyIterable(ExpressionSyntax expression, AbstractState bindings, bool requireImmutable = false)
+    {
+        return StaticAbstractValueResolver.TryResolve(expression, bindings, out var value) &&
+            value.Kind is (AbstractValueKind.String or AbstractValueKind.Bytes or AbstractValueKind.Tuple or
+                AbstractValueKind.List or AbstractValueKind.Set or AbstractValueKind.Dict) &&
+            (!requireImmutable || !AbstractState.ContainsMutableCollectionFacts(value, bindings.AnalysisContext)) &&
+            StaticAbstractFacts.TryGetTruthiness(value, out var hasItems) && !hasItems;
+    }
+
     public static void AnalyzeLoopTarget(
         LoopTargetSyntax target,
         ExpressionSyntax iterableExpression,

@@ -53,7 +53,7 @@ internal sealed partial class LythonRuntime
                 services.CheckExecution(span);
                 return result;
             }
-            catch { result.ReleaseFailedConstruction(); throw; }
+            catch { result.DiscardUnpublishedStorage(); throw; }
         }
 
         internal long OwnedBytes => ShellBytes + (long)_buffer.Length * sizeof(int);
@@ -326,9 +326,16 @@ internal sealed partial class LythonRuntime
             return PyNone.Instance;
         }
 
-        // Used only before fresh registration, when constructor validation or
-        // initial storage allocation fails and no guest can retain this object.
-        internal void ReleaseFailedConstruction() => _services.MemoryGovernor.Release(OwnedBytes);
+        // The entire stream is private. Retire its references before refunding the shell and backing.
+        internal void DiscardUnpublishedStorage()
+        {
+            var bytes = OwnedBytes;
+            _buffer = [];
+            _borrowedText = null;
+            _length = 0;
+            _closed = true;
+            _services.MemoryGovernor.Release(bytes);
+        }
         internal void RewindInitialValue() => _position = 0;
         public object Enter() { EnsureOpen(_creationSpan); return this; }
         public bool Exit(object exceptionType, object exceptionValue, object traceback) { Close(); return false; }

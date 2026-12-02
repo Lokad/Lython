@@ -54,7 +54,7 @@ internal sealed partial class LythonRuntime
                 if (initial is PyString initialText) result.Write(initialText, span);
                 result.RewindInitialValue();
             }
-            catch { result.ReleaseFailedConstruction(); throw; }
+            catch { result.DiscardUnpublishedStorage(); throw; }
             return result;
         }
         public bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)

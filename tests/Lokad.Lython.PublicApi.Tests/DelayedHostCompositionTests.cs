@@ -257,6 +257,47 @@ public sealed class DelayedHostCompositionTests
     }
 
     [Fact]
+    public async Task RoundDispatchAwaitsTypeSlotAndNativeDigits()
+    {
+        await AssertAsyncMatchesSync("""
+            calls = []
+
+            class Digits:
+                def __index__(self):
+                    calls.append('index')
+                    with open('/r.txt') as source:
+                        return int(next(source))
+
+            class Rounder:
+                @property
+                def __round__(self):
+                    with open('/r.txt') as source:
+                        label = next(source).strip()
+                    return lambda *arguments: label + ':' + str(len(arguments))
+
+            class Base:
+                def __round__(self): return 'type slot'
+
+            class Plain: pass
+
+            digits = Digits()
+            x = Base()
+            x.__round__ = lambda: 'instance shadow'
+            assert round(x) == 'type slot'
+            assert round(Rounder(), None) == '3:0'
+            assert round(Rounder(), digits) == '3:1'
+            try:
+                round(Plain(), digits)
+            except TypeError:
+                assert calls == []
+            else:
+                assert False
+            assert round(1.23456, digits) == 1.235
+            return calls == ['index']
+            """, true);
+    }
+
+    [Fact]
     public async Task GenexpOuterSuspendsPerPull()
     {
         await AssertAsyncMatchesSync(

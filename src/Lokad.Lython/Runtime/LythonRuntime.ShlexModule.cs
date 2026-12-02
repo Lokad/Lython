@@ -94,22 +94,50 @@ internal sealed partial class LythonRuntime
         {
             if (arguments[0] is PyNone) throw new LythonRuntimeException("ValueError", "s argument must not be None", span);
             var input = RequireString(arguments[0], "shlex.split", span);
-            using var storage = context.MemoryGovernor.ReserveTemporary(LexerStorageBytes, span);
-            var lexer = new ShlexLexer(CreateLexerStream(input, context, span), PyNone.Instance, arguments.Length < 3 ? true : arguments[2], context, span);
-            await lexer.InitializeAsync(false, span, asynchronous).ConfigureAwait(false);
-            lexer.WhitespaceSplit = true;
-            if (arguments.Length < 2 || !await lexer.TruthAsync(arguments[1], span, asynchronous).ConfigureAwait(false)) lexer.Commenters = PyString.Empty;
-            var result = new PyList(0, context.MemoryGovernor, span);
-            if (asynchronous)
+            var governor = context.MemoryGovernor;
+            PyList? result = null;
+            long tokenBytes = 0;
+            try
             {
-                while (await lexer.TryMoveNextAsync().ConfigureAwait(false) is { HasValue: true } token)
-                    result.Add(token.Value);
+                using (governor.ReserveTemporary(LexerStorageBytes, span))
+                {
+                    var stream = StringIOObject.FromBorrowedText(input, context.State, span);
+                    try
+                    {
+                        var lexer = new ShlexLexer(stream, PyNone.Instance, arguments.Length < 3 ? true : arguments[2], context, span);
+                        await lexer.InitializeAsync(false, span, asynchronous).ConfigureAwait(false);
+                        lexer.WhitespaceSplit = true;
+                        if (arguments.Length < 2 || !await lexer.TruthAsync(arguments[1], span, asynchronous).ConfigureAwait(false)) lexer.Commenters = PyString.Empty;
+                        result = new PyList(0, governor, span);
+                        if (asynchronous)
+                        {
+                            while (await lexer.TryMoveNextAsync().ConfigureAwait(false) is { HasValue: true } token)
+                                AddToken(result, token.Value);
+                        }
+                        else
+                        {
+                            foreach (var token in lexer.Iterate()) AddToken(result, token);
+                        }
+                    }
+                    finally { stream.DiscardUnpublishedStorage(); }
+                }
+                context.CheckExecution(span);
+                return result;
             }
-            else
+            catch
             {
-                foreach (var token in lexer.Iterate()) result.Add(token);
+                try { result?.DiscardUnpublishedStorage(); }
+                finally { governor.Release(tokenBytes); }
+                throw;
             }
-            return result;
+
+            void AddToken(PyList target, object token)
+            {
+                // This private lexer never exposes tokens to callbacks or aliases them to the input.
+                if (token is PyString text && ReferenceEquals(text.OwnerMemoryGovernor, governor))
+                    tokenBytes = checked(tokenBytes + text.CommittedOwnedBytes);
+                target.Add(token);
+            }
         }
 
         private static object CreateLexer(object[] arguments, LythonSourceSpan span, ExecutionContext context)
