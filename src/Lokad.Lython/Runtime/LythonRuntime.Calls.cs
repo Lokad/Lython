@@ -345,6 +345,7 @@ internal sealed partial class LythonRuntime
             [ModuleException("decimal", "DivisionImpossible")] = [ModuleException("decimal", "InvalidOperation")],
             [ModuleException("gzip", "BadGzipFile")] = [BuiltinException("OSError")],
             [ModuleException("struct", "error")] = [BuiltinException("Exception")],
+            [ModuleException("binascii", "Error")] = [BuiltinException("ValueError")],
             [ModuleException("zlib", "error")] = [BuiltinException("Exception")],
             [ModuleException("xml.etree.ElementTree", "ParseError")] = [BuiltinException("SyntaxError")],
             [ModuleException("json", "JSONDecodeError")] = [BuiltinException("ValueError")],

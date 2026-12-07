@@ -36,6 +36,8 @@ internal sealed partial class LythonRuntime
             LythonCallableSignature.Create("Element.find", ["path", "namespaces"], requiredCount: 1);
         private static readonly LythonCallableSignature FindAllSignature =
             LythonCallableSignature.Create("Element.findall", ["path", "namespaces"], requiredCount: 1);
+        private static readonly LythonCallableSignature FindTextSignature =
+            LythonCallableSignature.Create("Element.findtext", ["path", "default", "namespaces"], requiredCount: 1);
         private static readonly LythonCallableSignature IterSignature =
             LythonCallableSignature.Create("Element.iter", ["tag"], requiredCount: 0);
         private const int MaximumDepth = 1024;
@@ -386,15 +388,18 @@ internal sealed partial class LythonRuntime
                         DictMembers.Get(Attributes, args[0], args.Length > 1 ? args[1] : PyNone.Instance, span, context), GetSignature,
                         (args, span, context) => DictMembers.GetAsync(Attributes, args[0],
                             args.Length > 1 ? args[1] : PyNone.Instance, span, context)),
-                    "find" => BoundCallable.Create((args, span, context) => Select(args, context, span, false), FindSignature),
-                    "findall" => BoundCallable.Create((args, span, context) => Select(args, context, span, true), FindAllSignature),
+                    "find" => BoundCallable.Create((args, span, context) =>
+                        Select(args[0], args.Length > 1 ? args[1] : null, context, span, all: false), FindSignature),
+                    "findall" => BoundCallable.Create((args, span, context) =>
+                        Select(args[0], args.Length > 1 ? args[1] : null, context, span, all: true), FindAllSignature),
+                    "findtext" => BoundCallable.Create(FindText, FindTextSignature),
                     "iter" => BoundCallable.Create((args, span, context) =>
                         new TreeIterator(this, args.Length == 0 ? PyNone.Instance : args[0], false, context, span), IterSignature),
                     "itertext" => BoundCallable.CreateNoArguments(this, "Element.itertext", static (receiver, span, context) =>
                         new TreeIterator(receiver, PyNone.Instance, true, context, span)),
                     "clear" => BoundCallable.CreateNoArguments(this, "Element.clear", static (receiver, span, context) => receiver.Clear(context, span)),
                     "append" or "extend" or "insert" or "remove" or "set" or
-                    "keys" or "items" or "findtext" or "iterfind" or "makeelement" =>
+                    "keys" or "items" or "iterfind" or "makeelement" =>
                         BoundCallable.Create((_, span, _) => throw new LythonRuntimeException("NotImplementedError",
                             "Element." + name + " is not supported.", span), "Element." + name),
                     _ => MissingMemberValue.Instance,
@@ -419,13 +424,20 @@ internal sealed partial class LythonRuntime
                 return PyNone.Instance;
             }
 
-            private object Select(object[] args, ExecutionContext context, LythonSourceSpan span, bool all)
+            private object FindText(object[] args, LythonSourceSpan span, ExecutionContext context)
+            {
+                if (Select(args[0], args.Length > 2 ? args[2] : null, context, span, all: false) is Element first)
+                    return first.Text is PyNone ? PyString.Empty : first.Text;
+                return args.Length > 1 ? args[1] : PyNone.Instance;
+            }
+
+            private object Select(object pathValue, object? namespaceValue, ExecutionContext context, LythonSourceSpan span, bool all)
             {
                 context.CheckExecution(span);
-                if (!PyStringOps.TryAsString(args[0], out var path))
+                if (!PyStringOps.TryAsString(pathValue, out var path))
                     throw RuntimeErrors.Type("Element path expects a string.", span);
-                var namespaces = args.Length > 1 && args[1] is not PyNone ? args[1] as PyDict : null;
-                if (args.Length > 1 && args[1] is not PyNone && namespaces is null)
+                var namespaces = namespaceValue as PyDict;
+                if (namespaceValue is not (null or PyNone) && namespaces is null)
                     throw RuntimeErrors.Type("Element namespaces must be a dict or None.", span);
                 // UTF-8 byte length bounds the UTF-16 units and the parser's
                 // temporary representations before either is allocated.

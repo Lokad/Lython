@@ -27,6 +27,59 @@ public sealed class MembershipTypeSlotDelayedTests
         print('x' in Container())
         """;
 
+    private const string GeneratorSource = """
+        class Item:
+            def __eq__(self, other):
+                with open('/equal') as marker:
+                    return marker.read() == other
+        def values():
+            with open('/pull') as marker:
+                marker.read()
+            yield Item()
+            yield 'remaining'
+        items = values()
+        print('match' in items, next(items))
+        """;
+
+    [Fact]
+    public async Task GeneratorMembershipAwaitsBothPullAndEquality()
+    {
+        using var script = new LythonEngine().Compile(GeneratorSource);
+        var host = new DelayedLythonHost();
+        host.SeedFile("/pull", "ready");
+        host.SeedFile("/equal", "match");
+
+        using var result = await script.RunAsync(host);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("True remaining\n", result.StandardOutput);
+        Assert.True(host.CompletedAsynchronously >= 2);
+    }
+
+    [Theory]
+    [InlineData("/pull")]
+    [InlineData("/equal")]
+    public async Task GeneratorMembershipJoinsCancelledHostWork(string path)
+    {
+        using var script = new LythonEngine().Compile(GeneratorSource);
+        var host = new DelayedLythonHost();
+        host.SeedFile("/pull", "ready");
+        host.SeedFile("/equal", "match");
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var started = host.PauseReadUntilCancellation(path);
+        var budget = new LythonMemoryBudget(256 * 1024);
+        var pending = script.RunAsync(host, new LythonRunOptions { CancellationToken = cancellation.Token, MemoryBudget = budget });
+        try { await started.WaitAsync(cancellation.Token); }
+        finally { cancellation.Cancel(); }
+
+        using (var result = await pending)
+        {
+            Assert.False(result.Success);
+            Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+            Assert.Empty(result.StandardOutput);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
     [Fact]
     public async Task DescriptorCallAndTruthAwaitWithoutOrdinaryLookup()
     {

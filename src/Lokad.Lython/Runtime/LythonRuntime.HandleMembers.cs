@@ -150,6 +150,9 @@ internal sealed partial class LythonRuntime
     {
         public static bool TryGetMember(HostTextInputHandle handle, string name, [MaybeNullWhen(false)] out object value)
         {
+            if (name is "__iter__" or "__next__")
+                return IteratorMembers.TryGetMember(handle, name, out value);
+
             value = name switch
             {
                 "read" => BoundCallable.CreateNoArguments(

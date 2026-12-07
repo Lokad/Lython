@@ -2,6 +2,53 @@ namespace Lokad.Lython.Frontend;
 
 internal static partial class StaticAbstractInterpreter
 {
+    private static bool ExecutesAtMostOnce(ExpressionSyntax iterable, AbstractState bindings)
+    {
+        while (iterable is ParenthesizedExpressionSyntax grouped) iterable = grouped.Inner;
+        return iterable is ListLiteralExpressionSyntax { Items: [{ IsUnpacking: false }] } or
+            SetLiteralExpressionSyntax { Items: [{ IsUnpacking: false }] } ||
+            StaticAbstractValueResolver.TryResolve(iterable, bindings, out var value) &&
+            value.Kind is AbstractValueKind.Tuple or AbstractValueKind.String or AbstractValueKind.Bytes &&
+            AbstractValue.TryGetExactSequenceLength(value, bindings.AnalysisContext, out var length) && length <= 1;
+    }
+
+    private static void WidenLoopEntry(IReadOnlyList<StatementSyntax> body, AbstractState bindings, ExpressionSyntax? condition = null)
+    {
+        // The first entry and a backedge share this body. Forget names that
+        // can be rebound on the backedge before checking either path.
+        var rebound = new HashSet<string>(StringComparer.Ordinal);
+        var token = bindings.AnalysisContext?.CancellationToken ?? default;
+        var trackShapes = bindings.HasTrackedCollectionShape;
+        var mayMutateCollections = false;
+        ScopeDirectiveFactsCollector.CollectReboundNames(body, rebound, trackShapes ? Observe : null, token);
+        if (condition is not null)
+        {
+            ScopeDirectiveFactsCollector.CollectExpressionBindings(condition, rebound);
+            mayMutateCollections |= trackShapes && ContainsCallOrYield(condition);
+        }
+        foreach (var name in rebound) bindings.BindUnknown(name);
+        if (mayMutateCollections) bindings.InvalidateCollectionFacts();
+
+        bool Observe(StatementSyntax statement)
+        {
+            // A call or indirect write may modify any alias of a known container.
+            if (!mayMutateCollections)
+                mayMutateCollections = StaticBindingEngine.AssignmentMayMutateCollections(statement) ||
+                    statement is ClassDefinitionStatementSyntax or WithStatementSyntax ||
+                    StatementSyntaxTraversal.EnumerateDirectExpressions(statement).Any(ContainsCallOrYield);
+            return true;
+        }
+
+        bool ContainsCallOrYield(ExpressionSyntax expression)
+        {
+            PythonTokenization.CheckCancellation(token, expression.Span.Start);
+            if (expression is CallExpressionSyntax or YieldExpressionSyntax) return true;
+            foreach (var child in ExpressionSyntaxTraversal.EnumerateChildren(expression))
+                if (ContainsCallOrYield(child)) return true;
+            return false;
+        }
+    }
+
     private static void AnalyzeStatement(
         StatementSyntax statement,
         List<LythonDiagnostic> diagnostics,
@@ -110,6 +157,8 @@ internal static partial class StaticAbstractInterpreter
                     return;
                 }
                 var forBodyBindings = bindings.Clone();
+                if (!ExecutesAtMostOnce(forStatement.Iterable, bindings))
+                    WidenLoopEntry(forStatement.Body, forBodyBindings);
                 StaticBindingEngine.BindLoopTargetFromIterable(forStatement.Target, forStatement.Iterable, forBodyBindings);
                 AnalyzeStatements(forStatement.Body, diagnostics, forBodyBindings);
                 bindings.JoinBranch(forBodyBindings);
@@ -128,6 +177,7 @@ internal static partial class StaticAbstractInterpreter
                 var whileBodyBindings = bindings.Clone();
                 if (!TryResolveConditionTruth(whileStatement.Condition, bindings, out var whileTruth) || whileTruth)
                 {
+                    WidenLoopEntry(whileStatement.Body, whileBodyBindings, whileStatement.Condition);
                     StaticConditionRefinements.Apply(whileStatement.Condition, assumedTruth: true, whileBodyBindings);
                     AnalyzeStatements(whileStatement.Body, diagnostics, whileBodyBindings);
                 }

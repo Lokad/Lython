@@ -5,6 +5,49 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class DecimalConversionBoundaryTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConstructorHasDecimalTypeIdentityAndSignalsMalformedText(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import decimal as d
+            from decimal import Decimal as D
+            value = D(' 1.25 ')
+            assert type(value) is D is d.Decimal
+            assert isinstance(value, D)
+            assert isinstance(value, (str, D))
+            assert not isinstance('1.25', D)
+
+            def ordinary(): pass
+            try: isinstance(value, ordinary)
+            except TypeError: print('not a type')
+
+            current = d.getcontext()
+            explicit = d.Context(prec=2)
+            assert str(D('1.250', context=explicit)) == '1.250'
+            try: D('bad')
+            except d.InvalidOperation as error:
+                assert error.args[0][0].__name__ == 'ConversionSyntax'
+                print('invalid')
+            assert current.flags[d.InvalidOperation] and not explicit.flags[d.InvalidOperation]
+            try: D('bad', context=explicit)
+            except d.InvalidOperation: print('explicit invalid')
+            assert explicit.flags[d.InvalidOperation]
+            try: D(object())
+            except TypeError: print('not a number')
+            explicit.clear_flags()
+            explicit.traps[d.InvalidOperation] = False
+            try: D('bad', context=explicit)
+            except NotImplementedError: print('nonfinite result')
+            assert explicit.flags[d.InvalidOperation]
+            """);
+        var host = new MockLythonHost();
+        using var result = asynchronous ? await script.RunAsync(host) : script.Run(host);
+        Assert.True(result.Success, $"{result.Failure?.ExceptionType}: {result.Failure?.Message} at {result.Failure?.Span}. {string.Join(" | ", result.Diagnostics)}");
+        Assert.Equal("not a type\ninvalid\nexplicit invalid\nnot a number\nnonfinite result\n", result.StandardOutput);
+    }
+
+    [Theory]
     [InlineData("c.create_decimal('1E-29')")]
     [InlineData("c.create_decimal('1.234567890123456789012345678901')")]
     [InlineData("c.create_decimal_from_float(0.0001)")]

@@ -11,13 +11,14 @@ imports. File, process and clock operations also require the corresponding host 
 | --- | --- |
 | `json` | `loads`, `dumps`, `load`, `dump`, decoder and encoder objects, incremental encoding, hooks and selected custom classes. `loads` accepts text or bytes with UTF-8/16/32 detection. `load` accepts text or binary readers. |
 | `csv` | `reader`, `DictReader`, `writer` and `DictWriter`, dialect options and quoted or multiline fields. Readers are single pass. Dialect registration, `Sniffer` and `field_size_limit` are unsupported. |
+| `base64`, `binascii` | Padded standard `b64encode` for bytes and permissive `b64decode` for bytes or ASCII text. Both return bytes. `binascii.Error` identifies malformed encoding. Alternate alphabets and strict decoding are unsupported. |
 | `re` | Python string patterns, matches, iteration, splitting and replacement through an explicitly supplied [provider](RUNTIME.md#regex-providers). |
 | `fnmatch`, `glob` | Native filename wildcard matching and mediated path enumeration. Both work without a regex provider. |
 | `shlex` | Splitting, quoting and lazy lexing of strings and authorized text streams. Supply source streams explicitly. Automatic source inclusion is unsupported. |
 | `difflib` | Sequence matching, line/context/unified and byte diffs, `Differ` and line-level `HtmlDiff`. `diff_bytes` passes non-ASCII bytes to custom diff functions as Latin-1 text. `HtmlDiff` requires `wrapcolumn=None` and `charjunk=None`. |
 | `textwrap`, `html` | Text dedent/indent and HTML escaping/unescaping. Text wrapping and HTML parsing are unsupported. |
 | `urllib`, `urllib.parse` | URL parsing, quoting, reassembly and query helpers. No network client. |
-| `xml`, `xml.etree`, `xml.etree.ElementTree` | `fromstring`, incremental `iterparse` with start/end events, element and attribute reads, relative child/descendant selection and tree iteration. Supports explicit namespace maps. |
+| `xml`, `xml.etree`, `xml.etree.ElementTree` | `fromstring`, incremental `iterparse` with start/end events, element and attribute reads, `find`/`findall`/`findtext`, and tree iteration. Supports relative child and descendant paths and explicit namespace maps. |
 | `struct` | Standard byte-order layouts, `pack`, `unpack`, `calcsize` and lazy `iter_unpack`. Native platform layouts are unsupported. |
 
 - **JSON.** `RunAsync` awaits supported hooks and stream protocols. Named tuples encode as
@@ -93,7 +94,7 @@ supported factories, getters and post-init callbacks.
 
 | Module | Supported use and limits |
 | --- | --- |
-| `sys` | Explicit arguments, mediated streams and contained runtime metadata. The host configures recursion depth. |
+| `sys` | Explicit arguments, mediated streams and contained runtime metadata. `stdin` shares a line cursor across `readline()` and iteration. The host configures recursion depth. |
 | `argparse` | Contained parsing, built-in actions and formatters, namespace and help/error output. Custom action hierarchies and formatter factories are unsupported. |
 | `importlib`, `importlib.util`, `pkgutil` | Contained discovery, spec and loader metadata, and lazy module/package enumeration. No unrestricted path search or arbitrary loader execution. |
 | `subprocess` | Buffered command execution through the host's subprocess runner, with captures, timeouts and checking helpers. |

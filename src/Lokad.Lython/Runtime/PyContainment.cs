@@ -56,6 +56,7 @@ internal static partial class PyContainment
             ChainMapValuesView chainValues => ContainsInChainMapValuesWithProtocols(chainValues, candidate, context, span),
             ChainMapItemsView chainItems => ContainsInChainMapItemsWithProtocols(chainItems, candidate, context, span),
             PyTuple tuple => ContainsInTupleWithProtocols(tuple, candidate, context, span),
+            IPyIteratorValue => ContainsInIteratorAsync(container, candidate, context, span, false).GetAwaiter().GetResult(),
             IEnumerable<object> sequence => ContainsInTypedSequenceWithProtocols(sequence, candidate, context, span),
             System.Collections.IEnumerable sequence => ContainsInUntypedSequenceWithProtocols(sequence, candidate, context, span),
             _ => throw RuntimeErrors.ArgumentNotIterable(container, span),
@@ -91,10 +92,29 @@ internal static partial class PyContainment
             ChainMapValuesView chainValues => ContainsInChainMapValuesWithProtocolsAsync(chainValues, candidate, context, span),
             ChainMapItemsView chainItems => ContainsInChainMapItemsWithProtocolsAsync(chainItems, candidate, context, span),
             PyTuple tuple => ContainsInTupleWithProtocolsAsync(tuple, candidate, context, span),
+            IPyIteratorValue => ContainsInIteratorAsync(container, candidate, context, span, true),
             IEnumerable<object> sequence => ContainsInTypedSequenceWithProtocolsAsync(sequence, candidate, context, span),
             System.Collections.IEnumerable sequence => ContainsInUntypedSequenceWithProtocolsAsync(sequence, candidate, context, span),
             _ => throw RuntimeErrors.ArgumentNotIterable(container, span),
         };
+    }
+
+    private static async ValueTask<bool> ContainsInIteratorAsync(object iterator, object candidate,
+        LythonRuntime.ExecutionContext context, LythonSourceSpan span, bool asynchronous)
+    {
+        // The cursor borrows the iterator. A successful search leaves it at the next item.
+        using var cursor = asynchronous
+            ? await PyIteration.Cursor.CreateAsync(iterator, span, context).ConfigureAwait(false)
+            : PyIteration.Cursor.Create(iterator, span, context);
+        while (true)
+        {
+            var next = asynchronous ? await cursor.TryMoveNextAsync().ConfigureAwait(false) : cursor.TryMoveNext();
+            if (!next.HasValue) return false;
+            var equal = asynchronous
+                ? await LythonRuntime.MembershipEqualsAsync(next.Value, candidate, context, span).ConfigureAwait(false)
+                : LythonRuntime.MembershipEquals(next.Value, candidate, context, span);
+            if (equal) return true;
+        }
     }
 
     // The shared store hashes even empty queries. Do not prehash structurally:

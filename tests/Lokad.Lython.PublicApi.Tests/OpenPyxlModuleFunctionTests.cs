@@ -471,7 +471,9 @@ __lython_file.close()
     public void OpenPyxlLoadWorkbook_UsesDate1904Epoch()
     {
         var host = new MockLythonHost();
-        host.SeedWorkbook("/date1904.xlsx", Date1904WorkbookBytes());
+        host.SeedWorkbook("/date1904.xlsx", DateSerialWorkbookBytes(date1904: true, """
+            <c r="A1" s="1"><v>1</v></c>
+            """));
 
         var result = new LythonEngine(Utf8RegexProvider.Instance).Run(
             """
@@ -493,6 +495,40 @@ wb.save("/copy.xlsx")
         var worksheetXml = WorkbookPartText(host.ReadWorkbook("/copy.xlsx"), "xl/worksheets/sheet1.xml");
         Assert.Contains("<workbookPr date1904=\"1\" />", workbookXml, StringComparison.Ordinal);
         Assert.Contains("<v>1</v>", worksheetXml, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false, 2958465)]
+    [InlineData(false, true, 2958465)]
+    [InlineData(true, false, 2957003)]
+    [InlineData(true, true, 2957003)]
+    public async Task OutOfRangeDateSerialIsAnErrorCell(bool date1904, bool asynchronous, int lastDateSerial)
+    {
+        var workbook = DateSerialWorkbookBytes(date1904, FormattableString.Invariant($"""
+            <c r="A1" s="1"><v>99999999</v></c>
+            <c r="B1" t="inlineStr"><is><t>ok</t></is></c>
+            <c r="C1" s="1"><v>{lastDateSerial}</v></c>
+            <c r="D1" s="1"><v>{lastDateSerial + 1}</v></c>
+            <c r="E1"><v>99999999</v></c>
+            """));
+        var engine = new LythonEngine();
+        using var compiled = engine.Compile("""
+            from openpyxl import load_workbook
+
+            sheet = load_workbook("/dates.xlsx").active
+            print(sheet["A1"].value, sheet["A1"].data_type, sheet["B1"].value)
+            print(sheet["C1"].value.isoformat(), sheet["C1"].data_type)
+            print(sheet["D1"].value, sheet["D1"].data_type, sheet["E1"].value, sheet["E1"].data_type)
+            """);
+        var syncHost = new MockLythonHost();
+        var asyncHost = new DelayedLythonHost();
+        if (asynchronous) asyncHost.SeedBytes("/dates.xlsx", workbook);
+        else syncHost.SeedWorkbook("/dates.xlsx", workbook);
+
+        using var result = asynchronous ? await compiled.RunAsync(asyncHost) : compiled.Run(syncHost);
+        Assert.True(result.Success, result.Failure?.Message ?? string.Join(" | ", result.Diagnostics.Select(d => d.Message)));
+        Assert.Equal("#VALUE! e ok\n9999-12-31 d\n#VALUE! e 99999999 n\n", result.StandardOutput);
+        if (asynchronous) Assert.True(asyncHost.CompletedAsynchronously > 0);
     }
 
     [Fact]
@@ -3776,7 +3812,7 @@ wb.save("/out.xlsx")
         return stream.ToArray();
     }
 
-    private static byte[] Date1904WorkbookBytes()
+    private static byte[] DateSerialWorkbookBytes(bool date1904, string cells)
     {
         using var stream = new MemoryStream();
         using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
@@ -3798,9 +3834,9 @@ wb.save("/out.xlsx")
             WriteWorkbookPart(
                 archive,
                 "xl/workbook.xml",
-                """
+                $$"""
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1" /><sheets><sheet name="Sheet" sheetId="1" r:id="rId1" /></sheets></workbook>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="{{(date1904 ? 1 : 0)}}" /><sheets><sheet name="Sheet" sheetId="1" r:id="rId1" /></sheets></workbook>
 """);
             WriteWorkbookPart(
                 archive,
@@ -3819,9 +3855,9 @@ wb.save("/out.xlsx")
             WriteWorkbookPart(
                 archive,
                 "xl/worksheets/sheet1.xml",
-                """
+                $$"""
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:A1" /><sheetData><row r="1"><c r="A1" s="1"><v>1</v></c></row></sheetData></worksheet>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">{{cells}}</row></sheetData></worksheet>
 """);
         }
 

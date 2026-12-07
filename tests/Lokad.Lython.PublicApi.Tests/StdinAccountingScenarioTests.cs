@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using Lokad.Lython.Tests.Harness;
 
 namespace Lokad.Lython.PublicApi.Tests;
@@ -8,6 +9,135 @@ namespace Lokad.Lython.PublicApi.Tests;
 /// </summary>
 public sealed class StdinAccountingScenarioTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StdinIterationSharesItsCursorWithReadlineNextAndCsv(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import csv
+            import sys
+
+            assert iter(sys.stdin) is sys.stdin
+            assert sys.stdin.__iter__() is sys.stdin
+            assert sys.stdin.readline() == "heading\n"
+            for line in sys.stdin:
+                assert line == "\n"
+                break
+            assert sys.stdin.__next__() == "name,count\n"
+            assert list(csv.reader(sys.stdin)) == [["pear", "2"]]
+            assert next(sys.stdin, None) is None
+            assert line == "\n"
+            """);
+        var host = new MockLythonHost();
+        var input = new ControlledLines(asynchronous, "heading\n", "\n", "name,count\n", "pear,2");
+        host.SetStandardInput(input);
+        var budget = new LythonMemoryBudget(128 * 1024);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var options = new LythonRunOptions { MemoryBudget = budget, CancellationToken = cancellation.Token };
+
+        if (asynchronous)
+        {
+            var pending = script.RunAsync(host, options);
+            try
+            {
+                await input.Started.WaitAsync(cancellation.Token);
+                Assert.False(pending.IsCompleted);
+                Assert.Equal(2, input.ReadCalls);
+            }
+            finally { input.Resume(); }
+            using var result = await pending;
+            Assert.True(result.Success, $"{result.Failure?.Message} ({result.FailureAttribution}) at {result.Failure?.Span}.");
+        }
+        else
+        {
+            using var result = script.Run(host, options);
+            Assert.True(result.Success, $"{result.Failure?.Message} ({result.FailureAttribution}) at {result.Failure?.Span}.");
+        }
+
+        Assert.Equal(4, input.DeliveredLines);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StdinIteratorReadsOnDemandAndRefusesAnOversizedLine(bool asynchronous)
+    {
+        var host = new MockLythonHost();
+        var input = new ControlledLines(false, "first\n", new string('x', 65536), "last\n");
+        host.SetStandardInput(input);
+        var budget = new LythonMemoryBudget(64 * 1024);
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        var engine = new LythonEngine();
+        using var earlyExit = engine.Compile("import sys\nfor line in sys.stdin:\n assert line == 'first\\n'\n break");
+        using (var result = asynchronous ? await earlyExit.RunAsync(host, options) : earlyExit.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(1, input.ReadCalls);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+
+        using var read = engine.Compile("import sys\ntry:\n next(sys.stdin)\nexcept MemoryError:\n print('suppressed')");
+        using (var result = asynchronous ? await read.RunAsync(host, options) : read.Run(host, options))
+        {
+            Assert.False(result.Success);
+            Assert.Equal(LythonFailureReason.SharedMemoryAllowance, result.FailureAttribution?.Reason);
+            Assert.Equal("", result.StandardOutput);
+            Assert.Equal(2, input.ReadCalls);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    [Fact]
+    public async Task StdinIterationJoinsCancelledRead()
+    {
+        var host = new MockLythonHost();
+        var input = new ControlledLines(true, "first\n", "second\n");
+        host.SetStandardInput(input);
+        var budget = new LythonMemoryBudget(128 * 1024);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var pending = new LythonEngine().RunAsync("import sys\nfor line in sys.stdin:\n print(line.strip())", host,
+            new LythonRunOptions { MemoryBudget = budget, CancellationToken = cancellation.Token });
+        try { await input.Started.WaitAsync(cancellation.Token); }
+        finally { cancellation.Cancel(); }
+
+        using (var result = await pending)
+        {
+            Assert.False(result.Success);
+            Assert.Equal(LythonFailureReason.Cancelled, result.FailureAttribution?.Reason);
+            Assert.Equal("first\n", result.StandardOutput);
+        }
+        Assert.Equal(1, input.DeliveredLines);
+        Assert.Equal(0, budget.ReservedBytes);
+    }
+
+    private sealed class ControlledLines(bool delayed, params string[] lines) : ILythonTextInput, ILythonSynchronousHostCapability
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _continue = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool CompletesSynchronously => !delayed;
+        public Task Started => _started.Task;
+        public int ReadCalls { get; private set; }
+        public int DeliveredLines { get; private set; }
+        public void Resume() => _continue.TrySetResult();
+
+        public async ValueTask<ReadOnlyMemory<byte>?> ReadLineUtf8Async(CancellationToken cancellationToken)
+        {
+            if (++ReadCalls == 2 && delayed)
+            {
+                _started.TrySetResult();
+                await _continue.Task.WaitAsync(cancellationToken);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (DeliveredLines == lines.Length) return null;
+            return Encoding.UTF8.GetBytes(lines[DeliveredLines++]);
+        }
+
+        public ValueTask<ReadOnlyMemory<byte>> ReadToEndUtf8Async(CancellationToken cancellationToken)
+            => throw new InvalidOperationException("The line iterator should only call the line API.");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

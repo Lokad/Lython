@@ -80,6 +80,7 @@ internal sealed class AbstractState
     private bool _sequenceLengthsShared;
 
     internal StaticAnalysisContext? AnalysisContext { get; }
+    internal bool HasTrackedCollectionShape => (_bindingFacts & (AbstractValueFacts.Dictionary | AbstractValueFacts.MutableSequence)) != 0;
 
     public AbstractState(StaticAnalysisContext? analysisContext = null)
     {

@@ -21,6 +21,9 @@ internal sealed partial class LythonRuntime
 
     internal sealed class DecimalModule : PyModule
     {
+        private static readonly BuiltinCallable DecimalConstructor =
+            BuiltinCallable.Create(LythonKnownCallableSignatures.Decimal.Create, DecimalCtor);
+        private static readonly PyBuiltinRuntimeType DecimalType = new("decimal.Decimal", DecimalConstructor.Invoke);
         private readonly MemoryGovernor _governor;
         private PyDecimalContext? _defaultContext;
         private PyDecimalContext? _basicContext;
@@ -35,7 +38,7 @@ internal sealed partial class LythonRuntime
         {
             value = name switch
             {
-                "Decimal" => BuiltinCallable.Create(LythonKnownCallableSignatures.Decimal.Create, DecimalCtor),
+                "Decimal" => DecimalType,
                 "DecimalTuple" => BuiltinCallable.Create(LythonKnownCallableSignatures.Decimal.Tuple, DecimalTupleCtor, DecimalTupleCtorAsync),
                 "Context" => BuiltinCallable.Create(LythonKnownCallableSignatures.Decimal.Context, DecimalContextCtor),
                 "getcontext" => BuiltinCallable.Create(LythonKnownCallableSignatures.Decimal.GetContext, DecimalGetContext),
@@ -166,7 +169,7 @@ internal sealed partial class LythonRuntime
         if (arguments[0] is double floating && double.IsFinite(floating))
             (policy ?? context.DecimalContext).RecordFloatConversion(context, span);
 
-        return OwnDecimalValue(PyDecimalOps.Parse(arguments[0], span, context), context, span);
+        return OwnDecimalValue(PyDecimalOps.Parse(arguments[0], span, context, constructorContext: policy), context, span);
     }
 
     private static object DecimalTupleCtor(object[] arguments, LythonSourceSpan span, ExecutionContext context)

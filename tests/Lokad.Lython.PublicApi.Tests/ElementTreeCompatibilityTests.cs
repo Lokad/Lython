@@ -33,6 +33,18 @@ public sealed class ElementTreeCompatibilityTests
 
     public static IEnumerable<object[]> PythonControls()
     {
+        yield return new object[] { "xml-findtext-first-match-and-default", """
+            from xml.etree import ElementTree as ET
+            root = ET.fromstring('<r xmlns="urn:x"><v>first</v><v>second</v><empty/></r>')
+            ns = {'x': 'urn:x'}
+            fallback = object()
+            print(root.findtext(path='x:v', namespaces=ns))
+            print(repr(root.findtext('x:empty', default=fallback, namespaces=ns)))
+            print(root.findtext('x:missing', fallback, ns) is fallback)
+            print(root.findtext('x:missing', namespaces=ns) is None)
+            try: root.findtext('missing:v', default=fallback, namespaces=ns)
+            except SyntaxError: print('unknown prefix')
+            """, "first\n''\nTrue\nTrue\nunknown prefix\n" };
         yield return new object[] { "xml-stylesheet-is-not-an-encoding-declaration", """
             import xml.etree.ElementTree as ET
             text = "<?xml-stylesheet encoding='latin1'?><r>éΩ</r>"
@@ -64,6 +76,30 @@ public sealed class ElementTreeCompatibilityTests
         yield return new object[] { "xml-exception-base-tuple-identity", "import xml.etree.ElementTree as ET\nimport struct,io,re\nfor exception,base in [(ET.ParseError,SyntaxError),(struct.error,Exception),(io.UnsupportedOperation,OSError),(Exception,BaseException),(BaseException,object)]:\n    print(exception.__bases__[0] is base,exception.__bases__ is exception.__bases__)\nprint(io.UnsupportedOperation.__bases__[1] is ValueError)\n", "True True\nTrue True\nTrue True\nTrue True\nTrue True\nTrue\n" };
         yield return new object[] { "xml-declaration-codec-aliases", "import xml.etree.ElementTree as ET\nfor name in ['utf-8','utf8','UTF-8','UTF8','utf_8','utf-8-sig','cp65001','utf-16','utf16','UTF-16','utf_16','utf-16-le','utf_16_be','latin-1','latin1','iso-8859-1','iso8859-1','cp1252','windows-1252','cp_1252','ascii','us-ascii']:\n    text='<?xml version=\"1.0\" encoding=\"'+name+'\"?><r>A</r>'\n    encoding='utf-16' if name.lower().replace('_','-').startswith('utf-16') or name=='utf16' else 'utf-8'\n    try: print(name,ET.fromstring(text.encode(encoding)).text)\n    except ET.ParseError: print(name,'ParseError')\n    except LookupError: print(name,'LookupError')\n    except ValueError: print(name,'ValueError')\n", "utf-8 A\nutf8 A\nUTF-8 A\nUTF8 A\nutf_8 A\nutf-8-sig A\ncp65001 A\nutf-16 A\nutf16 ValueError\nUTF-16 A\nutf_16 ValueError\nutf-16-le ValueError\nutf_16_be ValueError\nlatin-1 A\nlatin1 A\niso-8859-1 A\niso8859-1 A\ncp1252 A\nwindows-1252 A\ncp_1252 LookupError\nascii A\nus-ascii A\n" };
         yield return new object[] { "xml-declaration-alias-scalars", "import xml.etree.ElementTree as ET\nfor name in ['utf-8','utf8','UTF-8','UTF8','utf_8','utf-8-sig','cp65001','latin-1','latin1','iso-8859-1','iso8859-1','cp1252','windows-1252','ascii','us-ascii']:\n    text='<?xml version=\"1.0\" encoding=\"'+name+'\"?><r>\u00e9\u03a9\ud83d\ude00</r>'\n    try: print(name,repr(ET.fromstring(text.encode('utf-8')).text))\n    except ET.ParseError: print(name,'ParseError')\n    except LookupError: print(name,'LookupError')\n    except ValueError: print(name,'ValueError')\n", "utf-8 '\u00e9\u03a9\ud83d\ude00'\nutf8 ParseError\nUTF-8 '\u00e9\u03a9\ud83d\ude00'\nUTF8 ParseError\nutf_8 ParseError\nutf-8-sig ParseError\ncp65001 ParseError\nlatin-1 '\u00c3\u00a9\u00ce\u00a9\u00f0\\x9f\\x98\\x80'\nlatin1 '\u00c3\u00a9\u00ce\u00a9\u00f0\\x9f\\x98\\x80'\niso-8859-1 '\u00c3\u00a9\u00ce\u00a9\u00f0\\x9f\\x98\\x80'\niso8859-1 '\u00c3\u00a9\u00ce\u00a9\u00f0\\x9f\\x98\\x80'\ncp1252 '\u00c3\u00a9\u00ce\u00a9\u00f0\u0178\u02dc\u20ac'\nwindows-1252 '\u00c3\u00a9\u00ce\u00a9\u00f0\u0178\u02dc\u20ac'\nascii ParseError\nus-ascii ParseError\n" };
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FindTextRetainsItsPayloadAfterClearingTheTree(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            from xml.etree import ElementTree as ET
+            root = ET.fromstring('<r><v>' + 'é' * 4096 + '</v></r>')
+            text = root.findtext('v')
+            root.clear()
+            return text
+            """);
+        var budget = new LythonMemoryBudget(256 * 1024);
+        var host = new MockLythonHost();
+        var options = new LythonRunOptions { MemoryBudget = budget };
+        using (var result = asynchronous ? await script.RunAsync(host, options) : script.Run(host, options))
+        {
+            Assert.True(result.Success, result.Failure?.Message);
+            Assert.Equal(new string('é', 4096), result.ReturnValue);
+            Assert.True(budget.ReservedBytes >= 8192);
+        }
+        Assert.Equal(0, budget.ReservedBytes);
     }
 
     [Theory]

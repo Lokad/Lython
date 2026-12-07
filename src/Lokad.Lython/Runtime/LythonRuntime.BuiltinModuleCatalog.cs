@@ -21,6 +21,8 @@ internal sealed partial class LythonRuntime
             {
                 ["__future__"] = Module(static _ => FutureModule.Instance),
                 ["builtins"] = Module(static context => new BuiltinsModule(context)),
+                ["base64"] = Module(static _ => Base64Module.Instance),
+                ["binascii"] = Module(static _ => BinasciiModule.Instance),
                 ["sys"] = Module(static context => new SysModule(context)),
                 ["argparse"] = Module(static _ => ArgparseModule.Instance),
                 ["dataclasses"] = Module(static _ => DataclassesModule.Instance),

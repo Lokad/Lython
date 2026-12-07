@@ -10,6 +10,8 @@ internal static class StaticModuleCatalog
     internal static readonly Dictionary<string, BuiltinModuleSurface> Surfaces = new(StringComparer.Ordinal)
     {
         ["__future__"] = Members("annotations"),
+        ["base64"] = Members("b64encode", "b64decode"),
+        ["binascii"] = Members("Error"),
         ["builtins"] = Members([.. ExecutionState.BuiltinNames, "__debug__", "__name__", "False", "None", "True"]),
         ["sys"] = Members(
             "argv",

@@ -5,6 +5,27 @@ namespace Lokad.Lython.PublicApi.Tests;
 public sealed class GeneratorExpressionCompositionTests : LifetimeScenario
 {
     [Fact]
+    public async Task MembershipConsumesOnlyThroughTheMatchOrFailure()
+    {
+        await AssertOutput("""
+            values = (n for n in [1, 2, 3])
+            print(2 in values, next(values))
+            print(4 not in values, next(values, None))
+            values = (n for n in [1, 2, 3])
+            print(4 in values, next(values, None))
+
+            class Reject:
+                def __eq__(self, value):
+                    raise ValueError('comparison failed')
+            values = (n for n in [Reject(), 8])
+            try:
+                print(0 in values)
+            except ValueError as error:
+                print(error, next(values))
+            """, "True 3\nTrue None\nFalse None\ncomparison failed 8\n");
+    }
+
+    [Fact]
     public async Task FormattedFieldsRetainSentValues()
     {
         await AssertOutput("""

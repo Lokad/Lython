@@ -15,6 +15,10 @@ public sealed class LoopTargetExecutionTests
         { "def run(source):\n items=['old']\n alias=items\n for items[0] in source: print(alias[0]+1)\nrun([3])", "4\n" },
         { "items=['old']\nalias=items\nprint([alias[0]+1 for index,items[index] in [(0,3)]])\nprint(alias[0]+1)", "[4]\n4\n" },
         { "value=0\nfor item in (print('eager'), ())[1]:\n print(1+'text')\nelse:\n value='empty'\nprint(value+'!')", "eager\nempty!\n" },
+        { "out=[]\nfor i in [0,1]:\n if i: print(out[-1])\n else: out.append('ready')", "ready\n" },
+        { "out=[]\nalias=out\nfor i in [0,1]:\n if i: print(out[-1])\n else: alias.append('ready')", "ready\n" },
+        { "prev=None\nfor i in [0,1]:\n prev=b'ab' if i==0 else prev[:1]\nprint(prev)", "b'a'\n" },
+        { "prev=None\ni=0\nwhile i<2:\n prev=b'ab' if i==0 else prev[:1]\n i+=1\nprint(prev)", "b'a'\n" },
         { "class Box: pass\nbox=Box()\nfor a,*box.rest in [[1,2,3]]: pass\nprint(a,box.rest)", "1 [2, 3]\n" },
         { "x='global'\ndef run():\n global x\n return [x for x,y in [(1,2)]]\nprint(run(),x)", "[1] global\n" },
         { "def outer():\n x='enclosing'\n def run():\n  nonlocal x\n  return [x for x,y in [(1,2)]]\n return run(),x\nprint(outer())", "([1], 'enclosing')\n" },
@@ -58,6 +62,7 @@ public sealed class LoopTargetExecutionTests
     [InlineData("for value in 0: pass", "LA3031")]
     [InlineData("for value in (1+'text', ())[1]: pass", "LA3141")]
     [InlineData("value='before'\nfor item in []: pass\nelse: value=1\nprint(value+'!')", "LA3141")]
+    [InlineData("value=None\nfor item in [0,1]:\n print(value[:1])", "LA3118")]
     public void EmptyLoopReachabilityPreservesEagerAndElseDiagnostics(string source, string code)
     {
         using var compiled = new LythonEngine().Compile(source);

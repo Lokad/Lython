@@ -162,7 +162,7 @@ internal static partial class StaticBindingEngine
         }
     }
 
-    private static bool AssignmentMayMutateCollections(StatementSyntax statement)
+    internal static bool AssignmentMayMutateCollections(StatementSyntax statement)
     {
         return statement is SubscriptAssignmentStatementSyntax or SliceAssignmentStatementSyntax or
             MemberAssignmentStatementSyntax or AugmentedAssignmentStatementSyntax or DeleteStatementSyntax or

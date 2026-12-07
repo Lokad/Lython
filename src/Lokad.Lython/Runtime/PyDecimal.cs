@@ -68,7 +68,8 @@ internal static partial class PyDecimalOps
         }
     }
 
-    public static PyDecimal Parse(object value, LythonSourceSpan span, LythonRuntime.ExecutionContext context, PyDecimalContext? policy = null)
+    public static PyDecimal Parse(object value, LythonSourceSpan span, LythonRuntime.ExecutionContext context,
+        PyDecimalContext? policy = null, PyDecimalContext? constructorContext = null)
     {
         if (Numbers.PyNumberOps.TryAsInteger(value, out var integer))
         {
@@ -147,7 +148,7 @@ internal static partial class PyDecimalOps
                     {
                         throw PyDecimalOps.InvalidOperation("Decimal string value is outside Lython's fixed-precision Decimal range.", span);
                     }
-                    if (policy is not null) throw policy.ConversionSyntaxError(context, span);
+                    throw (policy ?? constructorContext ?? context.DecimalContext).ConversionSyntaxError(context, span);
                 }
 
                 throw new LythonRuntimeException("TypeError", "Decimal(...) expects a decimal-compatible string, tuple, or number.", span);

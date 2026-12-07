@@ -4,7 +4,7 @@ using Lokad.Lython.Runtime.Text;
 
 namespace Lokad.Lython.Runtime;
 
-internal sealed class HostTextInputHandle : IPyRenderableValue
+internal sealed class HostTextInputHandle : IPyRenderableValue, IPyAsyncIteratorValue
 {
     // The host capability/run-state are back-pointers; a partially consumed
     // admitted line is shared by scalar, readline and read-to-end operations.
@@ -96,6 +96,18 @@ internal sealed class HostTextInputHandle : IPyRenderableValue
     {
         if (_pendingOffset < _pendingLine.ByteLength) return TakePendingLine(span);
         return await ReadHostLineAsync(span, asynchronous).ConfigureAwait(false);
+    }
+
+    public IEnumerable<object> Iterate() => PyIteration.EnumerateIterator(this);
+
+    public PyIterationResult TryMoveNext() => MoveNextAsync(false).GetAwaiter().GetResult();
+
+    public ValueTask<PyIterationResult> TryMoveNextAsync() => MoveNextAsync(true);
+
+    private async ValueTask<PyIterationResult> MoveNextAsync(bool asynchronous)
+    {
+        var line = await ReadLineAsync(null, asynchronous).ConfigureAwait(false);
+        return line is null ? PyIterationResult.End : PyIterationResult.Yield(line);
     }
 
     private PyString TakePendingLine(LythonSourceSpan? span)

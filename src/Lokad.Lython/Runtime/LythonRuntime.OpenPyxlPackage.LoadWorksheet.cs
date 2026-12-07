@@ -608,6 +608,8 @@ internal sealed partial class LythonRuntime
             }
         }
 
+        private static readonly PyString InvalidDateCellValue = PyString.FromString("#VALUE!");
+
         private static object ReadStoredCellValue(
             XElement cell,
             IReadOnlyList<string> sharedStrings,
@@ -642,7 +644,16 @@ internal sealed partial class LythonRuntime
                 if (double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var serial) &&
                     ClassifyNumberFormat(numberFormat, cancellationToken) is var format && format != ExcelNumberFormatKind.Numeric)
                 {
-                    return DateValueFromExcelSerial(serial, format, dateSystem);
+                    try
+                    {
+                        return DateValueFromExcelSerial(serial, format, dateSystem);
+                    }
+                    catch (Exception error) when ((dateSystem is ExcelDateSystem.Windows1900 or ExcelDateSystem.Mac1904) &&
+                        (error is ArgumentException or OverflowException))
+                    {
+                        // A date-formatted number outside the conversion range is a cell error.
+                        return InvalidDateCellValue;
+                    }
                 }
 
                 if (rawValue.IndexOfAny(['.', 'e', 'E']) < 0 &&

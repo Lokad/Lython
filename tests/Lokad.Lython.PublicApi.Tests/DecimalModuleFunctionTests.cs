@@ -414,8 +414,8 @@ Decimal("0E+9999999999")
 from decimal import Decimal
 Decimal("abc")
 """,
-        "TypeError",
-        "decimal-compatible")]
+        "InvalidOperation",
+        "ConversionSyntax")]
     [InlineData(
         """
 from decimal import Decimal

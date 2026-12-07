@@ -332,6 +332,10 @@ internal static class ScopeDirectiveFactsCollector
         }
     }
 
+    internal static void CollectReboundNames(IReadOnlyList<StatementSyntax> body, ICollection<string> names,
+        Func<StatementSyntax, bool>? visitStatement, CancellationToken cancellationToken)
+        => CollectScopeBindings(body, names, static (bindings, name) => bindings.Add(name), visitStatement, cancellationToken);
+
     private static void CollectLoopTargetBindings<T>(LoopTargetSyntax target, T names, Action<T, string> add)
     {
         switch (target)
