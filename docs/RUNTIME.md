@@ -148,7 +148,7 @@ a stable program key for compiled equality beyond identical requests. Errors use
 ### Optional Utf8Regex adapter
 
 Reference the non-packable `Lokad.Lython.Utf8Regex` project and pass
-`Utf8RegexProvider.Instance` to the engine. The adapter uses PythonRe 0.5.0 and forwards the
+`Utf8RegexProvider.Instance` to the engine. The adapter uses PythonRe 0.6.0 and forwards the
 active token to backend operations. Reversed anchored `match` and flag objects that require
 staged parser/compiler callbacks report a capability error with this adapter. Reversed
 search, fullmatch and iteration return no matches. Complete program-equality metadata is

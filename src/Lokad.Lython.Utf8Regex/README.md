@@ -2,7 +2,7 @@
 
 Applications can reference this non-packable project and pass
 `Utf8RegexProvider.Instance` to `LythonEngine`. The adapter uses pinned
-PythonRe 0.5.0. Core ships independently through its Lython-owned provider
+PythonRe 0.6.0. Core ships independently through its Lython-owned provider
 contract.
 
 Compilation uses the active token and a program scope. A one-shot match owns

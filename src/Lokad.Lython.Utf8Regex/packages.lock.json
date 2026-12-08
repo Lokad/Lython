@@ -4,11 +4,11 @@
     "net10.0": {
       "Lokad.Utf8Regex.PythonRe": {
         "type": "Direct",
-        "requested": "[0.5.0, )",
-        "resolved": "0.5.0",
-        "contentHash": "SCzgOhQal64N5Yl28wIxjqoSA/f/UUUFGp/phALzZfYTDKg08XReVvLxuEK65rnsbFasduyPVHJQN1SNrdSxbg==",
+        "requested": "[0.6.0, )",
+        "resolved": "0.6.0",
+        "contentHash": "S1B1zEejfgOsMdctdumTKrpKOUhs8GXLf42HbwBEsMye+xIfsppj1Ne/2WlExLU5ZtQeYWmeZ8i+3HAbPYERKg==",
         "dependencies": {
-          "Lokad.Utf8Regex": "[0.5.0]"
+          "Lokad.Utf8Regex": "[0.6.0]"
         }
       },
       "Microsoft.SourceLink.GitHub": {
@@ -24,8 +24,8 @@
       },
       "Lokad.Utf8Regex": {
         "type": "Transitive",
-        "resolved": "0.5.0",
-        "contentHash": "vSaVGnAugqDoofBpzCAxnFU+90SwP1yg3xqhPGjKUaJjgnR4GpnrTtpmAwiODbkVLUN2N38RWTcwZ494GjFecA=="
+        "resolved": "0.6.0",
+        "contentHash": "spa8+L0Iv9aU9BTwGdmequ4TFtxddtx3oq9vaLM8RS8GkYb2m9t4t3Vc0lwESSlC+8cClp+SJrQC3n94lHjUGg=="
       },
       "Microsoft.Build.Tasks.Git": {
         "type": "Transitive",
@@ -52,11 +52,11 @@
     "net11.0": {
       "Lokad.Utf8Regex.PythonRe": {
         "type": "Direct",
-        "requested": "[0.5.0, )",
-        "resolved": "0.5.0",
-        "contentHash": "SCzgOhQal64N5Yl28wIxjqoSA/f/UUUFGp/phALzZfYTDKg08XReVvLxuEK65rnsbFasduyPVHJQN1SNrdSxbg==",
+        "requested": "[0.6.0, )",
+        "resolved": "0.6.0",
+        "contentHash": "S1B1zEejfgOsMdctdumTKrpKOUhs8GXLf42HbwBEsMye+xIfsppj1Ne/2WlExLU5ZtQeYWmeZ8i+3HAbPYERKg==",
         "dependencies": {
-          "Lokad.Utf8Regex": "[0.5.0]"
+          "Lokad.Utf8Regex": "[0.6.0]"
         }
       },
       "Microsoft.SourceLink.GitHub": {
@@ -72,8 +72,8 @@
       },
       "Lokad.Utf8Regex": {
         "type": "Transitive",
-        "resolved": "0.5.0",
-        "contentHash": "vSaVGnAugqDoofBpzCAxnFU+90SwP1yg3xqhPGjKUaJjgnR4GpnrTtpmAwiODbkVLUN2N38RWTcwZ494GjFecA=="
+        "resolved": "0.6.0",
+        "contentHash": "spa8+L0Iv9aU9BTwGdmequ4TFtxddtx3oq9vaLM8RS8GkYb2m9t4t3Vc0lwESSlC+8cClp+SJrQC3n94lHjUGg=="
       },
       "Microsoft.Build.Tasks.Git": {
         "type": "Transitive",
