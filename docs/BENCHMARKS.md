@@ -6,19 +6,19 @@
 | CSV helper and generator reduction, `RunAsync` | 2,048 records / 27,350 B | 1.99760–2.00408 ms | 1.99027–2.00561 ms | 0.996–1.007× | Near parity, earlier [`f231ce76a`](../benchmarks/results/2026-11-28-current-iterable-cpython/README.md) |
 | Nested JSON summary, `RunAsync` | 2,048 records / 103,331 B | 0.65308–0.66108 ms | 0.67361–0.67902 ms | 0.962–0.981× | Earlier [`2ef73bd71`](../benchmarks/results/2026-11-28-current-cpython-regex-checkpoint/README.md) |
 | File search, match at line one, `RunAsync` | 42,010 B | 0.06725–0.06781 ms | 0.05090–0.05093 ms | 1.320–1.332× | Earlier [`e78a95b1b`](../benchmarks/results/2026-11-28-current-mixed-cpython/README.md) |
-| Compiled-pattern regex log search | 3,072 lines / 86,954 B | 2.67861–2.70232 ms | 0.95203–0.98192 ms | 2.728–2.838× | Diagnostic, [`8633debf8`](../benchmarks/results/2026-11-28-landed-runtime-cpython/README.md) |
-| Module-level regex log search | 3,072 lines / 86,954 B | 2.88147–2.94182 ms | 1.58949–1.60682 ms | 1.793–1.851× | Diagnostic, [`8633debf8`](../benchmarks/results/2026-11-28-landed-runtime-cpython/README.md) |
+| Compiled-pattern regex log search | 3,072 lines / 86,954 B | 2.50641 ms | 0.98622 ms | 2.541× | Diagnostic, [`9fcce5c7b`](../benchmarks/results/2026-12-08-pythonre060-cpython/README.md) |
+| Module-level regex log search | 3,072 lines / 86,954 B | 2.61893 ms | 1.54562 ms | 1.694× | Diagnostic, [`9fcce5c7b`](../benchmarks/results/2026-12-08-pythonre060-cpython/README.md) |
 
 Ratios divide Lython elapsed time by CPython elapsed time. A ratio above 1 means Lython
-takes longer. Ranges pair the medians from two workers per engine. These are diagnostic
-snapshots of the linked revisions. They use stock CPython 3.13.16 and .NET 11 RC3 on a quiet
-four-vCPU Azure F4as_v7 running Ubuntu 24.04.4 on November 28, 2026 UTC.
+takes longer. The November 28, 2026 rows pair medians from two workers per engine.
+The December 8, 2026 regex rows use PythonRe 0.6.0 and medians from seven batches per engine.
+These runs used stock CPython 3.13.16 and .NET 11 RC3 on the quiet four-vCPU Azure F4as_v7
+running Ubuntu 24.04.4. The linked results identify the measured revisions.
 
 Warm timing uses compiled code inside a running process. It includes applicable RAM-backed
 I/O, verification and prior-result disposal. Lython uses a mediated host with shared
-admission. CPython uses native file APIs with `-I -S -X utf8`. The regex rows use the
-optional PythonRe 0.5.0 adapter. The linked results report process CPU separately and
-include fixture reset and framing in that clock.
+admission. CPython uses native file APIs with `-I -S -X utf8`. The November results also
+report process CPU, including fixture reset and framing in that clock.
 
 The explicit tuple-loop comparison is inconclusive at 22.70% spread between Lython workers.
 On the measured file-search revision, an instrumented run attributes about 27 µs to the

@@ -1,0 +1,76 @@
+{
+  "dateUtc": "2026-12-08",
+  "platform": "Azure F4as_v7, Ubuntu 24.04.4 LTS, x64, four vCPUs",
+  "dotnet": "11.0.0-rc.3.26522.148",
+  "cpython": "3.13.16",
+  "baseline": {
+    "revision": "887d83dbb8c24a14659be9edb8cf24cd40782599",
+    "pythonRe": "0.5.0"
+  },
+  "candidate": {
+    "revision": "9fcce5c7b96226bd329008110cbdf23c2756cbd9",
+    "pythonRe": "0.6.0"
+  },
+  "catalogSha256": "9d72925a13465bf4a63f78c6051a0bb00c2733ea77eb2f6efa9873a9119917ec",
+  "rounds": 7,
+  "performanceQualified": false,
+  "rows": [
+    {
+      "case": "scripts.regex-log-search.compiled",
+      "inputBytes": 86954,
+      "lane": "warm",
+      "sourceSha256": "db7bc84e5fbe22f435b71104c3bf4bc5a63802fc85a3264ef6517b48cd534269",
+      "fixtureSha256": "ec9e7a44c08053a809d2250bf66cad561279d8f13011e37d21ba00ded4d090c7",
+      "medianMs": {
+        "baseline": 2.70299025,
+        "candidate": 2.5064071875,
+        "CPython": 0.9862207857142856
+      },
+      "iqrPercent": {
+        "baseline": 0.33025191575638213,
+        "candidate": 0.43931118368345246,
+        "CPython": 0.7947615065653449
+      },
+      "elapsedChangePercent": -7.272799541174823,
+      "candidateToCPython": 2.5414260415173624
+    },
+    {
+      "case": "scripts.regex-log-search.module",
+      "inputBytes": 86954,
+      "lane": "warm",
+      "sourceSha256": "7fed846618ee9728f5bc808e4dcb63528ea330d50799bb3e9e3747e6afba16ac",
+      "fixtureSha256": "ec9e7a44c08053a809d2250bf66cad561279d8f13011e37d21ba00ded4d090c7",
+      "medianMs": {
+        "baseline": 2.9956258541666667,
+        "candidate": 2.6189344791666667,
+        "CPython": 1.5456167875
+      },
+      "iqrPercent": {
+        "baseline": 1.3637373536877997,
+        "candidate": 0.5024252269261545,
+        "CPython": 2.192469393064243
+      },
+      "elapsedChangePercent": -12.57471371052742,
+      "candidateToCPython": 1.6944267818174605
+    },
+    {
+      "case": "scripts.config-edit.small",
+      "inputBytes": 181,
+      "lane": "warm",
+      "sourceSha256": "9bbf48a3f033abd2de76a7fb64ab57e576e8980dfdf58b2403285929a6ccb6e4",
+      "fixtureSha256": "1d10ae54c3a744f1edd3d47ae3f2ec30725f67d3bd122b238677000b95aaf831",
+      "medianMs": {
+        "baseline": 0.06626765176715176,
+        "candidate": 0.06634541632016634,
+        "CPython": 0.06259066003976144
+      },
+      "iqrPercent": {
+        "baseline": 1.7981432664526165,
+        "candidate": 2.047435999308121,
+        "CPython": 1.3418658682362277
+      },
+      "elapsedChangePercent": 0.11734919065464755,
+      "candidateToCPython": 1.0599890826845355
+    }
+  ]
+}
