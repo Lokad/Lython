@@ -112,7 +112,7 @@ internal static partial class PyStringOps
         return !IsUnassignedInPython313(rune.Value);
     }
 
-    private static bool IsUnassignedInPython313(int scalar)
+    internal static bool IsUnassignedInPython313(int scalar)
     {
         if (scalar < Python313UnassignedPrintableRanges[0].Lo) return false;
         var lo = 0;

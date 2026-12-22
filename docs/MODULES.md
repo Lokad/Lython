@@ -17,6 +17,7 @@ imports. File, process and clock operations also require the corresponding host 
 | `shlex` | Splitting, quoting and lazy lexing of strings and authorized text streams. Supply source streams explicitly. Automatic source inclusion is unsupported. |
 | `difflib` | Sequence matching, line/context/unified and byte diffs, `Differ` and line-level `HtmlDiff`. `diff_bytes` passes non-ASCII bytes to custom diff functions as Latin-1 text. `HtmlDiff` requires `wrapcolumn=None` and `charjunk=None`. |
 | `textwrap`, `html` | Text dedent/indent and HTML escaping/unescaping. Text wrapping and HTML parsing are unsupported. |
+| `unicodedata` | Unicode 15.1.0 `normalize` and `is_normalized` (NFC, NFD, NFKC, NFKD), `category`, `combining`, `decimal`, `digit`, `numeric` and `unidata_version`. Character queries require one scalar. Names, lookup and historical databases are unsupported. |
 | `urllib`, `urllib.parse` | URL parsing, quoting, reassembly and query helpers. No network client. |
 | `xml`, `xml.etree`, `xml.etree.ElementTree` | `fromstring`, incremental `iterparse` with start/end events, element and attribute reads, `find`/`findall`/`findtext`, and tree iteration. Supports relative child and descendant paths and explicit namespace maps. |
 | `struct` | Standard byte-order layouts, `pack`, `unpack`, `calcsize` and lazy `iter_unpack`. Native platform layouts are unsupported. |
@@ -29,6 +30,9 @@ imports. File, process and clock operations also require the corresponding host 
   Non-strict quoted EOF yields the final record. Strict mode raises `csv.Error`. An omitted
   writer destination buffers text for `getvalue()`. `RunAsync` supports awaited input, field
   and destination callbacks. Custom key hashing can require synchronous completion.
+- **Unicode.** Character queries use .NET properties with Unicode 15.1 corrections.
+  Normalization uses compact [mapping tables](../tools/UnicodeData/generate.py) and
+  algorithmic Hangul handling, including in invariant globalization mode.
 - **XML.** `iterparse` borrows a supplied reader or opens a mediated filename. Attribute
   dictionaries are mutable, and `clear()` is supported. Element construction, assignment,
   serialization, custom parsers, external entity fetching, parent axes and predicates are

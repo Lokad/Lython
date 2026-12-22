@@ -34,6 +34,13 @@ foreach (var result in new[] { compiled.Run(new PureHost()), await compiled.RunA
 }
 Console.WriteLine("Package consumer passed: " + expectedVersion);
 
+using (var unicode = engine.Run("""
+    import unicodedata as u
+    assert u.normalize("NFC", "e\u0301") == "é"
+    assert u.combining("\u0301") == 230 and u.numeric("\u3405") == 5.0
+    """, new PureHost()))
+    RequireOutput(unicode, "");
+
 using (var stdin = engine.Compile("""
     import csv
     import sys

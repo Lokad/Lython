@@ -44,7 +44,10 @@ The intervals of characters assigned after Python 3.13's Unicode 15.1 data in
 Unicode Character Database 17.0.0 and CPython 3.13. They keep Python printability
 stable across supported platform Unicode versions. The casing tables in
 `src/Lokad.Lython/Runtime/Text/PyStringOps.CaseMappings.cs` use the Unicode 15.1
-mappings from CPython 3.13.
+mappings from CPython 3.13. The normalization, combining and numeric data in
+`src/Lokad.Lython/Runtime/Text/Data/unicode15.1.z` are generated from CPython
+3.13's Unicode 15.1 database. The test suite also uses conformance vectors
+from https://www.unicode.org/Public/15.1.0/ucd/NormalizationTest.txt.
 
 Source: https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt
 
