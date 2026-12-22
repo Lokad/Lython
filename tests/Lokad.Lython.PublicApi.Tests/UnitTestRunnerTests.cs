@@ -24,6 +24,17 @@ public sealed class UnitTestRunnerTests
         yield return [Reading, 0, "Ran 2 tests", "..\n", "OK"];
         yield return ["import unittest\nunittest.main()", 5, "Ran 0 tests", "NO TESTS RAN", ""];
         yield return ["""
+            import unittest
+            class A(unittest.TestCase):
+                def setUp(self): print("never")
+                @unittest.skip
+                def test_skip(self): self.fail()
+                def runTest(self): self.fail()
+            class B(unittest.TestCase):
+                def runTest(self): self.assertTrue(True)
+            unittest.main()
+            """, 0, "Ran 2 tests", "s.\n", "OK (skipped=1)"];
+        yield return ["""
             from unittest import TestCase, main, skip
             @skip("not today")
             class AllSkipped(TestCase):

@@ -118,8 +118,9 @@ the host. `Popen` defers execution until it is forced by an operation such as `w
 ### Test suites
 
 `unittest.main()` finds `TestCase` subclasses in `__main__` and runs callable `test*`
-methods in name order, including inherited methods. Each gets a fresh instance,
-`setUp` and, after successful setup, `tearDown`. Cases support `fail`, positive and
+methods in name order, including inherited methods. If a class has no such methods,
+the runner looks for `runTest`. Each method gets a fresh instance, `setUp` and,
+after successful setup, `tearDown`. Cases support `fail`, positive and
 negative assertions for equality, truth, identity, `None`, membership and approximate
 equality, both forms of `assertRaises`, `skipTest` and `@unittest.skip`.
 

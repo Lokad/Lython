@@ -14,6 +14,11 @@ def skip(reason):
         test.__unittest_skip_why__ = reason
         return test
 
+    # A bare @skip receives the function itself instead of a reason.
+    if type(reason) is type(decorate):
+        test = reason
+        reason = ""
+        return decorate(test)
     return decorate
 
 
@@ -287,7 +292,10 @@ def _class_cases(cls, method=None):
         if not callable(getattr(cls, method)):
             raise TypeError("selected test is not callable")
         return [cls(method)]
-    return [cls(name) for name in dir(cls) if name.startswith("test") and callable(getattr(cls, name))]
+    names = [name for name in dir(cls) if name.startswith("test") and callable(getattr(cls, name))]
+    if not names and hasattr(cls, "runTest"):
+        names = ["runTest"]
+    return [cls(name) for name in names]
 
 
 def _module_cases(namespace):
