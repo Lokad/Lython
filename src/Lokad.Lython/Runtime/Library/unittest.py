@@ -48,6 +48,14 @@ class _Raises:
         return True
 
 
+def _safe_repr(value):
+    # A broken display method must not replace an assertion failure.
+    try:
+        return repr(value)
+    except Exception:
+        return object.__repr__(value)
+
+
 class TestCase:
     failureException = AssertionError
     longMessage = True
@@ -81,31 +89,31 @@ class TestCase:
 
     def assertEqual(self, first, second, msg=None):
         if not first == second:
-            self._fail(repr(first) + " != " + repr(second), msg)
+            self._fail(_safe_repr(first) + " != " + _safe_repr(second), msg)
 
     def assertNotEqual(self, first, second, msg=None):
         if not first != second:
-            self._fail(repr(first) + " == " + repr(second), msg)
+            self._fail(_safe_repr(first) + " == " + _safe_repr(second), msg)
 
     def assertTrue(self, expr, msg=None):
         if not expr:
-            self._fail(repr(expr) + " is not true", msg)
+            self._fail(_safe_repr(expr) + " is not true", msg)
 
     def assertFalse(self, expr, msg=None):
         if expr:
-            self._fail(repr(expr) + " is not false", msg)
+            self._fail(_safe_repr(expr) + " is not false", msg)
 
     def assertIs(self, expr1, expr2, msg=None):
         if expr1 is not expr2:
-            self._fail(repr(expr1) + " is not " + repr(expr2), msg)
+            self._fail(_safe_repr(expr1) + " is not " + _safe_repr(expr2), msg)
 
     def assertIsNot(self, expr1, expr2, msg=None):
         if expr1 is expr2:
-            self._fail("unexpectedly identical: " + repr(expr1), msg)
+            self._fail("unexpectedly identical: " + _safe_repr(expr1), msg)
 
     def assertIsNone(self, obj, msg=None):
         if obj is not None:
-            self._fail(repr(obj) + " is not None", msg)
+            self._fail(_safe_repr(obj) + " is not None", msg)
 
     def assertIsNotNone(self, obj, msg=None):
         if obj is None:
@@ -113,11 +121,11 @@ class TestCase:
 
     def assertIn(self, member, container, msg=None):
         if member not in container:
-            self._fail(repr(member) + " not found in " + repr(container), msg)
+            self._fail(_safe_repr(member) + " not found in " + _safe_repr(container), msg)
 
     def assertNotIn(self, member, container, msg=None):
         if member in container:
-            self._fail(repr(member) + " unexpectedly found in " + repr(container), msg)
+            self._fail(_safe_repr(member) + " unexpectedly found in " + _safe_repr(container), msg)
 
     def assertAlmostEqual(self, first, second, places=None, msg=None, delta=None):
         if first == second:
@@ -130,12 +138,12 @@ class TestCase:
                 places = 7
             if round(diff, places) == 0:
                 return
-            tolerance = repr(places) + " places"
+            tolerance = _safe_repr(places) + " places"
         else:
             if diff <= delta:
                 return
-            tolerance = repr(delta) + " delta"
-        self._fail(repr(first) + " != " + repr(second) + " within " + tolerance + " (" + repr(diff) + " difference)", msg)
+            tolerance = _safe_repr(delta) + " delta"
+        self._fail(_safe_repr(first) + " != " + _safe_repr(second) + " within " + tolerance + " (" + _safe_repr(diff) + " difference)", msg)
 
     def assertNotAlmostEqual(self, first, second, places=None, msg=None, delta=None):
         if delta is not None and places is not None:
@@ -146,12 +154,12 @@ class TestCase:
                 places = 7
             if not first == second and round(diff, places) != 0:
                 return
-            tolerance = repr(places) + " places"
+            tolerance = _safe_repr(places) + " places"
         else:
             if not first == second and diff > delta:
                 return
-            tolerance = repr(delta) + " delta (" + repr(diff) + " difference)"
-        self._fail(repr(first) + " == " + repr(second) + " within " + tolerance, msg)
+            tolerance = _safe_repr(delta) + " delta (" + _safe_repr(diff) + " difference)"
+        self._fail(_safe_repr(first) + " == " + _safe_repr(second) + " within " + tolerance, msg)
 
     def assertRaises(self, expected_exception, *args, **kwargs):
         if not args:
@@ -192,7 +200,7 @@ class _Result:
 
     def _skip(self, case, reason):
         self.skipped.append((case, reason))
-        self._progress(case, "s", "skipped " + repr(reason))
+        self._progress(case, "s", "skipped " + _safe_repr(reason))
 
     def _problem(self, case, error):
         detail = type(error).__name__ + ": " + _text(error)

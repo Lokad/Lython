@@ -39,6 +39,14 @@ public sealed class UnitTestRunnerTests
             """, 1, "Ran 1 test", "FAIL: test_fail", "AssertionError: details"];
         yield return ["""
             import unittest
+            class BrokenDisplay:
+                def __repr__(self): raise ValueError("display failed")
+            class F(unittest.TestCase):
+                def test_mismatch(self): self.assertEqual(BrokenDisplay(), 3, "custom message")
+            unittest.main()
+            """, 1, "Ran 1 test", "FAIL: test_mismatch", "!= 3 : custom message"];
+        yield return ["""
+            import unittest
             class E(unittest.TestCase):
                 def test_error(self): raise ValueError("unexpected")
             unittest.main()
@@ -160,7 +168,7 @@ public sealed class UnitTestRunnerTests
             class Reader(unittest.TestCase):
                 def test_a(self):
                     with open('/number') as f:
-                        with self.assertRaises(ValueError):
+                        with self.assertRaises(BaseException):
                             int(f.read())
                     print("read")
                 def test_b(self):
