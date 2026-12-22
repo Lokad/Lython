@@ -134,5 +134,6 @@ For module-style execution use `unittest.main(module=None, argv=["unittest", "-v
 This discovers authorized `test*.py` files directly beside the script (or in the
 guest working directory). Explicit selectors can name a module, `module.Class` or
 `module.Class.method`. Imports use the normal [grants](RUNTIME.md#host-authority-and-io).
-Missing requested tests count as errors. Recursive discovery, module and class fixtures,
-mocking, plugins and custom loaders and runners are unsupported.
+Missing tests and imports that resolve to a different file during discovery count as
+errors. Recursive discovery, module and class fixtures, mocking, plugins, custom
+loaders and custom runners are unsupported.

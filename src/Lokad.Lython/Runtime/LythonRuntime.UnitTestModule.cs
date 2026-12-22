@@ -63,9 +63,9 @@ internal sealed partial class LythonRuntime
         private static async ValueTask<object> Discover(LythonSourceSpan span, ExecutionContext caller, bool asynchronous)
         {
             var main = caller.State.MainContext.RequireNotNull();
-            var names = new PyList(0, main.MemoryGovernor, span);
+            var files = new PyDict(main.MemoryGovernor, span);
             if (main.State.DisableLocalModuleImports || main.State.AllowedLocalModules is not { Count: > 0 })
-                return names;
+                return files;
             var directory = main.SourcePath is null ? main.Host.Cwd : PathOps.Parent(main.SourcePath);
             var entries = asynchronous ? await main.HostListDirAsync(directory, span).ConfigureAwait(false)
                 : main.HostListDir(directory, span);
@@ -81,9 +81,10 @@ internal sealed partial class LythonRuntime
                 var path = PathOps.Combine(directory, entry);
                 if (!IsLocalModuleImportAllowed(leaf, path, entry, main)) continue;
                 var stat = asynchronous ? await main.HostStatAsync(path, span).ConfigureAwait(false) : main.HostStat(path, span);
-                if (stat.IsFile) names.Add(PyString.FromString(leaf, main.MemoryGovernor, span));
+                if (stat.IsFile)
+                    files.SetStringItem(leaf, PyString.FromString(path, main.MemoryGovernor, span), main.MemoryGovernor, span);
             }
-            return names;
+            return files;
         }
 
         public override bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)

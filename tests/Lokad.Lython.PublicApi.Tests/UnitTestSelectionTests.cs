@@ -52,6 +52,36 @@ public sealed class UnitTestSelectionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task DiscoveryReportsShadowedFilesAndImportFailuresAlongsideIndependentCases(bool asynchronous)
+    {
+        using var script = new LythonEngine().Compile("""
+            import unittest
+            r = unittest.main(module=None, argv=["unittest", "discover"], exit=False).result
+            print(r.testsRun, len(r.errors), len(r.failures), len(r.skipped), r.wasSuccessful())
+            """);
+        var sync = new MockLythonHost("/");
+        var delayed = new DelayedLythonHost("/");
+        foreach (var seed in new Action<string, string>[] { sync.SeedFile, delayed.SeedFile })
+        {
+            seed("/test_a.py", "raise AssertionError('import failed')");
+            seed("/test_b.py", Tests);
+            seed("/test_b/__init__.py", Tests);
+            seed("/test_c.py", "from unittest import SkipTest\nraise SkipTest('unavailable')");
+            seed("/test_d.py", Tests);
+        }
+        var options = new LythonRunOptions { AllowedLocalModules = new HashSet<string> { "test_a", "test_b", "test_c", "test_d" } };
+        using var result = asynchronous ? await script.RunAsync(delayed, options) : script.Run(sync, options);
+        Assert.True(result.Success, result.Failure?.Message);
+        Assert.Equal("test_d one\ntest_d zero\n5 2 0 1 False\n", result.StandardOutput);
+        Assert.Contains("ERROR: test_a", result.StandardError);
+        Assert.Contains("AssertionError: import failed", result.StandardError);
+        Assert.Contains("ERROR: test_b", result.StandardError);
+        Assert.Contains("ImportError: import did not resolve to /test_b.py", result.StandardError);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task RequestedModulesClassesAndMethodsReportLoadErrorsAndContinue(bool asynchronous)
     {
         using var script = new LythonEngine().Compile("""

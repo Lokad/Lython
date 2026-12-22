@@ -262,6 +262,9 @@ def _is_case(cls):
 
 
 class _LoadFailure(TestCase):
+    # No exception during loading counts as a failed test assertion.
+    failureException = ()
+
     def __init__(self, name, error):
         self._testMethodName = "_raise_error"
         self._name = name
@@ -298,11 +301,13 @@ def _module_cases(namespace):
     return cases
 
 
-def _select(namespace, name):
+def _select(namespace, name, expected_file):
     parts = name.split(".")
     if namespace is None:
         module = parts.pop(0)
         namespace = vars(_load(module))
+        if expected_file is not None and namespace.get("__file__") != expected_file:
+            raise ImportError("import did not resolve to " + expected_file)
         if not parts:
             return _module_cases(namespace)
     cls = namespace[parts[0]]
@@ -312,10 +317,12 @@ def _select(namespace, name):
 
 
 def _cases(module, names):
+    files = None
     if module is None:
         namespace = None
         if not names or names == ["discover"]:
-            names = sorted(_discover())
+            files = _discover()
+            names = sorted(files)
     else:
         if module == "__main__":
             namespace = _main_namespace()
@@ -328,7 +335,7 @@ def _cases(module, names):
     cases = []
     for name in names:
         try:
-            cases.extend(_select(namespace, name))
+            cases.extend(_select(namespace, name, None if files is None else files[name]))
         except KeyboardInterrupt:
             raise
         except BaseException as error:
