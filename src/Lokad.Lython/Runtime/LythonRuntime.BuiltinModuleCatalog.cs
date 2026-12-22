@@ -82,6 +82,7 @@ internal sealed partial class LythonRuntime
                 ["textwrap"] = Module(static _ => TextwrapModule.Instance),
                 ["html"] = Module(static _ => HtmlModule.Instance),
                 ["unicodedata"] = Module(static _ => UnicodeDataModule.Instance),
+                ["unittest"] = Module(static context => new UnitTestModule(context)),
                 ["urllib"] = Module(static _ => UrllibModule.Instance),
                 ["urllib.parse"] = Module(static _ => UrllibParseModule.Instance),
                 ["json"] = Module(static _ => JsonModule.Instance),
@@ -147,6 +148,7 @@ internal sealed partial class LythonRuntime
         internal static object? ResolveType(string moduleName, string memberName, ExecutionContext context)
         {
             if (moduleName == "random" && memberName == "Random") return RandomModule.RandomType;
+            if (moduleName == "unittest" && memberName == "SkipTest") return UnitTestModule.SkipTest;
             return Registrations.TryGetValue(moduleName, out var registration) &&
                 registration.Resolve(context).TryGetCachedMember(memberName, out var value) ? value : null;
         }

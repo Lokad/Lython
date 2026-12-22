@@ -329,6 +329,7 @@ internal sealed partial class LythonRuntime
             [ModuleException("argparse", "ArgumentTypeError")] = [BuiltinException("Exception")],
             [ModuleException("copy", "Error")] = [BuiltinException("Exception")],
             [ModuleException("csv", "Error")] = [BuiltinException("Exception")],
+            [ModuleException("unittest", "SkipTest")] = [BuiltinException("Exception")],
             [ModuleException("dataclasses", "FrozenInstanceError")] = [BuiltinException("AttributeError")],
             [ModuleException("decimal", "DecimalException")] = [BuiltinException("ArithmeticError")],
             [ModuleException("decimal", "InvalidOperation")] = [ModuleException("decimal", "DecimalException")],

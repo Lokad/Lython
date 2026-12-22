@@ -476,6 +476,7 @@ internal static class StaticModuleCatalog
         ["textwrap"] = Members("dedent", "indent"),
         ["html"] = Members("escape", "unescape"),
         ["unicodedata"] = Members("normalize", "is_normalized", "category", "combining", "decimal", "digit", "numeric", "unidata_version"),
+        ["unittest"] = Members("TestCase", "SkipTest", "skip"),
         ["urllib"] = Members("parse"),
         ["urllib.parse"] = Members("quote", "quote_plus", "quote_from_bytes", "unquote", "unquote_plus", "unquote_to_bytes", "urlencode", "parse_qs", "parse_qsl", "urlsplit", "urlparse", "urlunsplit", "urlunparse", "SplitResult", "ParseResult", "SplitResultBytes", "ParseResultBytes"),
         ["json"] = Members("load", "loads", "dump", "dumps", "JSONDecodeError", "JSONEncoder", "JSONDecoder"),
