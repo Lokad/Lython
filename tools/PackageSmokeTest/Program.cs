@@ -34,6 +34,30 @@ foreach (var result in new[] { compiled.Run(new PureHost()), await compiled.RunA
 }
 Console.WriteLine("Package consumer passed: " + expectedVersion);
 
+using (var stdin = engine.Compile("""
+    import csv
+    import sys
+
+    assert iter(sys.stdin) is sys.stdin
+    assert input() == "header"
+    for line in sys.stdin:
+        assert line == "\n"
+        break
+    assert next(sys.stdin) == "café\n"
+    assert next(csv.reader(sys.stdin)) == ["two\nlines", "3"]
+    assert sys.stdin.read() == "last"
+    assert next(sys.stdin, None) is None
+    assert sys.stdin.readline() == ""
+    """))
+{
+    foreach (var asynchronous in new[] { false, true })
+    {
+        var host = new InputHost(asynchronous);
+        using var result = asynchronous ? await stdin.RunAsync(host) : stdin.Run(host);
+        RequireOutput(result, "");
+    }
+}
+
 // Exercise the new lexical metadata and protocol behavior through installed
 // assets, including reused code and ownership cleanup under both entry APIs.
 var releaseBudget = new LythonMemoryBudget();
@@ -784,6 +808,36 @@ sealed class WindowProvider : ILythonRegexProvider
             return true;
         }
         public void Dispose() => _done = true;
+    }
+}
+
+sealed class InputHost(bool delayed) : PureHost, ILythonHost, ILythonTextInput, ILythonSynchronousHostCapability
+{
+    private ReadOnlyMemory<byte> _remaining = "header\n\ncafé\n\"two\nlines\",3\nlast"u8.ToArray();
+    public bool CompletesSynchronously => !delayed;
+    public ILythonTextInput StandardInput => this;
+
+    public async ValueTask<ReadOnlyMemory<byte>?> ReadLineUtf8Async(CancellationToken token)
+    {
+        if (delayed) await Task.Yield();
+        token.ThrowIfCancellationRequested();
+        if (_remaining.IsEmpty) return null;
+        var end = _remaining.Span.IndexOf((byte)'\n');
+        return Take(end < 0 ? _remaining.Length : end + 1);
+    }
+
+    public async ValueTask<ReadOnlyMemory<byte>> ReadToEndUtf8Async(CancellationToken token)
+    {
+        if (delayed) await Task.Yield();
+        token.ThrowIfCancellationRequested();
+        return Take(_remaining.Length);
+    }
+
+    private ReadOnlyMemory<byte> Take(int length)
+    {
+        var result = _remaining[..length];
+        _remaining = _remaining[length..];
+        return result;
     }
 }
 

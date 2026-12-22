@@ -94,7 +94,7 @@ supported factories, getters and post-init callbacks.
 
 | Module | Supported use and limits |
 | --- | --- |
-| `sys` | Explicit arguments, mediated streams and contained runtime metadata. `stdin` shares a line cursor across `readline()` and iteration. The host configures recursion depth. |
+| `sys` | Explicit arguments, mediated streams and contained runtime metadata. `stdin` is its own iterator. Iteration, `input()`, `readline()` and `read()` share a cursor. Only `input()` strips the line ending. The host configures recursion depth. |
 | `argparse` | Contained parsing, built-in actions and formatters, namespace and help/error output. Custom action hierarchies and formatter factories are unsupported. |
 | `importlib`, `importlib.util`, `pkgutil` | Contained discovery, spec and loader metadata, and lazy module/package enumeration. No unrestricted path search or arbitrary loader execution. |
 | `subprocess` | Buffered command execution through the host's subprocess runner, with captures, timeouts and checking helpers. |
