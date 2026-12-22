@@ -253,14 +253,78 @@ def _is_case(cls):
     return isinstance(cls, type) and issubclass(cls, TestCase) and cls is not TestCase
 
 
-def _cases(namespace):
+class _LoadFailure(TestCase):
+    def __init__(self, name, error):
+        self._testMethodName = "_raise_error"
+        self._name = name
+        self._error = error
+
+    def id(self):
+        return self._name
+
+    def __str__(self):
+        return self._name
+
+    def _raise_error(self):
+        raise self._error
+
+
+def _class_cases(cls, method=None):
+    if hasattr(cls, "setUpClass") or hasattr(cls, "tearDownClass"):
+        raise TypeError("class fixtures are unsupported")
+    if method is not None:
+        if not callable(getattr(cls, method)):
+            raise TypeError("selected test is not callable")
+        return [cls(method)]
+    return [cls(name) for name in dir(cls) if name.startswith("test") and callable(getattr(cls, name))]
+
+
+def _module_cases(namespace):
+    if any(name in namespace for name in ("load_tests", "setUpModule", "tearDownModule")):
+        raise TypeError("module fixtures and custom loaders are unsupported")
     cases = []
     for name in sorted(namespace):
         cls = namespace[name]
         if _is_case(cls):
-            for method in dir(cls):
-                if method.startswith("test") and callable(getattr(cls, method)):
-                    cases.append(cls(method))
+            cases.extend(_class_cases(cls))
+    return cases
+
+
+def _select(namespace, name):
+    parts = name.split(".")
+    if namespace is None:
+        module = parts.pop(0)
+        namespace = vars(_load(module))
+        if not parts:
+            return _module_cases(namespace)
+    cls = namespace[parts[0]]
+    if not _is_case(cls) or len(parts) > 2:
+        raise TypeError("expected a TestCase class or method")
+    return _class_cases(cls, parts[1] if len(parts) == 2 else None)
+
+
+def _cases(module, names):
+    if module is None:
+        namespace = None
+        if not names or names == ["discover"]:
+            names = sorted(_discover())
+    else:
+        if module == "__main__":
+            namespace = _main_namespace()
+        elif isinstance(module, str):
+            namespace = vars(_load(module))
+        else:
+            namespace = vars(module)
+        if not names:
+            return _module_cases(namespace)
+    cases = []
+    for name in names:
+        try:
+            cases.extend(_select(namespace, name))
+        except KeyboardInterrupt:
+            raise
+        except BaseException as error:
+            cases.append(_LoadFailure(name, error))
     return cases
 
 
@@ -273,8 +337,7 @@ class _Program:
 
 
 def main(module="__main__", defaultTest=None, argv=None, *, exit=True, verbosity=1):
-    if module != "__main__" or defaultTest is not None:
-        raise TypeError("expected the current test module")
+    names = []
     if argv is None:
         argv = _argv
     for arg in argv[1:]:
@@ -282,10 +345,20 @@ def main(module="__main__", defaultTest=None, argv=None, *, exit=True, verbosity
             verbosity = 2
         elif arg in ("-q", "--quiet"):
             verbosity = 0
+        elif not arg.startswith("-"):
+            names.append(arg)
         else:
             _stderr.write("unittest: unsupported argument: " + arg + "\n")
             raise SystemExit(2)
-    program = _Program(_cases(_main_namespace()), verbosity)
+    if not names and defaultTest is not None:
+        names = [defaultTest] if isinstance(defaultTest, str) else list(defaultTest)
+    try:
+        cases = _cases(module, names)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:
+        cases = [_LoadFailure(_text(module), error)]
+    program = _Program(cases, verbosity)
     if exit:
         if not program.result.wasSuccessful():
             raise SystemExit(1)

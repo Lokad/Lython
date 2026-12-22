@@ -99,6 +99,7 @@ supported factories, getters and post-init callbacks.
 | Module | Supported use and limits |
 | --- | --- |
 | `sys` | Explicit arguments, mediated streams and contained runtime metadata. `stdin` is its own iterator. Iteration, `input()`, `readline()` and `read()` share a cursor. Only `input()` strips the line ending. The host configures recursion depth. |
+| `unittest` | [Small test suites](#test-suites) with `TestCase`, `main`, `SkipTest` and `skip`. |
 | `argparse` | Contained parsing, built-in actions and formatters, namespace and help/error output. Custom action hierarchies and formatter factories are unsupported. |
 | `importlib`, `importlib.util`, `pkgutil` | Contained discovery, spec and loader metadata, and lazy module/package enumeration. No unrestricted path search or arbitrary loader execution. |
 | `subprocess` | Buffered command execution through the host's subprocess runner, with captures, timeouts and checking helpers. |
@@ -113,3 +114,25 @@ with newline conversion and the supported error handlers. Numeric timeouts are f
 the host. `Popen` defers execution until it is forced by an operation such as `wait` or
 `communicate`. Live-process polling and incremental process control are unsupported.
 [Subprocess host API](../src/Lokad.Lython/Host/ILythonSubprocessRunner.cs).
+
+### Test suites
+
+`unittest.main()` finds `TestCase` subclasses in `__main__` and runs callable `test*`
+methods in name order, including inherited methods. Each gets a fresh instance,
+`setUp` and, after successful setup, `tearDown`. Cases support `fail`, positive and
+negative assertions for equality, truth, identity, `None`, membership and approximate
+equality, both forms of `assertRaises`, `skipTest` and `@unittest.skip`.
+
+Reports go to guest stderr. Guest `SystemExit` sets the execution result's exit code
+to 0 for success (including all skipped), 1 for failures or errors, or 5 for no tests.
+Use `exit=False` to inspect `.result.testsRun`, `failures`, `errors`, `skipped` and
+`wasSuccessful()` in the script. Reports omit timing and full tracebacks.
+
+`argv` defaults to guest `sys.argv`, which may be empty. After the program name,
+pass `-v`/`--verbose`, `-q`/`--quiet` and optional class or `Class.method` names.
+For module-style execution use `unittest.main(module=None, argv=["unittest", "-v"])`.
+This discovers authorized `test*.py` files directly beside the script (or in the
+guest working directory). Explicit selectors can name a module, `module.Class` or
+`module.Class.method`. Imports use the normal [grants](RUNTIME.md#host-authority-and-io).
+Missing requested tests count as errors. Recursive discovery, module and class fixtures,
+mocking, plugins and custom loaders and runners are unsupported.

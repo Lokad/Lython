@@ -34,6 +34,24 @@ foreach (var result in new[] { compiled.Run(new PureHost()), await compiled.RunA
 }
 Console.WriteLine("Package consumer passed: " + expectedVersion);
 
+using (var suite = engine.Compile("""
+    import unittest
+    class Numbers(unittest.TestCase):
+        def test_invalid(self):
+            with self.assertRaises(ValueError):
+                int("missing")
+    result = unittest.main(exit=False).result
+    assert result.testsRun == 1 and result.wasSuccessful()
+    """))
+{
+    foreach (var asynchronous in new[] { false, true })
+    {
+        using var result = asynchronous ? await suite.RunAsync(new PureHost()) : suite.Run(new PureHost());
+        if (!result.Success || result.StandardOutput != "" || !result.StandardError.Contains("Ran 1 test"))
+            throw new Exception("Installed unittest failed: " + result.Failure?.Message + result.StandardError);
+    }
+}
+
 using (var unicode = engine.Run("""
     import unicodedata as u
     assert u.normalize("NFC", "e\u0301") == "é"

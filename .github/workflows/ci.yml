@@ -58,6 +58,10 @@ jobs:
         run: |
           try { dotnet test Lokad.Lython.slnx -c Release -f net10.0 --no-build --blame-crash --blame-crash-dump-type mini --blame-hang-timeout 5m --blame-hang-dump-type mini 2>&1 | Tee-Object -FilePath test-net10.log } catch { exit 1 }
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Check Unicode, unittest and standard input on .NET 10
+        if: github.event_name != 'workflow_dispatch'
+        shell: pwsh
+        run: dotnet test Lokad.Lython.slnx -c Release -f net10.0 --no-build --filter 'Category!=Stress&(FullyQualifiedName~UnicodeDataTests|FullyQualifiedName~UnitTest|FullyQualifiedName~StdinAccountingScenarioTests)'
       - name: Verify Unicode 15.1 in invariant globalization mode (both frameworks)
         shell: pwsh
         run: dotnet test Lokad.Lython.slnx -c Release --no-build --filter FullyQualifiedName~UnicodeDataTests --environment DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1

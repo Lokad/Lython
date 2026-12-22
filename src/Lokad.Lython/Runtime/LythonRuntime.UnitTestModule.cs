@@ -1,5 +1,6 @@
 using System.Text;
 using Lokad.Lython.Frontend;
+using Lokad.Lython.Runtime.Text;
 
 namespace Lokad.Lython.Runtime;
 
@@ -36,9 +37,53 @@ internal sealed partial class LythonRuntime
             _scope.Variables["_stderr"] = context.State.Stderr;
             _scope.Variables["_main_namespace"] = BuiltinCallable.Create("unittest._main_namespace",
                 static (_, span, caller) => BuildGlobalsDictionary(caller.State.MainContext.RequireNotNull(), span), []);
+            _scope.Variables["_load"] = BuiltinCallable.Create("unittest._load",
+                static (args, span, caller) => Load(args, span, caller, false).GetAwaiter().GetResult(),
+                static (args, span, caller) => Load(args, span, caller, true), ["name"]);
+            _scope.Variables["_discover"] = BuiltinCallable.Create("unittest._discover",
+                static (_, span, caller) => Discover(span, caller, false).GetAwaiter().GetResult(),
+                static (_, span, caller) => Discover(span, caller, true), []);
             // Top-level code only defines the library. Host and user callbacks
             // run later in the caller's synchronous or asynchronous execution.
             ExecuteExecutableCodeObject(executable.EntryPoint, _scope);
+        }
+
+        private static async ValueTask<object> Load(object[] args, LythonSourceSpan span, ExecutionContext caller, bool asynchronous)
+        {
+            var main = caller.State.MainContext.RequireNotNull();
+            if (args[0] is not PyString text || !PyStringOps.IsIdentifier(text, main, span))
+                throw new LythonRuntimeException("ImportError", "Expected a simple test module name.", span);
+            using var work = main.MemoryGovernor.ReserveTemporary(checked(512L + 32L * (text.ByteLength +
+                (long)(main.SourcePath ?? main.Host.Cwd).Length)), span);
+            var name = ResolveImportlibName(args, "unittest", span, main);
+            return asynchronous ? await ResolveImportedModuleAsync(name, main, span).ConfigureAwait(false)
+                : ResolveImportedModule(name, main, span);
+        }
+
+        private static async ValueTask<object> Discover(LythonSourceSpan span, ExecutionContext caller, bool asynchronous)
+        {
+            var main = caller.State.MainContext.RequireNotNull();
+            var names = new PyList(0, main.MemoryGovernor, span);
+            if (main.State.DisableLocalModuleImports || main.State.AllowedLocalModules is not { Count: > 0 })
+                return names;
+            var directory = main.SourcePath is null ? main.Host.Cwd : PathOps.Parent(main.SourcePath);
+            var entries = asynchronous ? await main.HostListDirAsync(directory, span).ConfigureAwait(false)
+                : main.HostListDir(directory, span);
+            foreach (var entry in entries)
+            {
+                main.CheckExecution(span);
+                if (!entry.StartsWith("test", StringComparison.Ordinal) || !entry.EndsWith(".py", StringComparison.Ordinal))
+                    continue;
+                using var work = main.MemoryGovernor.ReserveTemporary(checked(512L + 32L * (entry.Length + (long)directory.Length)), span);
+                var leaf = entry[..^3];
+                var name = PyString.FromString(leaf);
+                if (!PyStringOps.IsIdentifier(name, main, span)) continue;
+                var path = PathOps.Combine(directory, entry);
+                if (!IsLocalModuleImportAllowed(leaf, path, entry, main)) continue;
+                var stat = asynchronous ? await main.HostStatAsync(path, span).ConfigureAwait(false) : main.HostStat(path, span);
+                if (stat.IsFile) names.Add(PyString.FromString(leaf, main.MemoryGovernor, span));
+            }
+            return names;
         }
 
         public override bool TryGetMember(string name, [MaybeNullWhen(false)] out object value)
