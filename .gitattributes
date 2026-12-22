@@ -1,5 +1,8 @@
 # Preserve the canonical embedded entity data and upstream license bytes.
 src/Lokad.Lython/Runtime/Text/Data/html5.json -text
+src/Lokad.Lython/Runtime/Text/Data/*.z binary
+tests/Lokad.Lython.Tests/Fixtures/*.z binary
+src/Lokad.Lython/Runtime/Library/*.py text eol=lf
 benchmarks/results/2026-11-11-call-preparation/** -text whitespace=cr-at-eol
 benchmarks/results/2026-11-11-call-preparation/**/*.patch -text -whitespace
 benchmarks/results/2026-11-11-native-counting-loops/** -text whitespace=cr-at-eol

@@ -42,6 +42,23 @@ jobs:
       - name: Build Release solution
         shell: pwsh
         run: dotnet build Lokad.Lython.slnx -c Release
+      - name: Verify Unicode 15.1 in invariant globalization mode
+        shell: pwsh
+        run: |
+          # Allow the test host to construct named cultures while keeping
+          # invariant globalization active inside both test processes.
+          foreach ($framework in @('net11.0', 'net10.0')) {
+            dotnet test Lokad.Lython.slnx -c Release -f $framework --no-build --filter FullyQualifiedName~UnicodeDataTests --environment DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 --environment DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0 2>&1 | Tee-Object -FilePath "unicode-$framework.log"
+            if ($LASTEXITCODE -ne 0) {
+              $details = (Get-Content "unicode-$framework.log" -Encoding utf8 -Tail 30) -join '%0A'
+              Write-Output "::error title=Unicode ${framework}::$details"
+              exit 1
+            }
+          }
+      - name: Check Unicode, unittest and standard input on .NET 10
+        if: github.event_name != 'workflow_dispatch'
+        shell: pwsh
+        run: dotnet test Lokad.Lython.slnx -c Release -f net10.0 --no-build --filter 'Category!=Stress&(FullyQualifiedName~UnicodeDataTests|FullyQualifiedName~UnitTest|FullyQualifiedName~StdinAccountingScenarioTests)'
       - name: Test Release (.NET 11)
         shell: pwsh
         env:
@@ -58,13 +75,6 @@ jobs:
         run: |
           try { dotnet test Lokad.Lython.slnx -c Release -f net10.0 --no-build --blame-crash --blame-crash-dump-type mini --blame-hang-timeout 5m --blame-hang-dump-type mini 2>&1 | Tee-Object -FilePath test-net10.log } catch { exit 1 }
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Check Unicode, unittest and standard input on .NET 10
-        if: github.event_name != 'workflow_dispatch'
-        shell: pwsh
-        run: dotnet test Lokad.Lython.slnx -c Release -f net10.0 --no-build --filter 'Category!=Stress&(FullyQualifiedName~UnicodeDataTests|FullyQualifiedName~UnitTest|FullyQualifiedName~StdinAccountingScenarioTests)'
-      - name: Verify Unicode 15.1 in invariant globalization mode (both frameworks)
-        shell: pwsh
-        run: dotnet test Lokad.Lython.slnx -c Release --no-build --filter FullyQualifiedName~UnicodeDataTests --environment DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
       - name: Verify Release package consumer
         shell: pwsh
         run: ./tools/PackageSmokeTest/verify-package.ps1
@@ -94,4 +104,5 @@ jobs:
           path: |
             test.log
             test-net10.log
+            unicode-*.log
             stress-*.log
