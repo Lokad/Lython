@@ -48,13 +48,7 @@ internal sealed partial class LythonRuntime
         {
             _context = context;
             var state = context.State;
-            var args = new object[state.Args.Count];
-            for (var i = 0; i < args.Length; i++)
-            {
-                args[i] = state.Args[i];
-            }
-
-            _argv = new PyList(args, state.MemoryGovernor, null);
+            _argv = state.Argv;
             _prefix = PyString.FromString(context.Host.Cwd, state.MemoryGovernor, null);
             _basePrefix = PyString.FromString(context.Host.Cwd, state.MemoryGovernor, null);
             _path = new PyList([PyString.FromString(ContainedImportBaseDirectory(context), state.MemoryGovernor, null)], state.MemoryGovernor, null);

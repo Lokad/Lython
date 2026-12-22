@@ -164,3 +164,132 @@ class TestCase:
         context.callable_name = getattr(function, "__name__", None) or str(function)
         with context:
             function(*args[1:], **kwargs)
+
+
+def _text(value):
+    try:
+        return str(value)
+    except Exception:
+        return "<unprintable " + type(value).__name__ + ">"
+
+
+class _Result:
+    def __init__(self, verbosity):
+        self.testsRun = 0
+        self.failures = []
+        self.errors = []
+        self.skipped = []
+        self._verbosity = verbosity
+
+    def wasSuccessful(self):
+        return not self.failures and not self.errors
+
+    def _progress(self, case, symbol, label):
+        if self._verbosity > 1:
+            _stderr.write(str(case) + " ... " + label + "\n")
+        elif self._verbosity:
+            _stderr.write(symbol)
+
+    def _skip(self, case, reason):
+        self.skipped.append((case, reason))
+        self._progress(case, "s", "skipped " + repr(reason))
+
+    def _problem(self, case, error):
+        detail = type(error).__name__ + ": " + _text(error)
+        if isinstance(error, case.failureException):
+            self.failures.append((case, detail))
+            self._progress(case, "F", "FAIL")
+        else:
+            self.errors.append((case, detail))
+            self._progress(case, "E", "ERROR")
+
+    def _invoke(self, case, method):
+        try:
+            method()
+        except KeyboardInterrupt:
+            raise
+        except SkipTest as error:
+            self._skip(case, _text(error))
+        except BaseException as error:
+            self._problem(case, error)
+        else:
+            return True
+        return False
+
+    def _run(self, case):
+        self.testsRun += 1
+        method = getattr(case, case._testMethodName)
+        for target in (type(case), method):
+            if getattr(target, "__unittest_skip__", False):
+                self._skip(case, getattr(target, "__unittest_skip_why__", ""))
+                return
+        if self._invoke(case, case.setUp):
+            passed = self._invoke(case, method)
+            if self._invoke(case, case.tearDown) and passed:
+                self._progress(case, ".", "ok")
+
+    def _report(self):
+        if self._verbosity:
+            _stderr.write("\n")
+        for label, entries in (("ERROR", self.errors), ("FAIL", self.failures)):
+            for case, detail in entries:
+                _stderr.write("=" * 70 + "\n" + label + ": " + str(case) + "\n" + "-" * 70 + "\n" + detail + "\n\n")
+        noun = " test" if self.testsRun == 1 else " tests"
+        _stderr.write("-" * 70 + "\nRan " + str(self.testsRun) + noun + "\n\n")
+        counts = []
+        for label, entries in (("failures", self.failures), ("errors", self.errors), ("skipped", self.skipped)):
+            if entries:
+                counts.append(label + "=" + str(len(entries)))
+        status = "OK" if self.wasSuccessful() else "FAILED"
+        if not self.testsRun:
+            status = "NO TESTS RAN"
+        if counts:
+            status += " (" + ", ".join(counts) + ")"
+        _stderr.write(status + "\n")
+        _stderr.flush()
+
+
+def _is_case(cls):
+    return isinstance(cls, type) and issubclass(cls, TestCase) and cls is not TestCase
+
+
+def _cases(namespace):
+    cases = []
+    for name in sorted(namespace):
+        cls = namespace[name]
+        if _is_case(cls):
+            for method in dir(cls):
+                if method.startswith("test") and callable(getattr(cls, method)):
+                    cases.append(cls(method))
+    return cases
+
+
+class _Program:
+    def __init__(self, cases, verbosity):
+        self.result = _Result(verbosity)
+        for case in cases:
+            self.result._run(case)
+        self.result._report()
+
+
+def main(module="__main__", defaultTest=None, argv=None, *, exit=True, verbosity=1):
+    if module != "__main__" or defaultTest is not None:
+        raise TypeError("expected the current test module")
+    if argv is None:
+        argv = _argv
+    for arg in argv[1:]:
+        if arg in ("-v", "--verbose"):
+            verbosity = 2
+        elif arg in ("-q", "--quiet"):
+            verbosity = 0
+        else:
+            _stderr.write("unittest: unsupported argument: " + arg + "\n")
+            raise SystemExit(2)
+    program = _Program(_cases(_main_namespace()), verbosity)
+    if exit:
+        if not program.result.wasSuccessful():
+            raise SystemExit(1)
+        if not program.result.testsRun:
+            raise SystemExit(5)
+        raise SystemExit(0)
+    return program

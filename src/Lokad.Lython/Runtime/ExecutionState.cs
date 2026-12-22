@@ -179,7 +179,10 @@ internal sealed partial class ExecutionState
 
     public IReadOnlySet<string>? AllowedBuiltinModules { get; }
 
+    internal LythonRuntime.ExecutionContext? MainContext { get; init; }
     public IReadOnlyList<Text.PyString> Args { get; }
+    private PyList? _argv;
+    internal PyList Argv => _argv ??= new PyList(Args, MemoryGovernor, null);
 
     public Dictionary<string, string> Environment { get; }
 

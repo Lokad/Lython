@@ -27,7 +27,7 @@ internal sealed partial class LythonRuntime
             CompiledRegexPrograms? regexPrograms = null, bool ownsModuleNamespace = false)
         {
             OwnsModuleNamespace = ownsModuleNamespace;
-            State = new ExecutionState(host, options, regexProvider, regexPrograms);
+            State = new ExecutionState(host, options, regexProvider, regexPrograms) { MainContext = this };
             var sourcePath = options?.SourcePath is null ? null : PathOps.Normalize(options.SourcePath, host.Cwd);
             SourcePath = sourcePath;
             _variables = CreateModuleVariables(sourcePath, "__main__");

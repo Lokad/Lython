@@ -32,6 +32,10 @@ internal sealed partial class LythonRuntime
             _scope = ExecutionContext.CreateModule(context, null, Name);
             _scope.MirrorLocalStores = true;
             _scope.Variables["SkipTest"] = SkipTest;
+            _scope.Variables["_argv"] = context.State.Argv;
+            _scope.Variables["_stderr"] = context.State.Stderr;
+            _scope.Variables["_main_namespace"] = BuiltinCallable.Create("unittest._main_namespace",
+                static (_, span, caller) => BuildGlobalsDictionary(caller.State.MainContext.RequireNotNull(), span), []);
             // Top-level code only defines the library. Host and user callbacks
             // run later in the caller's synchronous or asynchronous execution.
             ExecuteExecutableCodeObject(executable.EntryPoint, _scope);
