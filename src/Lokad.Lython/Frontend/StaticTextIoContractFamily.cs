@@ -296,7 +296,7 @@ internal static class StaticTextIoContractFamily
         const string message = "file.writelines(lines) expects an iterable of strings.";
         if (StaticAbstractValueResolver.TryGetKnownSequenceItems(value, out var sequenceItems))
             StaticContractChecks.AnalyzeIterableOfStringsLiteral(sequenceItems, "LA3112", message, diagnostics);
-        else if (value.Kind == AbstractValueKind.ListType && !value.RequireNestedValue().IsStringLike ||
+        else if (value.Kind == AbstractValueKind.ListType && value.RequireNestedValue().IsDefinitelyNonStringLike ||
                  StaticAbstractValueResolver.IsDefinitelyKnownNonIterableLiteral(value))
             AddDiagnostic(diagnostics, "LA3112", message, argument.Span);
     }

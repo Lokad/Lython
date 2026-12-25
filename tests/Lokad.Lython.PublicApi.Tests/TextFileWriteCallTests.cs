@@ -6,6 +6,23 @@ public sealed class TextFileWriteCallTests
 {
     public static TheoryData<string, string, string, string> Cases => new()
     {
+        { "saved-lines", "lines=['a','b']\nwith open('/out','w') as f: print(f.writelines(lines))", "None\n", "ab" },
+        { "readlines-slice", """
+with open('/in', 'w') as f:
+    f.write('first\nlast\n')
+with open('/in') as f:
+    lines = f.readlines()
+with open('/out', 'w') as f:
+    print(f.writelines(lines[:-1]))
+""", "None\n", "first\n" },
+        { "dynamic-bad-item", """
+lines = ['first', 7]
+with open('/out', 'w') as f:
+    try:
+        f.writelines(lines)
+    except TypeError:
+        print('bad item')
+""", "bad item\n", "first" },
         { "unicode-counts", "with open('/out','w',newline='') as file:\n print(file.write('a'),file.write('λ\\n'),file.write('😀'),file.write(''),file.tell())", "1 2 1 0 8\n", "aλ\n😀" },
         { "exposed-expanded", "with open('/out','w') as file:\n method=file.write\n print(method('a'),method(*['b']),method(*['c'],**{}))", "1 1 1\n", "abc" },
         { "known-expanded", "with open('/out','w') as file:\n data=['abc']\n lines=[['d','e']]\n print(file.write(*data),file.writelines(*lines))", "3 None\n", "abcde" },
